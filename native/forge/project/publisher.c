@@ -17,7 +17,7 @@ static PjPublishOptions pjPublishOptionsOf(const char* toolchain, bool includeDi
 }
 typedef struct PjPublishResult {
     PjLoaded* project; bool ok, skipped, upToDate; const char* program; const char* engine; const char* mode; const char* targetName;
-    FcList* folders; int filesCopied; const char* error; FcList* diagnostics; const char* arch;
+    FcList* folders; int filesCopied; const char* error; FcList* diagnostics; const char* arch; const char* version;
 } PjPublishResult;
 
 static const char* pjPublishSummary;   /* the summary of the last pjPublish */
@@ -663,7 +663,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     r = (PjPublishResult*)fcAlloc(c, sizeof *r);
     r->project = project; r->ok = true; r->upToDate = b.upToDate; r->program = b.output; r->engine = b.engine; r->mode = b.mode;
     r->targetName = b.target ? b.target->name : streq0(b.engine, "vm") ? "vm" : NULL;
-    r->folders = folders; r->filesCopied = copied; r->diagnostics = b.diagnostics; r->arch = pjPublishTag(c, &b);
+    r->folders = folders; r->filesCopied = copied; r->diagnostics = b.diagnostics; r->arch = pjPublishTag(c, &b); r->version = b.plan->settings->version;
     return r;
 }
 /* the assets of the solution into the folders its programs share (NULL: good, else what is wrong) */

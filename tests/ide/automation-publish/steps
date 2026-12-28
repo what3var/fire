@@ -23,8 +23,10 @@ sh cd pub/linux-* && find . -type f | sort
 expect-text "./.firepublish\n./App\n./LICENSE\n./data/a.txt\n"
 # je Aufruf andere Ordner; `clean` leert sie
 sh rm -r pub; mkdir -p dist/one dist/two; "$FORGE" publish Shop.firesln -p App --no-scripts > /dev/null; cp pub/linux-*/.firepublish dist/one; echo old > dist/one/old.txt; echo two > mode; sh $F 0 publish Shop.firesln -p App
-contains "one debug 1 one"
-contains "two release 1 two"
+contains "one 1.0.2 debug 1 one"
+contains "two 1.0.2 release 1 two"
+sh cat App/App.fireproj
+contains "\"version\": \"1.0.2\""
 sh find dist -type f | sort
 contains "dist/one/App"
 contains "dist/two/data/a.txt"

@@ -16,7 +16,7 @@ else if (mode == "two") {
         options.Clean = true
         options.Mode = folder == "one" ? "debug" : "release"
         var result = project.Publish(options)
-        Automation.Script.Log(folder + " " + result.Mode + " " + result.Folders.Count + " " + IO.Path.GetFileName(result.PublishFolder))
+        Automation.Script.Log(folder + " " + result.Version + " " + result.Mode + " " + result.Folders.Count + " " + IO.Path.GetFileName(result.PublishFolder))
     }
 }
 else {

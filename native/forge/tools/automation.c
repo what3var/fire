@@ -14,7 +14,7 @@
 typedef struct AuAsk { const char* target; const char* mode; const char* engine; const char* toolchain; const char* output; FcList* defines; bool rebuild; FcList* folders; int clean /* -1 */; } AuAsk;
 /* what one made: Automation.BuildResult, PublishResult */
 typedef struct AuBuilt {
-    PjLoaded* project; const char* target; const char* arch; const char* mode; const char* program; const char* folder; bool upToDate; int warnings; long long ms;
+    PjLoaded* project; const char* target; const char* arch; const char* mode; const char* program; const char* folder; const char* version; bool upToDate; int warnings; long long ms;
     bool published; FcList* folders; FcList* files;
 } AuBuilt;
 /* a script that runs */
@@ -796,7 +796,7 @@ static AuBuilt* auBuiltOf(PjLoaded* p, const PjPublishBuild* b, bool upToDate, i
     r->project = p;
     r->target = b->target ? b->target->name : fgHostTarget()->name;
     r->arch = p->project->type == PJ_LIBRARY ? "" : pjBuildTag(au.c, NULL, b->target, b->toolchain);
-    r->mode = b->mode; r->program = pjFull(au.c, b->output, "."); r->folder = auFolderOf(b);
+    r->mode = b->mode; r->version = b->plan ? b->plan->settings->version : pjMergeSettings(au.c, p, au.w)->version; r->program = pjFull(au.c, b->output, "."); r->folder = auFolderOf(b);
     r->upToDate = upToDate; r->warnings = frWarningCount - warningsBefore; r->ms = (long long)(auNow() - from);
     return r;
 }
@@ -947,7 +947,7 @@ static AuBuilt* auPublishedOf(PjLoaded* p, const PjPublishResult* r, int warning
     FcCtx* c = au.c;
     AuBuilt* b = (AuBuilt*)fcAlloc(c, sizeof *b);
     const char* folder = r->folders && r->folders->count > 0 ? (const char*)r->folders->items[0] : NULL;
-    b->project = p; b->published = true; b->mode = r->mode ? r->mode : ""; b->program = r->program ? pjFull(c, r->program, ".") : ""; b->upToDate = r->upToDate;
+    b->project = p; b->published = true; b->version = r->version; b->mode = r->mode ? r->mode : ""; b->program = r->program ? pjFull(c, r->program, ".") : ""; b->upToDate = r->upToDate;
     b->target = r->targetName && !streq0(r->targetName, "vm") ? r->targetName : fgHostTarget()->name;
     b->folder = r->program ? nbDirExists(b->program) ? b->program : fcDirectoryName(c, b->program) : "";
     b->arch = p->project->type == PJ_LIBRARY ? "" : r->arch ? r->arch : "";
@@ -1072,6 +1072,7 @@ static PjPublishResult* auPublishScriptHook(FcCtx* c, PjWorkspace* w, PjPublishR
     r->project = p; r->ok = true; r->engine = b->engine; r->mode = b->mode; r->program = b->output; r->folders = folders; r->diagnostics = fcListNew(c); r->filesCopied = call->copied;
     r->targetName = b->target ? b->target->name : streq0(b->engine, "vm") ? "vm" : NULL;
     r->arch = pjPublishTag(c, b);
+    r->version = call->results->count > 0 ? ((AuBuilt*)call->results->items[call->results->count - 1])->version : b->plan->settings->version;
     r->upToDate = call->results->count > 0;
     for (i = 0; i < call->results->count; i++) if (!((AuBuilt*)call->results->items[i])->upToDate) r->upToDate = false;
     if (call->publishedHere) return r;
@@ -1228,7 +1229,7 @@ static void auJsonProject(FcBuf* b, PjLoaded* p) {
 }
 static void auJsonBuilt(FcBuf* b, const AuBuilt* r) {
     fcBufChar(b, '{');
-    auJsonStr(b, "project", r->project->project->filePath); auJsonStr(b, "target", r->target); auJsonStr(b, "arch", r->arch); auJsonStr(b, "mode", r->mode); auJsonStr(b, "program", r->program);
+    auJsonStr(b, "project", r->project->project->filePath); auJsonStr(b, "target", r->target); auJsonStr(b, "arch", r->arch); auJsonStr(b, "mode", r->mode); auJsonStr(b, "version", r->version ? r->version : ""); auJsonStr(b, "program", r->program);
     auJsonStr(b, "fileName", pjFileName(r->program)); auJsonStr(b, "folder", r->folder); auJsonBool(b, "upToDate", r->upToDate); auJsonInt(b, "warnings", r->warnings); auJsonInt(b, "duration", r->ms);
     if (r->published) { auJsonStr(b, "publishFolder", r->folders && r->folders->count > 0 ? (const char*)r->folders->items[0] : ""); auJsonList(b, "folders", r->folders); auJsonList(b, "files", r->files); }
     fcBufChar(b, '}');

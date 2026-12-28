@@ -1215,7 +1215,7 @@
     "page.native": "Nativ & Toolchain",
     "page.run": "Ausführen",
     "key.tag": "Tag",
-    "tagNote": "Kennzeichnet, wofür das Projekt da ist. Zwei Tags kennt Publish: installer wird zuletzt gebaut und packt den Publish-Ordner der Solution ein; uninstaller wird davor gebaut und liegt mit im Ordner. Jeder andere Text ist frei.",
+    "tagNote": "Kennzeichnet, wofür das Projekt da ist. Skripte finden es mit Solution.Tagged(\"...\"). Zwei Tags kennt Publish: installer wird zuletzt gebaut und packt den Publish-Ordner der Solution ein; uninstaller wird davor gebaut und liegt mit im Ordner. Jeder andere Text ist frei.",
     "key.version": "Version",
     "key.versionAutoIncrement": "Version bei Veröffentlichen und Packen erhöhen (build: 1.2.3.4 -> 1.2.3.5, patch: 1.2.3 -> 1.2.4)",
     "key.author": "Autor",

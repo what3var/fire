@@ -104,6 +104,8 @@ namespace Automation {
         /// The name of the target in folders: "windows-x64", "linux-arm64" (a library: "").
         public string Arch
         public string Mode
+        /// The version it was built with ("versionAutoIncrement" raises that of the project in a publish).
+        public string Version
         /// The program with its full path (a library: its package). Empty in `forge run` and `forge test`: they compile the program into memory, after the script.
         public string Program
         /// The name of the program file.
@@ -120,6 +122,7 @@ namespace Automation {
             this.Target = n.Get("target").AsString()
             this.Arch = n.Get("arch").AsString()
             this.Mode = n.Get("mode").AsString()
+            this.Version = n.Get("version").AsString()
             this.Program = n.Get("program").AsString()
             this.FileName = n.Get("fileName").AsString()
             this.Folder = n.Get("folder").AsString()

@@ -94,6 +94,11 @@ contains "a script of this build has changed the scripts or what they use"
 lacks "ran with"
 contains "exit 1"
 sh rm Helpers/more.fire Tool/evil
+# der Plan nennt die Skripte und was sie brauchen
+forge plan --json App/App.fireproj --relative
+contains "\"build\": \"automation/build.fire\""
+contains "\"kind\": \"network\""
+contains "\"why\": \"reads\""
 # falsche Eintraege: Zeilenumbruch, unbekannte Art, ein Skript, das fehlt
 sh cp App/App.fireproj keep; sed -i 's|"example.com:443"|"example.com:443\\nrun /bin/sh"|' App/App.fireproj; H=$("$FORGE" trust --show App/App.fireproj | head -1); sh ../u build App/App.fireproj --trust $H; sh ../u build App/App.fireproj --trust all
 count "exit 2" =2

@@ -1,4 +1,4 @@
 {
-  "format": 1, "name": "App", "type": "exe", "entry": "main.fire", "settings": { "engine": "vm" }, "buildActions": { "data/": "asset" },
+  "format": 1, "name": "App", "type": "exe", "entry": "main.fire", "settings": { "engine": "vm", "version": "1.0.0", "versionAutoIncrement": "patch" }, "buildActions": { "data/": "asset" },
   "publish": { "enabled": true }
 }

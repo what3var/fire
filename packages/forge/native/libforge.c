@@ -99070,7 +99070,7 @@ static PjPublishOptions pjPublishOptionsOf(const char* toolchain, bool includeDi
 }
 typedef struct PjPublishResult {
     PjLoaded* project; bool ok, skipped, upToDate; const char* program; const char* engine; const char* mode; const char* targetName;
-    FcList* folders; int filesCopied; const char* error; FcList* diagnostics; const char* arch;
+    FcList* folders; int filesCopied; const char* error; FcList* diagnostics; const char* arch; const char* version;
 } PjPublishResult;
 
 static const char* pjPublishSummary;   /* the summary of the last pjPublish */
@@ -99716,7 +99716,7 @@ static PjPublishResult* pjPublishOne(FcCtx* c, PjOut* po, PjWorkspace* w, PjPubl
     r = (PjPublishResult*)fcAlloc(c, sizeof *r);
     r->project = project; r->ok = true; r->upToDate = b.upToDate; r->program = b.output; r->engine = b.engine; r->mode = b.mode;
     r->targetName = b.target ? b.target->name : streq0(b.engine, "vm") ? "vm" : NULL;
-    r->folders = folders; r->filesCopied = copied; r->diagnostics = b.diagnostics; r->arch = pjPublishTag(c, &b);
+    r->folders = folders; r->filesCopied = copied; r->diagnostics = b.diagnostics; r->arch = pjPublishTag(c, &b); r->version = b.plan->settings->version;
     return r;
 }
 /* the assets of the solution into the folders its programs share (NULL: good, else what is wrong) */
@@ -103708,6 +103708,7 @@ static const char* const tcUsage =
     "  forge plan --json <project.fireproj>|<solution.firesln> [--relative]\n"
     "  forge format <file.fire>|<file.fxml>|<project.fireproj>|<solution.firesln>... [--check]\n"
     "  forge templates [--json] [--root <folder>]... [--no-user] [--no-packages]\n"
+    "  forge trust [<project.fireproj>|<solution.firesln>] [--show] [--own] [--remove] [--publisher <host/owner>] [--cloned <address>] [--json]\n"
     "  forge new <template> <folder> [--name <name>] [--project <name>] [--solution] [--json]\n"
     "  forge generate <file> [--overlay [<file>=]<text>] [--project <file.fireproj>] [-o <out>] [--json]\n"
     "  forge generators [<project.fireproj>|<solution.firesln>] [--json]\n"
@@ -103776,6 +103777,8 @@ static const char* const tcUsage =
     "        Goes before the project's memoryReserve and \"memoryReserve\" of the target in fire.native.json (docs/spec/STACKTRACE.md section 14).\n"
     "--report json  build and publish write a report for tools instead of the text: one JSON object per line on stdout (progress, log, errors and warnings with\n"
     "        file, line and column, what was written, the end) - what spark reads (docs/tools/forge.md). The line \"cancel\" on the input (or SIGTERM) cancels the build.\n"
+    "--trust <hash>|all  build, publish, run, test, bytecode: the build and publish scripts of the project (automation/build.fire, automation/publish.fire) with this hash - or any - run without a\n"
+    "        question (docs/tools/automation.md; `forge trust --show` prints the hash). --no-scripts builds without them.\n"
     "--overlay <source>=<file>  The text of the source file is read from <file> (an editor's unsaved text); repeatable.\n"
     "--debug-info  A native build for the debugger: without optimisation, with debug information, not stripped (also for test --engine native: with -m DEBUG\n"
     "        and FIRE_DEBUG the tests run under the debugger, as spark's Test Explorer > Debug does).\n"
@@ -107029,7 +107032,7 @@ static int tcReportMain(int argc, char** argv, const char* prelude, const char* 
         fcBufStr(&ignored, "");
         po.c = c; po.seen = fcListNew(c); po.err = &ignored;
         frStart(command, fgJoin(c, tcFileNames(c, o), " "));
-        if (o->command == TC_BYTECODE && !auActive()) auSayUnknown(c, o);
+        if ((o->command == TC_BYTECODE || (o->command == TC_BUILD && o->debugInfo)) && !auActive()) auSayUnknown(c, o);
         fcMonitorStepHook = frStepHook;
         fcOnReport = frOnReportHook;
         pjOnWarning = frOnReportHook;
@@ -113052,7 +113055,7 @@ static int tmNewMain(int argc, char** argv, const char* store) {
 typedef struct AuAsk { const char* target; const char* mode; const char* engine; const char* toolchain; const char* output; FcList* defines; bool rebuild; FcList* folders; int clean /* -1 */; } AuAsk;
 /* what one made: Automation.BuildResult, PublishResult */
 typedef struct AuBuilt {
-    PjLoaded* project; const char* target; const char* arch; const char* mode; const char* program; const char* folder; bool upToDate; int warnings; long long ms;
+    PjLoaded* project; const char* target; const char* arch; const char* mode; const char* program; const char* folder; const char* version; bool upToDate; int warnings; long long ms;
     bool published; FcList* folders; FcList* files;
 } AuBuilt;
 /* a script that runs */
@@ -113834,7 +113837,7 @@ static AuBuilt* auBuiltOf(PjLoaded* p, const PjPublishBuild* b, bool upToDate, i
     r->project = p;
     r->target = b->target ? b->target->name : fgHostTarget()->name;
     r->arch = p->project->type == PJ_LIBRARY ? "" : pjBuildTag(au.c, NULL, b->target, b->toolchain);
-    r->mode = b->mode; r->program = pjFull(au.c, b->output, "."); r->folder = auFolderOf(b);
+    r->mode = b->mode; r->version = b->plan ? b->plan->settings->version : pjMergeSettings(au.c, p, au.w)->version; r->program = pjFull(au.c, b->output, "."); r->folder = auFolderOf(b);
     r->upToDate = upToDate; r->warnings = frWarningCount - warningsBefore; r->ms = (long long)(auNow() - from);
     return r;
 }
@@ -113985,7 +113988,7 @@ static AuBuilt* auPublishedOf(PjLoaded* p, const PjPublishResult* r, int warning
     FcCtx* c = au.c;
     AuBuilt* b = (AuBuilt*)fcAlloc(c, sizeof *b);
     const char* folder = r->folders && r->folders->count > 0 ? (const char*)r->folders->items[0] : NULL;
-    b->project = p; b->published = true; b->mode = r->mode ? r->mode : ""; b->program = r->program ? pjFull(c, r->program, ".") : ""; b->upToDate = r->upToDate;
+    b->project = p; b->published = true; b->version = r->version; b->mode = r->mode ? r->mode : ""; b->program = r->program ? pjFull(c, r->program, ".") : ""; b->upToDate = r->upToDate;
     b->target = r->targetName && !streq0(r->targetName, "vm") ? r->targetName : fgHostTarget()->name;
     b->folder = r->program ? nbDirExists(b->program) ? b->program : fcDirectoryName(c, b->program) : "";
     b->arch = p->project->type == PJ_LIBRARY ? "" : r->arch ? r->arch : "";
@@ -114110,6 +114113,7 @@ static PjPublishResult* auPublishScriptHook(FcCtx* c, PjWorkspace* w, PjPublishR
     r->project = p; r->ok = true; r->engine = b->engine; r->mode = b->mode; r->program = b->output; r->folders = folders; r->diagnostics = fcListNew(c); r->filesCopied = call->copied;
     r->targetName = b->target ? b->target->name : streq0(b->engine, "vm") ? "vm" : NULL;
     r->arch = pjPublishTag(c, b);
+    r->version = call->results->count > 0 ? ((AuBuilt*)call->results->items[call->results->count - 1])->version : b->plan->settings->version;
     r->upToDate = call->results->count > 0;
     for (i = 0; i < call->results->count; i++) if (!((AuBuilt*)call->results->items[i])->upToDate) r->upToDate = false;
     if (call->publishedHere) return r;
@@ -114266,7 +114270,7 @@ static void auJsonProject(FcBuf* b, PjLoaded* p) {
 }
 static void auJsonBuilt(FcBuf* b, const AuBuilt* r) {
     fcBufChar(b, '{');
-    auJsonStr(b, "project", r->project->project->filePath); auJsonStr(b, "target", r->target); auJsonStr(b, "arch", r->arch); auJsonStr(b, "mode", r->mode); auJsonStr(b, "program", r->program);
+    auJsonStr(b, "project", r->project->project->filePath); auJsonStr(b, "target", r->target); auJsonStr(b, "arch", r->arch); auJsonStr(b, "mode", r->mode); auJsonStr(b, "version", r->version ? r->version : ""); auJsonStr(b, "program", r->program);
     auJsonStr(b, "fileName", pjFileName(r->program)); auJsonStr(b, "folder", r->folder); auJsonBool(b, "upToDate", r->upToDate); auJsonInt(b, "warnings", r->warnings); auJsonInt(b, "duration", r->ms);
     if (r->published) { auJsonStr(b, "publishFolder", r->folders && r->folders->count > 0 ? (const char*)r->folders->items[0] : ""); auJsonList(b, "folders", r->folders); auJsonList(b, "files", r->files); }
     fcBufChar(b, '}');
