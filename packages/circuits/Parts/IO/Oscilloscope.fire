@@ -1,0 +1,20 @@
+namespace Circuits {
+    /// <summary>The inputs of an oscilloscope with two channels: 1 MOhm from each to its ground. (A Scope records what it sees; Schematic makes one for the element.)</summary>
+    class Oscilloscope : Part {
+        construct() : base("OSC") {
+            this.AddPort("ch1")
+            this.AddPort("ch2")
+            this.AddPort("gnd")
+        }
+
+        public Port Channel1 { get { return this.ports[0] } }
+        public Port Channel2 { get { return this.ports[1] } }
+        public Port Ground { get { return this.ports[2] } }
+
+        public override bool Compile(Circuits.Solver solver) {
+            solver.Conductance(this.ports[0], this.ports[2], 0.000001)
+            solver.Conductance(this.ports[1], this.ports[2], 0.000001)
+            return true
+        }
+    }
+}

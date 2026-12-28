@@ -1,0 +1,30 @@
+V: 8.245 V, computed 8.245
+A: 1.755 mA, computed 1.755
+operate: True
+5 V: 4.122 V
+V=: 3.298 V, computed 3.298
+dial: True, again False, state ac
+V~: 1.749 V, computed 1.749
+Ohm at a voltage: live
+off: True, waveform=sine;voltage=3;frequency=100;output=false
+the same part True, current -0, Ohm: 4699.978 Ohm
+on again: 1.749 V
+Ohm of nothing: OL
+Ohm of 0.001: 0.001 Ohm
+Ohm of 220: 220 Ohm
+Ohm of 1M: 999999.5 Ohm
+A multimeter measures dc, ac, ohm or amps, not 'watt'.
+ground: 0 V, channels 0 0
+first 0, the first channel as Trace has it True
+0 and 90 degrees: 0 2, the second -0.999 1, at 135 1.413
+falling, by the second: True, the first -1.414
+samples kept True
+against the middle: 3 -3
+a whole fuse: operate False
+blown True, 0 A
+replaced True
+blown False, 4.545 A
+and again True
+25 degrees, 10 lux: 2.5 V
+60 degrees, 1000 lux: 2486.165 398.107 Ohm, 0.69 V, 1000
+{"type": "Rail", "name": "V1", "from": [0, 0], "to": [0, -4], "waveform": "sine", "voltage": "3", "frequency": "50", "offset": "4"}

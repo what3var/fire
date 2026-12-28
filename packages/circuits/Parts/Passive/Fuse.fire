@@ -25,8 +25,9 @@ namespace Circuits {
 
         /// <summary>A new fuse.</summary>
         public undefined Repair() {
-            this.Saved = false
+            // (Invalidate keeps the state of every part: the new fuse comes after it)
             this.Invalidate()
+            this.Saved = false
         }
     }
 }

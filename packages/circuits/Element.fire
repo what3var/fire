@@ -24,6 +24,8 @@ namespace Circuits {
         public bool Dirty = true
         // how many samples the scope of a Scope element holds (Schematic.KeepSamples)
         public defined int Samples = 8192
+        // Schematic.Measure was asked: it has a scope as a Probe has
+        public bool Measured = false
         /// <summary>Why the element has no part ("" if all is well).</summary>
         public string Error = ""
 

@@ -107,6 +107,13 @@ namespace Circuits {
             return __CirRecTrace(this.recorder, this.ChannelOf(name), x, Circuits.Units.Seconds(span), columns, trigger, level)!float[]
         }
 
+        /// <summary>The traces of two channels over the same window, as Trace makes them; `source`, one of the two, triggers it. Result: [first column with data, the
+        /// `columns` values of `a`, the `columns` values of `b`].</summary>
+        public defined float[] Traces(string a, string b, defined int columns, defined float span : any = 0, defined int trigger = 0, defined float level = 0.0, string source = "") {
+            var by = this.ChannelOf(source == "" ? a : source)
+            return __CirRecTraces(this.recorder, this.ChannelOf(a), this.ChannelOf(b), by, Circuits.Units.Seconds(span), columns, trigger, level)!float[]
+        }
+
         /// <summary>The scale of a trace (see Trace): [lo, hi] - ±range with `range` > 0, otherwise ± the largest value (at least ±1 for a flat trace).</summary>
         public static defined float[] TraceRange(float trace[], defined float range = 0.0) { return __CirTraceRange(trace, range)!float[] }
 

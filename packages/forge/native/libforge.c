@@ -87984,7 +87984,7 @@ static const char* fmGenerateScriptFrom(FcCtx* c, const char* path, const uint16
 static const char* const fmBiscuitFieldTypes[] = {
     "Wire", "Circuits.Element", "Ground", "Circuits.Ground", "Resistor", "Circuits.Resistor", "Capacitor", "Circuits.Capacitor",
     "Inductor", "Circuits.Inductor", "Switch", "Circuits.Switch", "Source", "Circuits.VoltageSource", "Rail", "Circuits.VoltageSource",
-    "CurrentSource", "Circuits.CurrentSource", "AudioInput", "Circuits.AudioInput", "AudioOutput", "Circuits.AudioOutput", "LogicInput", "Circuits.LogicInput",
+    "CurrentSource", "Circuits.CurrentSource", "AudioInput", "Circuits.AudioInput", "AudioOutput", "Circuits.AudioOutput", "Speaker", "Circuits.AudioOutput", "Buzzer", "Circuits.Buzzer", "Multimeter", "Circuits.Multimeter", "Oscilloscope", "Circuits.Oscilloscope", "LogicInput", "Circuits.LogicInput",
     "Diode", "Circuits.Diode", "Zener", "Circuits.Zener", "Led", "Circuits.Led", "Transistor", "Circuits.Transistor", "Mosfet", "Circuits.Mosfet",
     "Formula", "Circuits.Formula", "Jfet", "Circuits.Jfet", "Darlington", "Circuits.Darlington", "Thyristor", "Circuits.Thyristor", "Triac", "Circuits.Triac", "Diac", "Circuits.Diac",
     "Varactor", "Circuits.Varactor", "TunnelDiode", "Circuits.TunnelDiode", "Triode", "Circuits.Triode", "Pentode", "Circuits.Pentode", "VacuumDiode", "Circuits.VacuumDiode", "VCVS", "Circuits.VCVS", "VCCS", "Circuits.VCCS",
@@ -87994,7 +87994,7 @@ static const char* const fmBiscuitFieldTypes[] = {
     "Timer555", "Circuits.Timer555", "TFlipFlop", "Circuits.TFlipFlop", "Latch", "Circuits.Latch", "RingCounter", "Circuits.RingCounter",
     "Multiplexer", "Circuits.Multiplexer", "Demultiplexer", "Circuits.Demultiplexer", "HalfAdder", "Circuits.HalfAdder", "FullAdder", "Circuits.FullAdder",
     "SipoShift", "Circuits.SipoShift", "PisoShift", "Circuits.PisoShift", "Adc", "Circuits.Adc", "Dac", "Circuits.Dac",
-    "SevenSegmentDecoder", "Circuits.SevenSegmentDecoder", "SevenSegment", "Circuits.SevenSegment", "Monostable", "Circuits.Monostable",
+    "SevenSegmentDecoder", "Circuits.SevenSegmentDecoder", "SevenSegment", "Circuits.SevenSegment", "SevenSegment/leds", "Circuits.LedDisplay", "Monostable", "Circuits.Monostable",
     "PhaseComparator", "Circuits.PhaseComparator", "Vco", "Circuits.Vco", "TriState", "Circuits.TriState", "GpioLine", "Circuits.GpioLine", "I2cAdc", "Circuits.I2cAdc", "I2cDac", "Circuits.I2cDac",
     "Potentiometer", "Circuits.Potentiometer", "Transformer", "Circuits.Transformer", "Relay", "Circuits.Relay", "JKFlipFlop", "Circuits.JKFlipFlop",
     "SchmittTrigger", "Circuits.SchmittTrigger", "Switch2", "Circuits.Switch2", "Lamp", "Circuits.Lamp", "Fuse", "Circuits.Fuse",
@@ -88172,6 +88172,11 @@ static FmBiscuitDocument* fmBiscuitRead(FcCtx* c, const char* text, const char* 
                 if (e->kind != FJK_OBJECT) { fcListAdd(c, errors, fmDiag(c, line, "An element is a JSON object.")); continue; }
                 type = fmJsonStr(e, "type");
                 if (!type) type = "";
+                /* a display made of LEDs is another part (Symbols.HasLeds) */
+                if (strcmp(type, "SevenSegment") == 0) {
+                    const char* mode = fmJsonStr(e, "mode");
+                    if (mode && (strcmp(mode, "cathode") == 0 || strcmp(mode, "anode") == 0)) type = "SevenSegment/leds";
+                }
                 if (!fmBiscuitFieldType(type)) { fcListAdd(c, errors, fmDiag(c, line, !type[0] ? "An element without a type." : fcFmt(c, "There is no element '%s'.", type))); continue; }
                 if (!fmIsPoint(e, "from") || !fmIsPoint(e, "to")) fcListAdd(c, errors, fmDiag(c, line, fcFmt(c, "The %s needs 'from' and 'to' as [x, y] (whole numbers).", type)));
                 name = fmJsonStr(e, "name");

@@ -3921,57 +3921,38 @@ static double cir_traceValue(const double* ys, const double* xs, size_t i) { ret
 /* The trace of a scope over `columns` columns of the screen. Channel y (times channel x when x >= 0: the power v * i). `span` <= 0: the last `columns` samples, one
  * per column; else a window of `span` seconds - with a trigger (1 rising, 2 falling through `level`) it starts at the latest crossing that leaves room for the whole
  * window, without one (or when there is no crossing) it ends now. Result: [first column with data, value of column 0, ..., of column columns-1]. */
-static Value cir_RecTrace(Value h, Value chY, Value chX, Value spanV, Value columnsV, Value triggerV, Value levelV, OwnList* list) {
-    CirRecorder* r = cir_recorder(h);
-    int64_t columns = cir_maxL(1, cir_minL(16384, columnsV.i));
-    Arr* out = allocArr((uint32_t)(columns + 1), list);
-    Value* o = arrItems(out);
-    const double* ys;
-    const double* xs = NULL;
-    const double* times;
-    size_t count, idx;
-    double span, end, start, level;
-    int64_t trigger, c, first;
-    o[0] = Float((Real)columns);
-    for (c = 0; c < columns; c++) o[c + 1] = Float(0);
-    if (!r || chY.i < 0 || (size_t)chY.i >= r->channels.n) return ArrV(out);
-    ys = r->channels.d[chY.i].d;
-    count = cir_minZ(r->channels.d[chY.i].n, r->times.n);
-    if (chX.i >= 0 && (size_t)chX.i < r->channels.n) { xs = r->channels.d[chX.i].d; count = cir_minZ(count, r->channels.d[chX.i].n); }
-    if (count == 0) return ArrV(out);
-    span = cir_D(spanV);
+/* where a window of `span` seconds over the first `count` samples starts: at the latest crossing of `level` (trigger 1 rising, 2 falling) that leaves room for it,
+ * otherwise so that it ends with the last sample */
+static double cir_traceStart(const double* times, const double* ys, const double* xs, size_t count, double span, int64_t trigger, double level) {
+    double end = times[count - 1];
+    size_t i;
+    if (trigger != 1 && trigger != 2) return end - span;
+    for (i = count - 1; i > 0; i--) {
+        double a, b;
+        int hit;
+        if (times[i] > end - span) continue;
+        a = cir_traceValue(ys, xs, i - 1); b = cir_traceValue(ys, xs, i);
+        hit = trigger == 1 ? (a < level && b >= level) : (a > level && b <= level);
+        if (hit) {
+            double f = b != a ? (level - a) / (b - a) : 0.0;
+            return times[i - 1] + (times[i] - times[i - 1]) * f;
+        }
+    }
+    return end - span;
+}
+/* the values of the columns into o[0 .. columns - 1] (0 where there is no data): the first column with data. span 0: the last samples */
+static int64_t cir_traceFill(const double* times, const double* ys, const double* xs, size_t count, double start, double span, int64_t columns, Value* o) {
+    int64_t c, first = columns;
+    size_t idx = 0;
+    double end = times[count - 1];
     if (span <= 0) {
         size_t n = cir_minZ(count, (size_t)columns), k;
         first = columns - (int64_t)n;
-        o[0] = Float((Real)first);
-        for (k = 0; k < n; k++) o[first + (int64_t)k + 1] = Float((Real)cir_traceValue(ys, xs, count - n + k));
-        return ArrV(out);
-    }
-    times = r->times.d;
-    end = times[count - 1];
-    start = end - span;
-    trigger = triggerV.i;
-    level = cir_D(levelV);
-    if (trigger == 1 || trigger == 2) {
-        /* the latest crossing at or before end - span */
-        size_t i;
-        for (i = count - 1; i > 0; i--) {
-            double a, b;
-            int hit;
-            if (times[i] > end - span) continue;
-            a = cir_traceValue(ys, xs, i - 1); b = cir_traceValue(ys, xs, i);
-            hit = trigger == 1 ? (a < level && b >= level) : (a > level && b <= level);
-            if (hit) {
-                double f = b != a ? (level - a) / (b - a) : 0.0;
-                start = times[i - 1] + (times[i] - times[i - 1]) * f;
-                break;
-            }
-        }
+        for (k = 0; k < n; k++) o[first + (int64_t)k] = Float((Real)cir_traceValue(ys, xs, count - n + k));
+        return first;
     }
     /* each column: the sample at its time (linear between the samples) */
-    idx = 0;
     while (idx + 1 < count && times[idx + 1] < start) idx++;
-    first = columns;
     for (c = 0; c < columns; c++) {
         double tc = start + span * (double)c / (double)cir_maxL(1, columns - 1);
         double v;
@@ -3982,11 +3963,54 @@ static Value cir_RecTrace(Value h, Value chY, Value chX, Value spanV, Value colu
             f = cir_max(0.0, cir_min(1.0, f));
             v = cir_traceValue(ys, xs, idx) + (cir_traceValue(ys, xs, idx + 1) - cir_traceValue(ys, xs, idx)) * f;
         } else v = cir_traceValue(ys, xs, idx);
-        o[c + 1] = Float((Real)v);
+        o[c] = Float((Real)v);
         if (c < first) first = c;
     }
-    o[0] = Float((Real)first);
+    return first;
+}
+static Value cir_RecTrace(Value h, Value chY, Value chX, Value spanV, Value columnsV, Value triggerV, Value levelV, OwnList* list) {
+    CirRecorder* r = cir_recorder(h);
+    int64_t columns = cir_maxL(1, cir_minL(16384, columnsV.i));
+    Arr* out = allocArr((uint32_t)(columns + 1), list);
+    Value* o = arrItems(out);
+    const double* ys;
+    const double* xs = NULL;
+    size_t count;
+    double span = cir_D(spanV), start = 0;
+    int64_t c;
+    o[0] = Float((Real)columns);
+    for (c = 0; c < columns; c++) o[c + 1] = Float(0);
+    if (!r || chY.i < 0 || (size_t)chY.i >= r->channels.n) return ArrV(out);
+    ys = r->channels.d[chY.i].d;
+    count = cir_minZ(r->channels.d[chY.i].n, r->times.n);
+    if (chX.i >= 0 && (size_t)chX.i < r->channels.n) { xs = r->channels.d[chX.i].d; count = cir_minZ(count, r->channels.d[chX.i].n); }
+    if (count == 0) return ArrV(out);
+    if (span > 0) start = cir_traceStart(r->times.d, ys, xs, count, span, triggerV.i, cir_D(levelV));
+    o[0] = Float((Real)cir_traceFill(r->times.d, ys, xs, count, start, span, columns, o + 1));
     return ArrV(out);
+}
+/* two channels over the same window, which `source` (one of them) triggers: [first column with data, the columns of the one, the columns of the other] */
+static Value cir_RecTraces(Value h, Value chA, Value chB, Value source, Value spanV, Value columnsV, Value triggerV, Value levelV, OwnList* list) {
+    CirRecorder* r = cir_recorder(h);
+    int64_t columns = cir_maxL(1, cir_minL(16384, columnsV.i));
+    Arr* out = allocArr((uint32_t)(2 * columns + 1), list);
+    Value* o = arrItems(out);
+    size_t count;
+    double span = cir_D(spanV), start = 0;
+    int64_t c;
+    o[0] = Float((Real)columns);
+    for (c = 0; c < 2 * columns; c++) o[c + 1] = Float(0);
+    if (!r || chA.i < 0 || (size_t)chA.i >= r->channels.n || chB.i < 0 || (size_t)chB.i >= r->channels.n || source.i < 0 || (size_t)source.i >= r->channels.n) return ArrV(out);
+    count = cir_minZ(r->times.n, cir_minZ(r->channels.d[source.i].n, cir_minZ(r->channels.d[chA.i].n, r->channels.d[chB.i].n)));
+    if (count == 0) return ArrV(out);
+    if (span > 0) start = cir_traceStart(r->times.d, r->channels.d[source.i].d, NULL, count, span, triggerV.i, cir_D(levelV));
+    c = cir_traceFill(r->times.d, r->channels.d[chA.i].d, NULL, count, start, span, columns, o + 1);
+    cir_traceFill(r->times.d, r->channels.d[chB.i].d, NULL, count, start, span, columns, o + 1 + columns);
+    o[0] = Float((Real)c);
+    return ArrV(out);
+}
+static Value fire_cir_RecTraces(Value h, Value chA, Value chB, Value source, Value spanV, Value columnsV, Value triggerV, Value levelV, OwnList* list) {
+    CIR_LOCKED(cir_RecTraces(h, chA, chB, source, spanV, columnsV, triggerV, levelV, list));
 }
 static Value fire_cir_RecTrace(Value h, Value chY, Value chX, Value spanV, Value columnsV, Value triggerV, Value levelV, OwnList* list) {
     CIR_LOCKED(cir_RecTrace(h, chY, chX, spanV, columnsV, triggerV, levelV, list));

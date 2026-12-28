@@ -1,0 +1,42 @@
+namespace Circuits {
+    /// <summary>A buzzer. An `active` one makes its own tone of `frequency` as long as it has a voltage: it draws its rated current (20 mA at `voltage`) in every second half of a
+    /// period. One that is not active is a piezo disc (20 nF): it sounds as the circuit drives it. `device` is the sound device it is heard on ("": none).</summary>
+    class Buzzer : Circuit {
+        Circuits.Part body
+        Circuits.Resistor sense
+        public Circuits.AudioOutput Sound
+        public bool Active
+        public defined float RatedVolts
+
+        construct(bool active = true, defined float voltage : any = 5, defined float frequency : any = 2300, string device = "default") : base("buzzer") {
+            var a = this.AddPort("a")
+            var b = this.AddPort("b")
+            this.Active = active
+            this.RatedVolts = Circuits.Units.Volts(voltage)
+            if (this.RatedVolts <= 0.0) { throw new ArgumentException("A buzzer needs a voltage above zero.") }
+            var full = this.RatedVolts
+            if (active) {
+                // the current while it is drawn, at the rated voltage: twice the mean
+                var peak = 0.04
+                this.body = this.Add(new Circuits.Formula("if(sin(2*pi*f*t), max(V, 0)/R, 0)", "f=" + Circuits.Units.Hertz(frequency) + " R=" + this.RatedVolts / peak))
+                full = peak
+            } else { this.body = this.Add(new Circuits.Capacitor(0.00000002, 0)) }
+            // the current through 1 Ohm is what an active one sounds with
+            var r = this.Add(new Circuits.Resistor(1))!Circuits.Resistor
+            this.sense = r
+            var sound = this.Add(new Circuits.AudioOutput(device, full))!Circuits.AudioOutput
+            this.Sound = sound
+            Circuits.TwoTerminal two = this.body!Circuits.TwoTerminal
+            a.Connect(two.A)
+            two.B.Connect(r.A)
+            r.B.Connect(b)
+            sound.A.Connect(active ? r.A : two.A)
+            sound.B.Connect(r.B)
+        }
+
+        public Port A { get { return this.ports[0] } }
+        public Port B { get { return this.ports[1] } }
+        public defined float VoltageRaw() { return this.A.Raw() - this.B.Raw() }
+        public override defined float CurrentRaw() { return this.sense.CurrentRaw() }
+    }
+}

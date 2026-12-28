@@ -10,6 +10,13 @@ namespace Circuits {
             this.P3 = phase
         }
 
+        public defined float:any Amplitude {
+            get { return this.P0 * 1V }
+            set {
+                this.P0 = Circuits.Units.Volts(value)
+                this.Update()
+            }
+        }
         public defined float:any Frequency {
             get { return this.P1 * 1Hz }
             set {
