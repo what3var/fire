@@ -129,9 +129,10 @@ Rechnern mit mehr Kernen die Zeit bestimmt.
 
 | | eine Datei je DLL | in Einheiten |
 |---|---:|---:|
-| spark `--quick`: Wand | 18 min 43 s (ein Compiler; mit zweien reichte der Speicher nicht) | **7 min 24 s** (vier) |
+| spark `--quick`: Wand | 18 min 43 s (ein Compiler; mit zweien reichte der Speicher nicht) | **7 min 8 s** (vier) |
 | - größter Compiler | 6,3 GB (das Programm), 4,0 GB (`spark.services`) | 1,8 GB (`circuits`, ungeteilt), sonst bis 0,5 GB |
-| - davon der Generator, ein Kern | 217 s | 195 s |
+| - davon der Generator, ein Kern | 217 s | 186 s |
+| spark -O2 (Rechner nebenbei belastet) | nicht gemessen | 36 min 34 s (vier), größter 2,2 GB, die Einheiten 0,3 bis 0,5 GB |
 | `#import "platform"`, -O2: Wand | 3 min 17 s | 2 min 11 s |
 | - längste Übersetzung | 187 s | 46 s |
 

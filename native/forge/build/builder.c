@@ -524,6 +524,9 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
     return r;
 }
 #else
+/* From the pipes of a tool to the end of this process's writing ends: a tool another thread starts in between would inherit them, and the end of the first one's
+ * output would only come when that other one is done (a small unit of spark waited 5 minutes for the largest module, its place among the jobs empty). */
+static pthread_mutex_t nbForkLock = PTHREAD_MUTEX_INITIALIZER;
 static NbRunResult nbRunCore(const char* exe, const char* arguments, const char* workDir) {
     NbRunResult r = { false, NULL, 0, 0, -1 };
     long long started = nbNowMs();
@@ -591,7 +594,9 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
     envp[extra] = NULL;
     fcBufStr(&out, "");
     fcBufStr(&err, "");
+    pthread_mutex_lock(&nbForkLock);
     if (!resolved || pipe(outPipe) != 0 || pipe(errPipe) != 0) {
+        pthread_mutex_unlock(&nbForkLock);
         fcBufFmt(&out, "Could not run '%s': No such file or directory\n", exe);
         goto done;
     }
@@ -605,6 +610,7 @@ static NbRunResult nbRunCore(const char* exe, const char* arguments, const char*
         _exit(127);
     }
     close(outPipe[1]); close(errPipe[1]);
+    pthread_mutex_unlock(&nbForkLock);
     if (pid < 0) { close(outPipe[0]); close(errPipe[0]); fcBufFmt(&out, "Could not run '%s': fork failed\n", exe); goto done; }
     {
         struct pollfd fds[2];
@@ -949,7 +955,7 @@ static long nbFreeMemoryMb(void) {
 #endif
 }
 /* The number of compilers a build runs at the same time: FIRE_BUILD_JOBS, else the cores of the machine, but no more than the free memory has room for:
- * NB_JOB_MEMORY_MB each. Measured with spark (gcc 13): a unit takes 0.2 to 0.45 GB, a module that stays one file up to 1.8 GB (circuits: natives of its own), and
+ * NB_JOB_MEMORY_MB each. Measured with spark (gcc 13): a unit takes 0.2 to 0.5 GB, a module that stays one file up to 2.2 GB (circuits: natives of its own), and
  * forge itself holds 3 GB by then, which are not free. A machine with 5 GB free runs 3. */
 #define NB_JOB_MEMORY_MB 1536
 static int nbBuildJobs(void) {
