@@ -1,0 +1,5 @@
+title: A native build with --stats: it compiles, the program does what it did, and with FIRE_STATS it reports its heap at the end
+needs: gcc
+sh mkdir -p $OUT/s
+forge build main.fire --engine native --toolchain gcc --stats -o $OUT/s/main
+sh FIRE_STATS=1 $OUT/s/main > $OUT/s/out.txt 2> $OUT/s/err.txt; grep -qx 103 $OUT/s/out.txt && grep -q "Heap at the end (FIRE_STATS)" $OUT/s/err.txt && grep -Eq "[1-9][0-9]* buffers \([1-9][0-9]* bytes\)" $OUT/s/err.txt
