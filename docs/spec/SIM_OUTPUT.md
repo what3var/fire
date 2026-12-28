@@ -371,7 +371,7 @@ Neu ist auch: Eine Seite, die erst während des Laufs geöffnet wird, macht mit;
 
 * Das Multimeter gibt es in einer Größe; der Zoom der Seite ändert sie. `Probe` behält seine kleine Digitalanzeige.
 * Ω misst mit 1 mA aus höchstens 3 V bis 10 MΩ. Liegt eine fremde Spannung an, steht `Err` da, bei Überlauf `OL`.
-* Das Netzteil hat keine Strombegrenzung. Sein Knopf trennt es von der Schaltung.
+* Das Netzteil hat eine einstellbare Strombegrenzung (28.12.2026, auf Wunsch des Besitzers): Der Drehknopf stellt mit dem Schalter V/A die Spannung oder die Grenze ein, der rechte Anschlag heißt ohne Grenze. *CV* und *CC* zeigen, was gerade gilt ([Bild](../images/circuit-supplies-light.png)). Im Schaltplan ist es `limit` an `Source` und `Rail`; Zeichnungen ohne die Angabe haben keine Grenze. Sein Knopf trennt es von der Schaltung.
 * Ein Lautsprecher und ein Summer sind hörbar, wenn ein Tongerät da ist, und zeigen ihre Lautstärke auch ohne. Stumm geschaltet nehmen sie weiter ihren Strom auf.
 * Was an einem Instrument eingestellt ist, bleibt wie die Stellung eines Schalters, bis im Schaltplan ein anderer Wert steht.
 * Ein angehaltenes Oszilloskop rechnet Spektrum und XY aus dem, was die Schaltung zuletzt aufgezeichnet hat.

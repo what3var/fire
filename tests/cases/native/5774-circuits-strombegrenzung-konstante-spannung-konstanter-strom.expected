@@ -1,0 +1,35 @@
+1 Ohm: 0.02 V, 20 mA, at the limit
+245 Ohm: 4.9 V, 20 mA, at the limit
+250 Ohm, the edge: 5 V, 20 mA
+255 Ohm: 5 V, 19.6078 mA
+1 MOhm: 5 V, 0.005 mA
+no limit, 1 kOhm: 5 V, 5 mA
+no limit, 1 Ohm: 5 V, 5000 mA
+20 mA, one step later: 0.02 V, 20 mA, at the limit
+249.99 Ohm: 4.9998 V, 20 mA, 0 changes
+250 Ohm: 5 V, 20 mA, 0 changes
+250.01 Ohm: 5 V, 19.9992 mA, 0 changes
+100 Ohm: 2 V, 20 mA, at the limit
+30 mA: 3 V, 30 mA, at the limit
+60 mA: 5 V, 50 mA
+-5 V, 10 mA: -1 V, -10 mA, at the limit
+off: 0 V, 0 mA
+on again: -1 V, -10 mA, at the limit
+no limit: -5 V, -50 mA
+The limit of a current is 0 (none) or more.
+LED: 20 mA, as at a current source: True, between 1.5 and 2.5 V: True
+capacitor after 10 ms: 2 V, 20 mA
+after 24 ms: 4.8 V, True
+after 30 ms: 5 V, 0 mA, False
+sine: -5 to 5 V
+side by side, 5 V: 5 V, 749.9998 mA
+side by side, 6 V: 5 V, 500 mA, at the limit
+in a row, 1 A: 5 V, 200 mA
+in a row, 200 mA: -4.8 V, 200 mA, at the limit
+fed back: 11 V, -100 mA, at the limit
+drawn, 20 mA: 0.2 V, 20 mA, at the limit
+drawn without: 5 V, 500 mA
+True waveform=dc;voltage=5;frequency=1k;limit=100m;output=true
+turned to 100 mA: 1 V, 100 mA, at the limit
+the same part: True
+unplugged and plugged in: 0 wrong steps, 0 without a solution

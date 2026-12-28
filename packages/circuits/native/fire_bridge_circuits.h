@@ -325,7 +325,9 @@ enum { CIR_NL_DIODE = 0, CIR_NL_NPN = 1, CIR_NL_PNP = 2, CIR_NL_NMOS = 3, CIR_NL
        /* the contact of a switch while it bounces (Circuits.Switch) */
        CIR_NL_CONTACT = 17,
        /* a pin of a program (fire_circuits_link.h): st: its conductance to ground, the current it drives at 0 V */
-       CIR_NL_LINE = 18 };
+       CIR_NL_LINE = 18,
+       /* a voltage source with a limit for its current (Circuits.VoltageSource.CurrentLimit): + and -, and the row of its branch */
+       CIR_NL_LIMITED = 19 };
 static int cir_isVarRes(int kind) { return (kind >= CIR_NL_LAMP && kind <= CIR_NL_SPARK_GAP) || kind == CIR_NL_SCR || kind == CIR_NL_TRIAC || kind == CIR_NL_CONTACT; }
 
 #define CIR_VT 0.025852     /* the thermal voltage at 27 degrees Celsius */
@@ -929,12 +931,37 @@ static void cir_linearizeTube(CirNonlinear* e, const double* x) {
 /* (marks a part whose junction voltage was limited: Newton's method must go on) */
 static void cir_check(CirNonlinear* e, double wanted, double used) { if (fabs(wanted - used) > 1e-9 + 1e-6 * fabs(wanted)) e->limited = 1; }
 
+/* A voltage source with a limit for its current. The unknown of its branch is the current into its positive terminal, the row of the branch says what holds there:
+ *   constant voltage: v = level - r i         as long as the current it gives, i, is not above the limit in either direction
+ *   constant current: i = +-limit             as long as the voltage does not come up to what the other row would give
+ * Just one of the two holds for every load, but at the edge both do: there the source stays what it is (a small band), so it does not go to and fro. r = 1 uOhm lets two
+ * sources stand side by side; g = 1 pS gives a voltage to a source that has nothing connected any more.
+ * st: 0 constant voltage, 1 or -1 constant current; the limit. p[1]: the level in this step (cir_newton). */
+#define CIR_LIMITED_R 1e-6
+#define CIR_LIMITED_G 1e-12
+static void cir_linearizeLimited(CirNonlinear* e, const double* x) {
+    const double level = e->p[1], limit = e->st[1];
+    const double v = cir_V(e, x, 0) - cir_V(e, x, 1), into = cir_V(e, x, 2);
+    if (e->st[0] == 0) {
+        if (fabs(into) > limit * (1 + 1e-9) + 1e-12) { e->st[0] = into < 0 ? 1 : -1; e->limited = 1; }
+    } else if ((v - level) * e->st[0] + CIR_LIMITED_R * limit > 1e-9 * (1 + fabs(level))) { e->st[0] = 0; e->limited = 1; }
+    if (e->st[0] == 0) {
+        e->i0[2] = v - CIR_LIMITED_R * into;
+        e->j[2][0] = 1; e->j[2][1] = -1; e->j[2][2] = -CIR_LIMITED_R;
+    } else {
+        /* (the right side of the row is the level: it is taken away here) */
+        e->i0[2] = into - CIR_LIMITED_G * (v - level) + e->st[0] * limit + level;
+        e->j[2][0] = -CIR_LIMITED_G; e->j[2][1] = CIR_LIMITED_G; e->j[2][2] = 1;
+    }
+}
+
 /* Linearizes the part at the node voltages x (with limited junctions). */
 static void cir_linearize(CirNonlinear* e, const double* x) {
     const int nt = e->terminals;
     int a, b;
     for (a = 0; a < nt; a++) { e->i0[a] = 0; for (b = 0; b < nt; b++) e->j[a][b] = 0; e->v0[a] = cir_V(e, x, a); }
     e->limited = 0;
+    if (e->kind == CIR_NL_LIMITED) { cir_linearizeLimited(e, x); return; }
     if (e->kind == CIR_NL_DIODE) {
         double is = e->p[0], nvt = e->p[1] * CIR_VT, bv = e->p[2];
         double vcrit = nvt * log(nvt / (1.4142135623730951 * is));
@@ -1927,12 +1954,13 @@ static Value cir_AddNonlinear(Value h, Value kind, Value n0, Value n1, Value n2,
     if (e.kind == CIR_NL_NMOS || e.kind == CIR_NL_PMOS) e.lim[0] = 0;
     if (e.kind == CIR_NL_LAMP) { e.st[0] = 300; e.st[1] = cir_lampResistance(e.p[0], e.p[1], 300); }
     if (e.kind == CIR_NL_MEMRISTOR) e.st[1] = e.p[1];
+    if (e.kind == CIR_NL_LIMITED) { e.st[1] = e.p[0]; cir_add(p, e.node[0], e.node[2], 1.0); cir_add(p, e.node[1], e.node[2], -1.0); }
     for (a = 0; a < e.terminals; a++)
         for (b = 0; b < e.terminals; b++) cir_mark(p, e.node[a], e.node[b]);
     /* (the junctions join their nodes for the tiny conductance to ground: through a junction a node is not hanging in the air; the output of an op amp is tied to
      * ground through its output stage, its inputs are not) */
     if (e.kind == CIR_NL_OPAMP) cir_join(p, e.node[2], -1);
-    else if (e.kind == CIR_NL_ANALOG_SWITCH) cir_join(p, e.node[0], e.node[1]);
+    else if (e.kind == CIR_NL_ANALOG_SWITCH || e.kind == CIR_NL_LIMITED) cir_join(p, e.node[0], e.node[1]);
     else for (a = 1; a < e.terminals; a++) cir_join(p, e.node[0], e.node[a]);
     CIR_PUSH(p->nonlinear, e);
     return Int((int64_t)p->nonlinear.n - 1);
@@ -2500,6 +2528,14 @@ static Value cir_Compile(Value h, Value time) {
     for (k = 0; k < p->nonlinear.n; k++) {
         const CirNonlinear* e = &p->nonlinear.d[k];
         int x, y;
+        if (e->kind == CIR_NL_LIMITED) {
+            /* (a voltage source: the row of its branch) */
+            const size_t row = (size_t)e->node[2] * n;
+            if (e->node[0] >= 0) a[row + e->node[0]] += 1;
+            if (e->node[1] >= 0) a[row + e->node[1]] -= 1;
+            a[row + e->node[2]] -= CIR_LIMITED_R;
+            continue;
+        }
         for (x = 0; x < e->terminals; x++)
             for (y = 0; y < e->terminals; y++) {
                 int r = e->node[x], c = e->node[y];
@@ -2798,6 +2834,7 @@ static int cir_newton(CirPlan* p) {
     for (k = 0; k < p->nonlinear.n; k++) {
         CirNonlinear* e = &p->nonlinear.d[k];
         if (e->kind == CIR_NL_FORMULA) e->p[0] = p->time + p->dt;
+        else if (e->kind == CIR_NL_LIMITED) e->p[1] = p->rhsBase.d[e->node[2]];
         else if (cir_isVarRes(e->kind)) {
             double gate = e->kind == CIR_NL_SCR ? cir_node(p, e->node[2]) - cir_node(p, e->aux) : e->kind == CIR_NL_TRIAC ? cir_node(p, e->node[2]) - cir_node(p, e->node[1]) : 0;
             cir_stepState(e, cir_node(p, e->node[0]) - cir_node(p, e->node[1]), e->cur[0], p->dt, gate);
