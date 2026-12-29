@@ -42,6 +42,7 @@
 #define TC_ThrowCode "TC039"
 #define TC_CatchCode "TC040"
 #define TC_ImplementationCode "TC041"
+#define TC_TwinFieldCode "TC074"   /* a private field of the name of a private field of a base class (always a warning) */
 #define TC_PatternVarCode "TC042"
 #define TC_NeverEqualCode "TC043"
 #define TC_UndefinedBranchCode "TC044"
@@ -140,6 +141,8 @@ typedef struct FcTC {
     struct FcTcName* names;       /* what NameOf found (TC_NAMES entries, by hash; NULL: not used yet) */
     FcDict interfaceClosures;
     FcDict derivedClasses;
+    FcDict twins;                /* FcFieldDecl* -> the name it gets (TwinName): a private field of the name of a private field of a base class (NoteTwins) */
+    FcList* twinUses;            /* const char**, const char*: the name in the tree of a use of one, and what it becomes (fcTypeCheckRun) */
     FcDict plainOperators;        /* "operator==|type" -> 1: no class that can be the object declares the operator (PlainComparison; absent or NULL: one does) */
     FcDict operatorClasses;       /* "operator==" -> FcList* of names: the classes that have it (OperatorClasses) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
@@ -294,7 +297,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, "TC073") || streq0(code, TC_RefAwayCode);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, "TC073") || streq0(code, TC_RefAwayCode) || streq0(code, TC_TwinFieldCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -3182,6 +3185,59 @@ static const FcST* Lookup(FcTC* t, const char* name) {
 }
 static bool Checked(int declared) { return declared > 0; }
 
+/* ---- Two private fields of one name, one in a class and one in a class derived from it (owner, 29.12.2026: allowed as long as they can be told apart, with a
+ * warning). They are two fields: the derived class's gets a name of its own behind the type checker (`n` of `Shop.Till` is `Shop_Till_n`: at run time a field
+ * is found by its name) - only the code of its class uses it, and there the type of the receiver is known. A receiver of `any` finds the base class's. */
+static FcFieldDecl* PrivateFieldOf(const FcClassDecl* decl, const char* name) {
+    int k;
+    for (k = 0; k < decl->members->count; k++) {
+        FcFieldDecl* f = (FcFieldDecl*)decl->members->items[k];
+        if (f->h.kind == SK_FieldDecl && !f->isStatic && f->access == ACC_Private && streq0(f->name, name)) return f;
+    }
+    return NULL;
+}
+static FcList* Chain(FcTC* t, const FcST* receiver);
+static void NoteTwins(FcTC* t) {
+    fcDictInit(TC_, &t->twins, FC_KEY_PTR);
+    t->twinUses = fcListNew(TC_);
+    FC_DICT_EACH(t->classes, e) {
+        FcClassDecl* decl = (FcClassDecl*)e->value;
+        FcList* chain;
+        int i, k;
+        if (!decl->baseRefs || decl->baseRefs->count == 0) continue;
+        chain = Chain(t, stClassOf(TC_, decl->name, NULL));
+        for (k = 0; k < decl->members->count && chain->count > 1; k++) {
+            FcFieldDecl* f = (FcFieldDecl*)decl->members->items[k];
+            if (f->h.kind != SK_FieldDecl || f->isStatic || f->access != ACC_Private || fcStartsWith(f->name, "_Auto")) continue;
+            for (i = 1; i < chain->count; i++) {
+                FcBuf b = {0};
+                const char* p;
+                if (!PrivateFieldOf((FcClassDecl*)((FcChainEntry*)chain->items[i])->decl, f->name)) continue;
+                for (p = decl->name; *p; p++) fcBufChar(&b, *p == '.' ? '_' : *p);
+                fcDictPut(&t->twins, f, (void*)TF(t, "%s_%s", fcBufDone(TC_, &b), f->name));
+                break;
+            }
+        }
+    }
+}
+/* Is this private field of `decl` out of sight here, and a base class has one of the name that the code here may mean? (`b.n` in the code of the base class) */
+static bool TwinHidden(FcTC* t, const FcClassDecl* decl, const FcFieldDecl* f) {
+    return fcDictHas(&t->twins, f) && !(t->cls != NULL && streq0(t->cls->name, decl->name));
+}
+/* A use of `*name` on an object of this type: the name of the field it means */
+static void NoteTwinUse(FcTC* t, const FcST* receiver, const char** name) {
+    FcList* chain;
+    int i;
+    FcFieldDecl* f;
+    if (fcDictCount(&t->twins) == 0 || receiver == NULL || receiver->kind != STK_Class || receiver->cls == NULL || t->cls == NULL) return;
+    chain = Chain(t, receiver);
+    for (i = 0; i < chain->count; i++) {
+        const FcClassDecl* decl = (const FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
+        if ((f = PrivateFieldOf(decl, *name)) == NULL || TwinHidden(t, decl, f)) continue;
+        if (fcDictHas(&t->twins, f)) { fcListAdd(TC_, t->twinUses, (void*)name); fcListAdd(TC_, t->twinUses, fcDictGet(&t->twins, f)); }
+        return;
+    }
+}
 static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name) {
     FcList* ic = InterfaceChain(t, receiver);
     FcList* chain;
@@ -3201,7 +3257,7 @@ static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name) {
         FcClassDecl* decl = (FcClassDecl*)e->decl;
         for (k = 0; k < decl->members->count; k++) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
-            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name))
+            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name) && !TwinHidden(t, decl, (FcFieldDecl*)m))
                 return Checked(m->source) || (t->source > 0 && streq0(decl->name, "KeyValuePair") && streq0(name, "Value")) ? MayBeUndefined(t, FieldType(t, (FcFieldDecl*)m, e->map)) : FieldType(t, (FcFieldDecl*)m, e->map);
             if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) {
                 const FcST* d = DeclaredOrDynamic(t, ((FcPropertyDecl*)m)->type, 0, e->map);

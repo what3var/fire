@@ -27,7 +27,7 @@ class Bad : A {
     public int[16] small = 300
     public float list[]
     public float way = 2.0s
-    string hidden = "h"
+    string other = "h"
     public int b
     public int[16] few[]
 }
@@ -37,4 +37,4 @@ class IntBox : Box<int> { public int value = 5 }
 class TextBox : Box<int> { public string value = "five" }
 class Again<T> : Box<T> { public T value }
 print(new Good().x)
-//# name: A field of a base class declared once more has its type (TC041), also a private one, one of a base class further up and one of a type parameter
+//# name: A field of a base class declared once more has its type (TC041), also one of a base class further up and one of a type parameter

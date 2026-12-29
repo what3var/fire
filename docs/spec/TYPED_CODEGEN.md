@@ -194,7 +194,7 @@ Die Tabelle gibt es für jeden nativen Build, der kein Debug-Build ist, aus eine
 * `defined` nur, wenn der Typ es für immer sagt: nicht für ein `var`, das bisher `defined` ist, nicht für ein Element.
 * **`int` und `float` in einem Programm mit schmaleren Zahlen** (`#intwidth 32` oder 16, `#floatwidth 32`): der Typ von `big * 2` ist auch dort `int`, der Wert ein `int[64]`, wenn `big`
   eines ist. Der Prüfstand hat das gefunden (1580, 2940, 3110, 6481, 6519, 6520). Klassen, Texte, `bool` und `word` haben auch dort Einträge.
-* **Ein Feld, das eine abgeleitete Klasse noch einmal deklariert**, ist dasselbe Feld an derselben Stelle im Objekt. Ein anderer Typ ist seit 29.12.2026 ein Buildfehler (`TC041`, auch in einem Package):
+* **Ein Feld, das eine abgeleitete Klasse noch einmal deklariert** (zwei private Felder sind zwei Felder, `TC074`), ist dasselbe Feld an derselben Stelle im Objekt. Ein anderer Typ ist seit 29.12.2026 ein Buildfehler (`TC041`, auch in einem Package):
   vorher las der native Code dort eine falsche Zahl. Das ganze Programm verliert seine Tabelle darum nirgends mehr; nur ein Debug-Build hat keine.
 * **Ein Programm mit `resume`** hat seine Tabelle (seit 29.12.2026): eine Anweisung, die geworfen hat, wird ganz verlassen, und was eine Deklaration, ein Feld oder ein Ergebnis dann hat, ist ein Wert
   seines Typs (SPEC 7.5; Fälle 6543, 6618). Der Code am Ende der Funktion legt ab, was die Stelle hat ([BYTECODE](BYTECODE.md#die-stellen-für-resume), Fälle 6600 bis 6609, 6773 bis 6775), und zwar so, wie der Code dahinter es kennt.

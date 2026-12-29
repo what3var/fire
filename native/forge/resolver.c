@@ -74,6 +74,7 @@ typedef struct FcResolveResult {
                                     * that it fits the element's width at run time (CheckElementWidth, TYPING 8 phase 4) */
     FcDict* openFieldStores;       /* Expr* (a set): a value stored into a field whose declaration is not known here (`any o = a; o.w = 200mm`, `copy o with { .w = v }`) - the
                                     * compiler checks its unit by the name of the field, before the width */
+    FcList* fieldRenames;          /* const char** in the tree, const char*: private fields that hide one of a base class get a name of their own (typechecker1.c NoteTwins) */
     FcDict* safeSteps;             /* IncDecExpr* (a set): the step of a loop counter that cannot leave the int (`for (int i = 0; i < n; i++)`) - no check of an overflow */
     FcDict* methodTypeArgs;        /* Expr* -> FcList* of fc8 */
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */

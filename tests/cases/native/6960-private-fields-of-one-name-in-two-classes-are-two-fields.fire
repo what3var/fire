@@ -1,0 +1,40 @@
+namespace Shop {
+    class Till {
+        int n = 1
+        string name = "till"
+        private int lambda step = func () => 5
+        public int Get() { return this.n }
+        public undefined Set(int v) { n = v; this.n++ }
+        public int Of(Till other) { return other.n }
+        public int OfBox(Box b) { return b.n }
+        public string Name() { return name + this.step() }
+    }
+    class Middle : Till { public int own = 7 }
+    class Box : Middle {
+        float n = 2.5
+        string name = "box"
+        private int lambda step = func () => 6
+        public float Mine() { return this.n }
+        public undefined Put(float v) { this.n = v; n += 1; this.n *= 2.0 }
+        public float Both(Box other) { return other.n + n }
+        public string Label() { return $"{name} {this.name.Length} {this.step()} {step()}" }
+        public undefined Lambda() { var f = func () on this => { this.n = this.n + 0.25; n = n + 0.25 }; f() }
+        public undefined ByRef() { M.Twice(this.n); M.Twice(n); M.Twice(this.n); this.n = this.n / 4.0 }
+        public float Any(any o) { return (o!Box).n }
+        public Box With() { return copy this with { .n = 9.0 } }
+    }
+    class Last : Box {
+        private string n = "last"
+        public string End() { return this.n + this.Mine() + this.Get() }
+    }
+    class M { public static undefined Twice(ref float v) { v = v * 2 } }
+}
+var b = new Shop.Box()
+print(b.Get()); print(b.Mine())
+b.Set(10); print(b.Get()); print(b.Mine())
+b.Put(3.0); print(b.Mine()); print(b.Get())
+print(b.Both(b)); print(b.Name()); print(b.Label())
+b.Lambda(); b.ByRef(); print(b.Mine()); print(b.Any(b)); print(b.With().Mine()); print(b.With().Get())
+print(new Shop.Till().Of(b)); print(new Shop.Till().OfBox(b)); print(b.own)
+print(new Shop.Last().End())
+//# name: A private field of the name of a private field of a base class is a field of its own: each class reads and writes its own, also of another object, in a lambda, by `ref` and with `with`

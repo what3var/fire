@@ -1162,7 +1162,11 @@ static void Check(FcTC* t, FcStmt* stmt) {
             break;
         }
         case SK_ProcessStmt: Infer(t, ((FcProcessStmt*)stmt)->target); break;
-        case SK_SilenceStmt: Infer(t, ((FcSilenceStmt*)stmt)->target); break;
+        case SK_SilenceStmt: {
+            const FcST* silenced = Infer(t, ((FcSilenceStmt*)stmt)->target);
+            if (((FcSilenceStmt*)stmt)->member) NoteTwinUse(t, silenced, &((FcSilenceStmt*)stmt)->member);
+            break;
+        }
         case SK_DeleteStmt: Infer(t, ((FcDeleteStmt*)stmt)->target); break;
         case SK_TerminateStmt: if (((FcTerminateStmt*)stmt)->value) Infer(t, ((FcTerminateStmt*)stmt)->value); break;
         case SK_PostGlobalStmt: {
@@ -1609,6 +1613,16 @@ static void CheckFieldOfBase(FcTC* t, const FcList* bases, const FcClassDecl* de
             const FcST* want;
             const FcST* have;
             if (had->h.kind != SK_FieldDecl || had->isStatic || !streq0(had->name, f->name)) continue;
+            if (fcDictHas(&t->twins, f) && had->access == ACC_Private) {
+                Report(t, TC_TwinFieldCode, TF(t, "The private field '%s' of '%s' has the name of a private field of its base class '%s': these are two fields, which is easily confused - give it another name",
+                    f->name, PlainName(t, decl->name), PlainName(t, bc->name)), f->h.line);
+                return;
+            }
+            if (had->access != f->access && !(had->access == ACC_Protected && f->access == ACC_Public)) {   /* (one field: the code of the base class would be refused its own) */
+                fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, f->h.line, TF(t, "The field '%s' of '%s' is %s, but its base class '%s' has a %s one of that name: give the field another name",
+                    f->name, PlainName(t, decl->name), AccessText(f->access), PlainName(t, bc->name), AccessText(had->access)), FC_SEV_ERROR, TC_ImplementationCode, NULL, 0));
+                return;
+            }
             want = FieldType(t, had, MapOfBase(t, bc));
             have = FieldType(t, f, NULL);
             if (SameFieldType(t, want, have)) return;
@@ -2851,7 +2865,8 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_ProbeExpr: {
             FcList* ps = fcListNew(TC_);
             fcListAdd(TC_, ps, (void*)ST_DYNAMIC); fcListAdd(TC_, ps, (void*)ST_DYNAMIC);
-            Infer(t, ((FcProbeExpr*)expr)->target);
+            const FcST* probed = Infer(t, ((FcProbeExpr*)expr)->target);
+            if (((FcProbeExpr*)expr)->member) NoteTwinUse(t, probed, &((FcProbeExpr*)expr)->member);
             {   /* (the values of the member: not known here, the handler's typed parameters check them when it is called - no declared `any`) */
                 bool previous = t->anyArgsLoose;
                 t->anyArgsLoose = true;

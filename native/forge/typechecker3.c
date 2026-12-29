@@ -517,6 +517,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
             return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected, builtin);
     }
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
+    if (!isStatic) NoteTwinUse(t, target, &m->name);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
     if (use == MU_Write && !isStatic) { CheckRecordWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
@@ -878,6 +879,7 @@ static int AccessOf(FcTC* t, const char* className, const char* name, FcMemberUs
         for (k = 0; k < decl->members->count; k++) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
             if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name) && ((FcFieldDecl*)m)->isStatic == isStatic) {
+                if (!isStatic && t->cls != NULL && TwinHidden(t, decl, (FcFieldDecl*)m)) continue;   /* (the code of the base class means its own) */
                 if (AccessAllowedHere(t, decl->name, ((FcFieldDecl*)m)->access)) return 1;
                 *message = TF(t, "%s '%s' of '%s' is %s and cannot be accessed from here.", isStatic ? "Static field" : "Field", name, decl->name, AccessText(((FcFieldDecl*)m)->access));
                 return 2;
@@ -928,8 +930,13 @@ static void CheckAccess(FcTC* t, const FcST* receiver, const char* name, FcMembe
     }
     ReportError(t, TC_AccessCode, message, line);
 }
+static void NoteImplicitTwinUse(FcTC* t, FcIdentifierExpr* id) {   /* (`n` for `this.n` - in a bound lambda of the object it is bound to) */
+    FcResolvedRef* r = t->cls != NULL ? (FcResolvedRef*)fcDictGet(t->refs, id) : NULL;
+    if (r != NULL && r->kind == RR_ImplicitThisMember && !IsLocal(t, id->name)) NoteTwinUse(t, t->inBoundLambda ? t->thisType : ThisClass(t), &id->name);
+}
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use) {
     FcResolvedRef* r;
+    NoteImplicitTwinUse(t, id);
     if (t->cls != NULL && !t->inBoundLambda && (r = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && r->kind == RR_ImplicitThisMember && !IsLocal(t, id->name)) {
         CheckAccess(t, ThisClass(t), id->name, use, 0, id->h.line, false, false);
         if (use == MU_Write) { CheckRecordWrite(t, ThisClass(t), id->name, NULL, id->h.line); CheckReadonlyWrite(t, ThisClass(t), id->name, NULL, id->h.line); }
@@ -951,6 +958,7 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
         if (source->kind == STK_Class) {
             const FcST* member;
             CheckAccess(t, source, set->name, MU_Write, 0, set->line, false, false);
+            NoteTwinUse(t, source, &set->name);
             if ((member = FindMember(t, source, set->name)) != NULL) target = member;
             else if (FullyKnown(t, source)) { ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s'", S_(t, source), set->name), set->line); LinkMiss(t, source->cls, LW_Write, set->name, 0, NULL, set->line); }
         }
@@ -3262,7 +3270,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         if (m->target->kind == EK_BaseExpr && stIsDynamic(target) && (baseClass = BaseClassName(t)) != NULL) target = BaseClassType(t, baseClass);
         if (staticCall) CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, true, false);
         else if (m->target->kind == EK_BaseExpr && (baseClass = BaseClassName(t)) != NULL) CheckAccess(t, stClassOf(TC_, baseClass, NULL), m->name, MU_Call, c->args->count, m->h.line, false, true);
-        else CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, false, false);
+        else { CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, false, false); if (!HasMethodNamed(t, target, m->name)) NoteTwinUse(t, target, &m->name); }   /* (the lambda in a field) */
         receiverClass = target->cls;
         calleeTarget = target;
         if (!staticCall) NoteReceiverTypeArgs(t, (FcExpr*)c, target);
@@ -3340,7 +3348,10 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             FcResolvedRef* bare;
             candidates = FindMethods(t, ThisClass(t), id->name, c->args->count);
             receiverClass = ThisClass(t)->cls;
-            if ((bare = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && bare->kind == RR_ImplicitThisMember) CheckAccess(t, ThisClass(t), id->name, MU_Call, c->args->count, id->h.line, false, false);
+            if ((bare = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && bare->kind == RR_ImplicitThisMember) {
+                CheckAccess(t, ThisClass(t), id->name, MU_Call, c->args->count, id->h.line, false, false);
+                if (!HasMethodNamed(t, ThisClass(t), id->name)) NoteImplicitTwinUse(t, id);
+            }
             /* (`Run(1, 2)` in a class, of a method of this class (or of the class of the static method the resolver found): checked as `this.Run(1, 2)` for
              * its number of arguments - not in a lambda, where a name without `this.` may be a member of the object it is bound to (`func () on d => Run()`) */
             if (bare != NULL && bare->kind == RR_StaticMember && bare->className != NULL && HasMethodNamed(t, stClassOf(TC_, bare->className, NULL), id->name))

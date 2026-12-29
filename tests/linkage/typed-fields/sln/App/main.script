@@ -3,12 +3,15 @@ class Fancy : Base.Slider {
     public defined float Step = 2.0      // (declared once more with the same type: the same field)
     public string Extra = "x"
     public Fancy other = undefined
+    private string secret = "own"
+    public string Mine() { this.secret = this.secret + "!"; return this.secret + this.Secret() }
 }
 class Special : Base.Item { public override string Name() { return "special " + this.id } }
 class Main {
     public static undefined Go() {
         Base.Slider s = new Fancy()
         print(s.Move(3) + " " + s.Describe())
+        print((s!Fancy).Mine() + " " + s.Secret())
         s.item = new Special(); s.next = new Base.Slider()
         print(s.Describe())
         probe s.Value changed (before, after) => print("probe " + before + " -> " + after)

@@ -2179,7 +2179,7 @@ static void fcBgWriteLine(const FcBgItem* latest) {
  * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
 static const char* const fcWarningCodes[] = {
     "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
-    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TC072", "TC073",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TC072", "TC073", "TC074",
     "E2025", "E6004", "E8053", "E8056", "GEN",
 };
 static bool fcIsWarningCode(const char* code) {
@@ -13322,6 +13322,7 @@ typedef struct FcResolveResult {
                                     * that it fits the element's width at run time (CheckElementWidth, TYPING 8 phase 4) */
     FcDict* openFieldStores;       /* Expr* (a set): a value stored into a field whose declaration is not known here (`any o = a; o.w = 200mm`, `copy o with { .w = v }`) - the
                                     * compiler checks its unit by the name of the field, before the width */
+    FcList* fieldRenames;          /* const char** in the tree, const char*: private fields that hide one of a base class get a name of their own (typechecker1.c NoteTwins) */
     FcDict* safeSteps;             /* IncDecExpr* (a set): the step of a loop counter that cannot leave the int (`for (int i = 0; i < n; i++)`) - no check of an overflow */
     FcDict* methodTypeArgs;        /* Expr* -> FcList* of fc8 */
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */
@@ -17527,6 +17528,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_ThrowCode "TC039"
 #define TC_CatchCode "TC040"
 #define TC_ImplementationCode "TC041"
+#define TC_TwinFieldCode "TC074"   /* a private field of the name of a private field of a base class (always a warning) */
 #define TC_PatternVarCode "TC042"
 #define TC_NeverEqualCode "TC043"
 #define TC_UndefinedBranchCode "TC044"
@@ -17625,6 +17627,8 @@ typedef struct FcTC {
     struct FcTcName* names;       /* what NameOf found (TC_NAMES entries, by hash; NULL: not used yet) */
     FcDict interfaceClosures;
     FcDict derivedClasses;
+    FcDict twins;                /* FcFieldDecl* -> the name it gets (TwinName): a private field of the name of a private field of a base class (NoteTwins) */
+    FcList* twinUses;            /* const char**, const char*: the name in the tree of a use of one, and what it becomes (fcTypeCheckRun) */
     FcDict plainOperators;        /* "operator==|type" -> 1: no class that can be the object declares the operator (PlainComparison; absent or NULL: one does) */
     FcDict operatorClasses;       /* "operator==" -> FcList* of names: the classes that have it (OperatorClasses) */
     FcDict pendingVars;           /* "scope\x01name" -> FcPendingVar* */
@@ -17779,7 +17783,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, "TC073") || streq0(code, TC_RefAwayCode);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, "TC073") || streq0(code, TC_RefAwayCode) || streq0(code, TC_TwinFieldCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -20667,6 +20671,59 @@ static const FcST* Lookup(FcTC* t, const char* name) {
 }
 static bool Checked(int declared) { return declared > 0; }
 
+/* ---- Two private fields of one name, one in a class and one in a class derived from it (owner, 29.12.2026: allowed as long as they can be told apart, with a
+ * warning). They are two fields: the derived class's gets a name of its own behind the type checker (`n` of `Shop.Till` is `Shop_Till_n`: at run time a field
+ * is found by its name) - only the code of its class uses it, and there the type of the receiver is known. A receiver of `any` finds the base class's. */
+static FcFieldDecl* PrivateFieldOf(const FcClassDecl* decl, const char* name) {
+    int k;
+    for (k = 0; k < decl->members->count; k++) {
+        FcFieldDecl* f = (FcFieldDecl*)decl->members->items[k];
+        if (f->h.kind == SK_FieldDecl && !f->isStatic && f->access == ACC_Private && streq0(f->name, name)) return f;
+    }
+    return NULL;
+}
+static FcList* Chain(FcTC* t, const FcST* receiver);
+static void NoteTwins(FcTC* t) {
+    fcDictInit(TC_, &t->twins, FC_KEY_PTR);
+    t->twinUses = fcListNew(TC_);
+    FC_DICT_EACH(t->classes, e) {
+        FcClassDecl* decl = (FcClassDecl*)e->value;
+        FcList* chain;
+        int i, k;
+        if (!decl->baseRefs || decl->baseRefs->count == 0) continue;
+        chain = Chain(t, stClassOf(TC_, decl->name, NULL));
+        for (k = 0; k < decl->members->count && chain->count > 1; k++) {
+            FcFieldDecl* f = (FcFieldDecl*)decl->members->items[k];
+            if (f->h.kind != SK_FieldDecl || f->isStatic || f->access != ACC_Private || fcStartsWith(f->name, "_Auto")) continue;
+            for (i = 1; i < chain->count; i++) {
+                FcBuf b = {0};
+                const char* p;
+                if (!PrivateFieldOf((FcClassDecl*)((FcChainEntry*)chain->items[i])->decl, f->name)) continue;
+                for (p = decl->name; *p; p++) fcBufChar(&b, *p == '.' ? '_' : *p);
+                fcDictPut(&t->twins, f, (void*)TF(t, "%s_%s", fcBufDone(TC_, &b), f->name));
+                break;
+            }
+        }
+    }
+}
+/* Is this private field of `decl` out of sight here, and a base class has one of the name that the code here may mean? (`b.n` in the code of the base class) */
+static bool TwinHidden(FcTC* t, const FcClassDecl* decl, const FcFieldDecl* f) {
+    return fcDictHas(&t->twins, f) && !(t->cls != NULL && streq0(t->cls->name, decl->name));
+}
+/* A use of `*name` on an object of this type: the name of the field it means */
+static void NoteTwinUse(FcTC* t, const FcST* receiver, const char** name) {
+    FcList* chain;
+    int i;
+    FcFieldDecl* f;
+    if (fcDictCount(&t->twins) == 0 || receiver == NULL || receiver->kind != STK_Class || receiver->cls == NULL || t->cls == NULL) return;
+    chain = Chain(t, receiver);
+    for (i = 0; i < chain->count; i++) {
+        const FcClassDecl* decl = (const FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
+        if ((f = PrivateFieldOf(decl, *name)) == NULL || TwinHidden(t, decl, f)) continue;
+        if (fcDictHas(&t->twins, f)) { fcListAdd(TC_, t->twinUses, (void*)name); fcListAdd(TC_, t->twinUses, fcDictGet(&t->twins, f)); }
+        return;
+    }
+}
 static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name) {
     FcList* ic = InterfaceChain(t, receiver);
     FcList* chain;
@@ -20686,7 +20743,7 @@ static const FcST* FindMember(FcTC* t, const FcST* receiver, const char* name) {
         FcClassDecl* decl = (FcClassDecl*)e->decl;
         for (k = 0; k < decl->members->count; k++) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
-            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name))
+            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name) && !TwinHidden(t, decl, (FcFieldDecl*)m))
                 return Checked(m->source) || (t->source > 0 && streq0(decl->name, "KeyValuePair") && streq0(name, "Value")) ? MayBeUndefined(t, FieldType(t, (FcFieldDecl*)m, e->map)) : FieldType(t, (FcFieldDecl*)m, e->map);
             if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) {
                 const FcST* d = DeclaredOrDynamic(t, ((FcPropertyDecl*)m)->type, 0, e->map);
@@ -22963,7 +23020,11 @@ static void Check(FcTC* t, FcStmt* stmt) {
             break;
         }
         case SK_ProcessStmt: Infer(t, ((FcProcessStmt*)stmt)->target); break;
-        case SK_SilenceStmt: Infer(t, ((FcSilenceStmt*)stmt)->target); break;
+        case SK_SilenceStmt: {
+            const FcST* silenced = Infer(t, ((FcSilenceStmt*)stmt)->target);
+            if (((FcSilenceStmt*)stmt)->member) NoteTwinUse(t, silenced, &((FcSilenceStmt*)stmt)->member);
+            break;
+        }
         case SK_DeleteStmt: Infer(t, ((FcDeleteStmt*)stmt)->target); break;
         case SK_TerminateStmt: if (((FcTerminateStmt*)stmt)->value) Infer(t, ((FcTerminateStmt*)stmt)->value); break;
         case SK_PostGlobalStmt: {
@@ -23410,6 +23471,16 @@ static void CheckFieldOfBase(FcTC* t, const FcList* bases, const FcClassDecl* de
             const FcST* want;
             const FcST* have;
             if (had->h.kind != SK_FieldDecl || had->isStatic || !streq0(had->name, f->name)) continue;
+            if (fcDictHas(&t->twins, f) && had->access == ACC_Private) {
+                Report(t, TC_TwinFieldCode, TF(t, "The private field '%s' of '%s' has the name of a private field of its base class '%s': these are two fields, which is easily confused - give it another name",
+                    f->name, PlainName(t, decl->name), PlainName(t, bc->name)), f->h.line);
+                return;
+            }
+            if (had->access != f->access && !(had->access == ACC_Protected && f->access == ACC_Public)) {   /* (one field: the code of the base class would be refused its own) */
+                fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, f->h.line, TF(t, "The field '%s' of '%s' is %s, but its base class '%s' has a %s one of that name: give the field another name",
+                    f->name, PlainName(t, decl->name), AccessText(f->access), PlainName(t, bc->name), AccessText(had->access)), FC_SEV_ERROR, TC_ImplementationCode, NULL, 0));
+                return;
+            }
             want = FieldType(t, had, MapOfBase(t, bc));
             have = FieldType(t, f, NULL);
             if (SameFieldType(t, want, have)) return;
@@ -24652,7 +24723,8 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_ProbeExpr: {
             FcList* ps = fcListNew(TC_);
             fcListAdd(TC_, ps, (void*)ST_DYNAMIC); fcListAdd(TC_, ps, (void*)ST_DYNAMIC);
-            Infer(t, ((FcProbeExpr*)expr)->target);
+            const FcST* probed = Infer(t, ((FcProbeExpr*)expr)->target);
+            if (((FcProbeExpr*)expr)->member) NoteTwinUse(t, probed, &((FcProbeExpr*)expr)->member);
             {   /* (the values of the member: not known here, the handler's typed parameters check them when it is called - no declared `any`) */
                 bool previous = t->anyArgsLoose;
                 t->anyArgsLoose = true;
@@ -26311,6 +26383,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
             return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected, builtin);
     }
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
+    if (!isStatic) NoteTwinUse(t, target, &m->name);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
     if (use == MU_Write && !isStatic) { CheckRecordWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
@@ -26672,6 +26745,7 @@ static int AccessOf(FcTC* t, const char* className, const char* name, FcMemberUs
         for (k = 0; k < decl->members->count; k++) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
             if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name) && ((FcFieldDecl*)m)->isStatic == isStatic) {
+                if (!isStatic && t->cls != NULL && TwinHidden(t, decl, (FcFieldDecl*)m)) continue;   /* (the code of the base class means its own) */
                 if (AccessAllowedHere(t, decl->name, ((FcFieldDecl*)m)->access)) return 1;
                 *message = TF(t, "%s '%s' of '%s' is %s and cannot be accessed from here.", isStatic ? "Static field" : "Field", name, decl->name, AccessText(((FcFieldDecl*)m)->access));
                 return 2;
@@ -26722,8 +26796,13 @@ static void CheckAccess(FcTC* t, const FcST* receiver, const char* name, FcMembe
     }
     ReportError(t, TC_AccessCode, message, line);
 }
+static void NoteImplicitTwinUse(FcTC* t, FcIdentifierExpr* id) {   /* (`n` for `this.n` - in a bound lambda of the object it is bound to) */
+    FcResolvedRef* r = t->cls != NULL ? (FcResolvedRef*)fcDictGet(t->refs, id) : NULL;
+    if (r != NULL && r->kind == RR_ImplicitThisMember && !IsLocal(t, id->name)) NoteTwinUse(t, t->inBoundLambda ? t->thisType : ThisClass(t), &id->name);
+}
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use) {
     FcResolvedRef* r;
+    NoteImplicitTwinUse(t, id);
     if (t->cls != NULL && !t->inBoundLambda && (r = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && r->kind == RR_ImplicitThisMember && !IsLocal(t, id->name)) {
         CheckAccess(t, ThisClass(t), id->name, use, 0, id->h.line, false, false);
         if (use == MU_Write) { CheckRecordWrite(t, ThisClass(t), id->name, NULL, id->h.line); CheckReadonlyWrite(t, ThisClass(t), id->name, NULL, id->h.line); }
@@ -26745,6 +26824,7 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
         if (source->kind == STK_Class) {
             const FcST* member;
             CheckAccess(t, source, set->name, MU_Write, 0, set->line, false, false);
+            NoteTwinUse(t, source, &set->name);
             if ((member = FindMember(t, source, set->name)) != NULL) target = member;
             else if (FullyKnown(t, source)) { ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s'", S_(t, source), set->name), set->line); LinkMiss(t, source->cls, LW_Write, set->name, 0, NULL, set->line); }
         }
@@ -29056,7 +29136,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         if (m->target->kind == EK_BaseExpr && stIsDynamic(target) && (baseClass = BaseClassName(t)) != NULL) target = BaseClassType(t, baseClass);
         if (staticCall) CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, true, false);
         else if (m->target->kind == EK_BaseExpr && (baseClass = BaseClassName(t)) != NULL) CheckAccess(t, stClassOf(TC_, baseClass, NULL), m->name, MU_Call, c->args->count, m->h.line, false, true);
-        else CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, false, false);
+        else { CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, false, false); if (!HasMethodNamed(t, target, m->name)) NoteTwinUse(t, target, &m->name); }   /* (the lambda in a field) */
         receiverClass = target->cls;
         calleeTarget = target;
         if (!staticCall) NoteReceiverTypeArgs(t, (FcExpr*)c, target);
@@ -29134,7 +29214,10 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             FcResolvedRef* bare;
             candidates = FindMethods(t, ThisClass(t), id->name, c->args->count);
             receiverClass = ThisClass(t)->cls;
-            if ((bare = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && bare->kind == RR_ImplicitThisMember) CheckAccess(t, ThisClass(t), id->name, MU_Call, c->args->count, id->h.line, false, false);
+            if ((bare = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && bare->kind == RR_ImplicitThisMember) {
+                CheckAccess(t, ThisClass(t), id->name, MU_Call, c->args->count, id->h.line, false, false);
+                if (!HasMethodNamed(t, ThisClass(t), id->name)) NoteImplicitTwinUse(t, id);
+            }
             /* (`Run(1, 2)` in a class, of a method of this class (or of the class of the static method the resolver found): checked as `this.Run(1, 2)` for
              * its number of arguments - not in a lambda, where a name without `this.` may be a member of the object it is bound to (`func () on d => Run()`) */
             if (bare != NULL && bare->kind == RR_StaticMember && bare->className != NULL && HasMethodNamed(t, stClassOf(TC_, bare->className, NULL), id->name))
@@ -30990,6 +31073,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     }
     CollectInterfaces(t, program);
     t->refs = resolved->references;
+    NoteTwins(t);
     Push(t);
     t->program = program;
     if (c->lastSourceOnly) SkipBodies(t, program);
@@ -31013,6 +31097,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     CheckBlockTakeLocals(t, program);
     SettleResumes(t, resolved);
     if (t->deriveDefined && !c->lastSourceOnly) Derive(t, resolved);   /* (for the code that is generated, it reports nothing) */
+    FC_DICT_EACH(&t->twins, twin) { fcListAdd(c, t->twinUses, (void*)&((FcFieldDecl*)twin->key)->name); fcListAdd(c, t->twinUses, twin->value); }
+    resolved->fieldRenames = t->twinUses;
     return t->diagnostics;
 }
 
@@ -31279,6 +31365,7 @@ static void fcTypeCheckRun(FcCtx* c, FcList* program, FcResolveResult* resolved,
         c->err.list = errors;
         fcRethrow(c);
     }
+    for (i = 0; i + 1 < resolved->fieldRenames->count; i += 2) *(const char**)resolved->fieldRenames->items[i] = (const char*)resolved->fieldRenames->items[i + 1];
 }
 
 /* ---- deriving `defined` for the parameters, returns and fields of the program (NoteCall, NoteReturn, DeriveReturns,

@@ -3543,5 +3543,10 @@ den sein Eigentümer gerade zerstört, und ein `foreach` über den Kanal warf au
 
 **Frage** (29.12.2026): Soll es ein Buildfehler sein, wenn eine abgeleitete Klasse ein Feld ihrer Basisklasse mit einem anderen Typ noch einmal deklariert?
 **Antwort des Besitzers, 29.12.2026** (wörtlich): **"Die doppelte Deklaration war ja bspw ein Fehler und sollte werfen, statt den build zu verändern"** Stand: umgesetzt als `TC041`, wie bei einer Property (SPEC 5.4,
-Fall `types/6959`). Mit demselben Typ bleibt es erlaubt und ist dasselbe Feld (6955), so tun es auch `io`, `net`, `tls`, `usb` und `spi`. In `ui` hatte `ViewPanel` so ein Feld (`Owner`, war ein `View` statt eines
+Fall `types/6959`). Mit demselben Typ bleibt es erlaubt und ist dasselbe Feld (6955), so tun es auch `io`, `net`, `tls`, `usb` und `spi`; weniger zugänglich darf es nicht werden. In `ui` hatte `ViewPanel` so ein Feld (`Owner`, war ein `View` statt eines
 `UI.Element`); es heißt jetzt `MarkupView`, und in spark `ToolTreeBox` (`Owner`, war ein `string`; jetzt `Extension`).
+
+**Frage** (29.12.2026): Und private Felder, die so heißen wie ein privates Feld der Basisklasse?
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"So lange wir sie unterscheiden können sind die privaten Felder mit gleichem Namen wie in der Basis OK. Da sollten wir aber warnen, dass es zu Verwirrung führt"** Stand:
+umgesetzt. Es sind zwei Felder, jede Klasse benutzt ihr eigenes (bisher ein `AccessDeniedException` zur Laufzeit); der Compiler warnt mit `TC074` (SPEC 5.4, Fälle 6960 und `types/6961`). Ist nur das Feld der Basisklasse
+privat, sind sie über den Namen nicht zu unterscheiden: das bleibt `TC041`.

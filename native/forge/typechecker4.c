@@ -1184,6 +1184,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     }
     CollectInterfaces(t, program);
     t->refs = resolved->references;
+    NoteTwins(t);
     Push(t);
     t->program = program;
     if (c->lastSourceOnly) SkipBodies(t, program);
@@ -1207,6 +1208,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     CheckBlockTakeLocals(t, program);
     SettleResumes(t, resolved);
     if (t->deriveDefined && !c->lastSourceOnly) Derive(t, resolved);   /* (for the code that is generated, it reports nothing) */
+    FC_DICT_EACH(&t->twins, twin) { fcListAdd(c, t->twinUses, (void*)&((FcFieldDecl*)twin->key)->name); fcListAdd(c, t->twinUses, twin->value); }
+    resolved->fieldRenames = t->twinUses;
     return t->diagnostics;
 }
 
@@ -1473,6 +1476,7 @@ static void fcTypeCheckRun(FcCtx* c, FcList* program, FcResolveResult* resolved,
         c->err.list = errors;
         fcRethrow(c);
     }
+    for (i = 0; i + 1 < resolved->fieldRenames->count; i += 2) *(const char**)resolved->fieldRenames->items[i] = (const char*)resolved->fieldRenames->items[i + 1];
 }
 
 /* ---- deriving `defined` for the parameters, returns and fields of the program (NoteCall, NoteReturn, DeriveReturns,

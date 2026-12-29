@@ -14,6 +14,8 @@ namespace Base {
         public string Title = "slider"
         public Item item = new Item()
         public Slider next = undefined
+        private defined int secret = 40      // (a class of the program has a private field of this name: two fields)
+        public defined int Secret() { this.secret += 2; return this.secret }
         public defined float Move(defined int n) {
             for (int i = 0; i < n; i++) { this.Value = this.Value + this.Step; this.On = !this.On }
             this.Count = n
