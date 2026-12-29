@@ -3225,6 +3225,8 @@ static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b) {
     return ST_BOOL;
 }
 static int EqualityKind(const FcST* s);
+static bool SubtypeDeclares(FcTC* t, const char* cls, const char* name);
+static bool FullyKnown(FcTC* t, const FcST* receiver);
 /* `a == b` is never undefined: both of the same kind (or undefined), or one an object or undefined - a kind that is never "never equal" */
 static bool EqualityIsDefined(const FcST* a, const FcST* b) {
     int l = EqualityKind(a), r = EqualityKind(b);
@@ -3259,6 +3261,53 @@ static bool CheckNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const Fc
         Report(t, TC_NeverEqualCode, TF(t, "'%s' %s '%s' is undefined at run time, not %s: %s and %s are never equal%s", S_(t, left), b->op == BOP_Eq ? "==" : "!=",
             S_(t, right), b->op == BOP_Eq ? "false" : "true", EqualityKindText(l), EqualityKindText(r), hint), b->h.line);
     return true;
+}
+/* The body of an `operator==(any o)` that takes nothing but objects of a class: `return (o is of T) && ...` or `if (!(o is of T)) { return false } ...` */
+static bool TakesOnlyObjects(FcTC* t, const FcMethodDecl* m) {
+    const FcLambdaParam* p = (const FcLambdaParam*)m->params->items[0];
+    const FcStmt* first;
+    const FcExpr* e;
+    bool negated = false;
+    if (m->body == NULL || m->body->statements->count == 0) return false;
+    first = (const FcStmt*)m->body->statements->items[0];
+    if (first->kind == SK_ReturnStmt) {
+        e = ((const FcReturnStmt*)first)->value;
+        while (e != NULL && e->kind == EK_BinaryExpr && ((const FcBinaryExpr*)e)->op == BOP_And) e = ((const FcBinaryExpr*)e)->left;
+    }
+    else if (first->kind == SK_IfStmt) {
+        const FcStmt* then = ((const FcIfStmt*)first)->then;
+        const FcExpr* no;
+        e = ((const FcIfStmt*)first)->condition;
+        if (then->kind == SK_BlockStmt && ((const FcBlockStmt*)then)->statements->count == 1) then = (const FcStmt*)((const FcBlockStmt*)then)->statements->items[0];
+        if (then->kind != SK_ReturnStmt || (no = ((const FcReturnStmt*)then)->value) == NULL || no->kind != EK_LiteralExpr || ((const FcLiteralExpr*)no)->value.kind != VK_Bool
+            || ((const FcLiteralExpr*)no)->value.b || e->kind != EK_UnaryExpr || ((const FcUnaryExpr*)e)->op != UOP_LogicalNot) return false;
+        e = ((const FcUnaryExpr*)e)->operand;
+        negated = true;
+    }
+    else return false;
+    if (e == NULL || e->kind != EK_IsOfExpr || (!negated && e == ((const FcReturnStmt*)first)->value)) return false;
+    {
+        const FcIsOfExpr* is = (const FcIsOfExpr*)e;
+        const FcST* of = Declared(t, is->typeRef, 0, NULL);
+        return is->operand->kind == EK_IdentifierExpr && streq0(((const FcIdentifierExpr*)is->operand)->name, p->name) && of != NULL && of->kind == STK_Class && of->typeParam == NULL;
+    }
+}
+/* `==`/`!=` of an object and a number, a bool or a string that is false (true for `!=`) whatever the values are - `DateTime.Now - x == 1s`: the plain value on
+ * the left (its built-in operator looks at no object), or an object whose class has no `operator==`, or one that takes only objects. TC043 too, in its own words */
+static void CheckObjectNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
+    bool onRight = right->kind == STK_Class && right->cls != NULL && right->typeParam == NULL, onLeft = left->kind == STK_Class && left->cls != NULL && left->typeParam == NULL;
+    int k = EqualityKind(onRight ? left : right);
+    const char* hint = "";
+    if (b->caseTest || onRight == onLeft || k == 0 || k > 3) return;
+    if (onLeft) {
+        FcList* found;
+        if (IsInterface(t, left->cls) || !FullyKnown(t, left) || SubtypeDeclares(t, left->cls, "operator==")) return;
+        found = FindMethods(t, left, "operator==", 1);
+        if (found->count > 1 || (found->count == 1 && !TakesOnlyObjects(t, ((FcCand*)found->items[0])->method))) return;
+    }
+    else if (!IsInterface(t, right->cls) && FullyKnown(t, right) && FindMethods(t, right, "operator==", 1)->count > 0) hint = " - the operator of the left operand decides: write the object on the left";
+    Report(t, TC_NeverEqualCode, TF(t, "'%s' %s '%s' is always %s: an object and %s are never equal%s", S_(t, left), b->op == BOP_Eq ? "==" : "!=", S_(t, right),
+        b->op == BOP_Eq ? "false" : "true", EqualityKindText(k), hint), b->h.line);
 }
 /* `!=` that MAY meet two kinds that are never equal (DECISIONS Nachtrag 14.12.2026 (5) E; owner: "Da sollten wir allerdings warnen, wenn so eine
  * Situation moeglich ist", narrowed to `!=`): one side a value whose type is not known (`any`, wherever it comes from), the other of one of the five
@@ -3424,6 +3473,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     if ((symbol = OverloadableSymbol(b->op)) != NULL) {
         const FcST* overloaded;
         if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
+        if (b->op == BOP_Eq || b->op == BOP_NotEq) CheckObjectNeverEqual(t, b, left, right);
         if ((overloaded = InferClassOperator(t, b->op, symbol, left, right, b->right, b->h.line)) != NULL) return overloaded;
         CheckBuiltinOperands(t, b, left, right);
         if ((b->op == BOP_Eq || b->op == BOP_NotEq) && CheckNeverEqual(t, b, left, right))

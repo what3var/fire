@@ -1702,10 +1702,15 @@ static int nbCmpObjAged(const void* a, const void* b) {
     const NbObjAged* y = (const NbObjAged*)b;
     return x->t < y->t ? -1 : x->t > y->t;
 }
-/* Keeps the object cache of a target under its size (FIRE_OBJECT_CACHE_MB, default 2048): the objects used last stay. */
-static void nbObjectCacheTrim(FcCtx* c, const FgTarget* target) {
-    const char* folder = nbObjectCacheFolder(c, target);
-    const char* env = getenv("FIRE_OBJECT_CACHE_MB");
+/* Is it a file of the object store: `ab/<62 hexadecimal digits>`, one being written `....tmp` with it? (The folder is one somebody named: nothing else goes.) */
+static bool nbStoreFile(const char* folder, const char* name) {
+    size_t n = strlen(name);
+    if (strlen(folder) != 2 || strspn(folder, "0123456789abcdef") != 2 || strspn(name, "0123456789abcdef") != 62) return false;
+    return n == 62 || (name[62] == '.' && n > 66 && streq0(name + n - 4, ".tmp"));
+}
+/* Keeps a folder of objects under a size (megabytes in the variable `variable`, default 2048): the objects used last stay. `store`: FIRE_OBJECT_STORE */
+static void nbObjectFolderTrim(FcCtx* c, const char* folder, const char* variable, bool store) {
+    const char* env = getenv(variable);
     long long limit = (env && atol(env) > 0 ? atol(env) : 2048) * 1024LL * 1024LL, total = 0;
     NbObjAged* all = NULL;
     size_t count = 0, cap = 0, i;
@@ -1722,7 +1727,7 @@ static void nbObjectCacheTrim(FcCtx* c, const FgTarget* target) {
         while ((f = readdir(sd)) != NULL) {
             struct stat st;
             char path[4200];
-            if (f->d_name[0] == '.') continue;
+            if (f->d_name[0] == '.' || (store && !nbStoreFile(e->d_name, f->d_name))) continue;
             snprintf(path, sizeof path, "%s/%s", sub, f->d_name);
             if (stat(path, &st) != 0) continue;
             if (count == cap) { cap = cap ? cap * 2 : 256; all = (NbObjAged*)realloc(all, cap * sizeof *all); if (!all) fbOutOfMemory(); }
@@ -1742,6 +1747,7 @@ static void nbObjectCacheTrim(FcCtx* c, const FgTarget* target) {
     }
     free(all);
 }
+static void nbObjectCacheTrim(FcCtx* c, const FgTarget* target) { nbObjectFolderTrim(c, nbObjectCacheFolder(c, target), "FIRE_OBJECT_CACHE_MB", false); }
 
 /* ---- CompileUnits: the units of a split program side by side ---- */
 typedef struct NbUnitJobs {

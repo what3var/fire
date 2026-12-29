@@ -104,6 +104,29 @@ static bool ResourceBytes(void* to, const uint8_t* data, size_t n) {
     }
     return true;
 }
+/* the files of `new Resource("path")` are part of the binary (docs/stdlib/resources.md): `kResources`; false: there are none */
+static bool ResourceTable(FgGen* g, FcBuf* sb) {
+    FcList* res = g->program->program->resources;
+    FgResourceOut out;
+    int r;
+    if (res->count == 0) return false;
+    for (r = 0; r < res->count; r++) {
+        const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
+        if (entry->file && g->program->externResources) { fcBufFmt(sb, "extern const uint8_t fire_res%d[];\n#define kRes%d fire_res%d\n", r, r, r); continue; }
+        fcBufFmt(sb, "static const uint8_t kRes%d[] = {", r);
+        if (entry->size == 0) fcBufChar(sb, '0');
+        out.sb = sb; out.at = 0;
+        fcResourceEachOrThrow(g->c, entry, ResourceBytes, &out);
+        fcBufStr(sb, "};\n");
+    }
+    fcBufStr(sb, "static const ResEntry kResources[] = {\n");
+    for (r = 0; r < res->count; r++) {
+        const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
+        fcBufFmt(sb, "    {%s, kRes%d, %du},\n", CString(g, entry->name), r, (int)entry->size);
+    }
+    fcBufStr(sb, "};\n");
+    return true;
+}
 static const char* Run(FgGen* g) {
     FgFunc* main;
     FcBuf sb = {0};
@@ -334,28 +357,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "};\n");
         fcBufFmt(&g->initCode, "    g_textUnits = kTextUnits; g_textUnitCount = %d;\n", textUnits->count);
     }
-    /* the files of `new Resource("path")` are part of the binary (docs/stdlib/resources.md) */
-    if (g->program->program->resources->count > 0) {
-        FcList* res = g->program->program->resources;
-        int r;
-        FgResourceOut out;
-        for (r = 0; r < res->count; r++) {
-            const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
-            if (entry->file && g->program->externResources) { fcBufFmt(&sb, "extern const uint8_t fire_res%d[];\n#define kRes%d fire_res%d\n", r, r, r); continue; }
-            fcBufFmt(&sb, "static const uint8_t kRes%d[] = {", r);
-            if (entry->size == 0) fcBufChar(&sb, '0');
-            out.sb = &sb; out.at = 0;
-            fcResourceEachOrThrow(g->c, entry, ResourceBytes, &out);
-            fcBufStr(&sb, "};\n");
-        }
-        fcBufStr(&sb, "static const ResEntry kResources[] = {\n");
-        for (r = 0; r < res->count; r++) {
-            const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
-            fcBufFmt(&sb, "    {%s, kRes%d, %du},\n", CString(g, entry->name), r, (int)entry->size);
-        }
-        fcBufStr(&sb, "};\n");
-        fcBufFmt(&g->initCode, "    g_resources = kResources; g_resourceCount = %d;\n", res->count);
-    }
+    if (ResourceTable(g, &sb)) fcBufFmt(&g->initCode, "    g_resources = kResources; g_resourceCount = %d;\n", g->program->program->resources->count);
     if (fcDictCount(g->externDecls) > 0) {
         FcList* keys = fgSortedKeys(g->c, g->externDecls, false);
         fcBufStr(&sb, "#ifdef __APPLE__\n");

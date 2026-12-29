@@ -183,7 +183,8 @@ static int CurrentSourceIndex(FcComp* cm) {
 static void E_tooLong(FcComp* cm) {
     if (cm->tooLong) return;
     cm->tooLong = true;
-    fcCompAddError(cm, "This function is too long: a jump reaches at most 65535 bytes of its bytecode, and it can have at most 65536 constants (numbers, texts, names). Split it into several functions.",
+    fcCompAddError(cm, cm->isTopLevelCode ? "The code of the script outside of its classes is too long: a jump reaches at most 65535 bytes of its bytecode, and it can have at most 65536 constants (numbers, texts, names). Move parts of it into methods."
+        : "This function is too long: a jump reaches at most 65535 bytes of its bytecode, and it can have at most 65536 constants (numbers, texts, names). Split it into several functions.",
         CH_->lineCount > 0 ? CH_->lines[CH_->lineCount - 1].line : 0, CurrentSourceIndex(cm));
 }
 

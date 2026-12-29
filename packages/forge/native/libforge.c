@@ -309,6 +309,7 @@ struct FcCtx {
     /* the resources of `new Resource("path")` (fcResolveResources): the full paths, a resource's id is its index; NULL: none */
     FcList* resourcePaths;
     FcList* resourceNames;   /* the names as written, parallel to resourcePaths */
+    int resourceBase;        /* a plugin: its numbers start here (fcPluginResourceBase), else 0 */
     bool resourcesNamedOnly; /* the table numbers the resources and says which file is missing, nothing is converted or read (the analysis of `forge serve`) */
     /* told of every file and folder that is read or looked for, before it is (`forge serve`: a remembered analysis holds while they are as they were;
      * fcSeen); NULL: nobody asks */
@@ -2387,7 +2388,7 @@ typedef enum FcTokenType {
 const char* fcTokenTypeName(FcTokenType t);
 
 /* InterpolationSegment */
-typedef struct FcSegment { bool isExpression; const char* text; const char* format; } FcSegment;
+typedef struct FcSegment { bool isExpression; const char* text; const char* format; int column; /* where the text of an expression starts */ } FcSegment;
 
 typedef enum FcLiteralKind { FC_LIT_NONE, FC_LIT_INT, FC_LIT_FLOAT, FC_LIT_STRING, FC_LIT_CHAR, FC_LIT_SEGMENTS } FcLiteralKind;
 
@@ -2759,15 +2760,15 @@ static FcToken lxReadString(FcLexer* l, int line, int col, bool nl) {
     return t;
 }
 
-static FcSegment* lxSegment(FcCtx* c, bool isExpression, const char* text, const char* format) {
+static FcSegment* lxSegment(FcCtx* c, bool isExpression, const char* text, const char* format, int column) {
     FcSegment* s = (FcSegment*)fcAlloc(c, sizeof *s);
-    s->isExpression = isExpression; s->text = text; s->format = format;
+    s->isExpression = isExpression; s->text = text; s->format = format; s->column = column;
     return s;
 }
 
 static FcSegment* lxReadInterpolationExprSegment(FcLexer* l, int line, int col) {
     FcBuf expr = {0};
-    int depth = 0;
+    int depth = 0, start = l->col;
     fcBufStr(&expr, "");
     while (true) {
         uint16_t c;
@@ -2794,7 +2795,7 @@ static FcSegment* lxReadInterpolationExprSegment(FcLexer* l, int line, int col) 
         if (c == '}') {
             if (depth > 0) { depth--; fcBufUnit(&expr, c); lxAdvance(l); continue; }
             lxAdvance(l);
-            return lxSegment(l->ctx, true, fcBufDone(l->ctx, &expr), NULL);
+            return lxSegment(l->ctx, true, fcBufDone(l->ctx, &expr), NULL, start);
         }
         if (c == ':' && depth == 0) {
             FcBuf format = {0};
@@ -2805,7 +2806,7 @@ static FcSegment* lxReadInterpolationExprSegment(FcLexer* l, int line, int col) 
             lxAdvance(l);
             {
                 const char* e = fcBufDone(l->ctx, &expr);
-                return lxSegment(l->ctx, true, e, fcBufDone(l->ctx, &format));
+                return lxSegment(l->ctx, true, e, fcBufDone(l->ctx, &format), start);
             }
         }
         if (c == '\n') { fcBufFree(&expr); lxError(l, "Format strings must not span multiple lines", line, col); }
@@ -2835,7 +2836,7 @@ static FcToken lxReadInterpolatedString(FcLexer* l, int line, int col, bool nl) 
         if (c == '{' && lxPeekNext(l) == '{') { lxAdvance(l); lxAdvance(l); fcBufUnit(&text, '{'); continue; }
         if (c == '}' && lxPeekNext(l) == '}') { lxAdvance(l); lxAdvance(l); fcBufUnit(&text, '}'); continue; }
         if (c == '{') {
-            if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL));
+            if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL, 0));
             lxAdvance(l);
             fcListAdd(l->ctx, segments, lxReadInterpolationExprSegment(l, line, col));
             continue;
@@ -2843,7 +2844,7 @@ static FcToken lxReadInterpolatedString(FcLexer* l, int line, int col, bool nl) 
         fcBufUnit(&text, c);
         lxAdvance(l);
     }
-    if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL));
+    if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL, 0));
     else fcBufFree(&text);
     t = lxTok(TT_InterpolatedStringLiteral, "$\"...\"", line, col, nl);
     t.literal = FC_LIT_SEGMENTS;
@@ -3794,6 +3795,12 @@ static bool fcIsCodeAt(const uint16_t* line, int n, int index) {
 }
 static bool fcIsWordUnit(uint16_t ch) { return fcIsLetterOrDigit(ch) || ch == '_'; }
 static bool fcIsRegexSpace(uint16_t ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f' || ch == '\v' || fcIsWhiteSpace(ch); }
+/* the first number of the resources of a plugin (fire_rt.h fireResourceBase: the runtime finds the plugin's files by it) */
+int fcPluginResourceBase(const char* name) {
+    uint32_t h = 2166136261u;
+    while (*name) { h ^= (uint8_t)*name++; h *= 16777619u; }
+    return (int)((h % 32766u + 1u) << 16);
+}
 /* fcResolveResources: `new Resource("path")` in the code of a line becomes `new Resource(<id>)` (the regex
  * \bnew\s+Resource\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)) */
 static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int lineNo, FcU16* out) {
@@ -3845,7 +3852,7 @@ static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int
                 id = c->resourcePaths->count; fcListAdd(c, c->resourcePaths, (void*)full); if (c->resourceNames) fcListAdd(c, c->resourceNames, (void*)rel);
             }
             fcU16Put(out, p + copied, i - copied);
-            snprintf(num, sizeof num, "new Resource(%d)", id);
+            snprintf(num, sizeof num, "new Resource(%d)", c->resourceBase + id);
             for (k = 0; num[k]; k++) fcU16Unit(out, (uint16_t)num[k]);
             copied = j;
         }
@@ -11313,15 +11320,26 @@ static FcExpr* ParsePrimary(FcParser* p) {
 /* the expression of a `{...}` of a format string: lexed and parsed on its own; an error becomes one of the format string */
 typedef struct FcInterpolationJob { FcParser* outer; FcToken* tok; FcSegment* seg; FcExpr* result; FcTokens innerTokens; } FcInterpolationJob;
 
+/* the tokens of the expression get their places in the source: the string stands in one line, the expression starts at the column of its segment */
+static void PlaceTokens(FcTokens* ts, int line, int columns) {
+    int i, k;
+    for (i = 0; i < ts->count; i++) {
+        FcToken* t = &ts->items[i];
+        t->line += line - 1; t->column += columns;
+        if (t->type == TT_InterpolatedStringLiteral && t->segments)
+            for (k = 0; k < t->segments->count; k++) ((FcSegment*)t->segments->items[k])->column += columns;
+    }
+}
 static void fcParseInterpolationExpr(FcInterpolationJob* job) {
     FcParser* p = job->outer;
     FcCtx* c = p->ctx;
     const char* volatile message = NULL;
     FC_TRY(c) {
         job->innerTokens = fcTokenizeFc8(c, job->seg->text);
+        PlaceTokens(&job->innerTokens, job->tok->line, job->seg->column - 1);
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_LEX) fcRethrow(c);
-        message = fcFmt(c, "Invalid expression in a format string: %s (%d:%d)", c->err.message, c->err.line, c->err.column);
+        message = fcFmt(c, "Invalid expression in a format string: %s (%d:%d)", c->err.message, c->err.line + job->tok->line - 1, c->err.column + job->seg->column - 1);
     } FC_END_TRY;
     if (message) Error(p, message, job->tok);
     FC_TRY(c) {
@@ -20320,6 +20338,7 @@ static void CheckResourceSize(FcTC* t, const FcCallExpr* call) {
     const FcExpr* id;   /* (the preprocessor put the number of the resource where its name was) */
     const char* name;
     size_t size = 0, k, units = 0;
+    int64_t at;
     uint8_t* data;
     bool text;
     if (LongestArray(t) > 32767.0 || m->h.kind != EK_MemberExpr || m->target->kind != EK_NewExpr || (call->args != NULL && call->args->count > 0) || TC_->resourcePaths == NULL) return;
@@ -20327,9 +20346,11 @@ static void CheckResourceSize(FcTC* t, const FcCallExpr* call) {
     text = streq0(m->name, "Text");
     if ((!text && !streq0(m->name, "Bytes")) || !streq0(PlainName(t, n->classRef->baseName), "Resource") || n->args == NULL || n->args->count != 1) return;
     id = (const FcExpr*)n->args->items[0];
-    if (id->kind != EK_LiteralExpr || ((const FcLiteralExpr*)id)->value.kind != VK_Int || ((const FcLiteralExpr*)id)->value.i < 0 || ((const FcLiteralExpr*)id)->value.i >= TC_->resourcePaths->count) return;
-    name = (const char*)TC_->resourceNames->items[((const FcLiteralExpr*)id)->value.i];
-    data = fcResourceRead(TC_, (const char*)TC_->resourcePaths->items[((const FcLiteralExpr*)id)->value.i], &size);
+    if (id->kind != EK_LiteralExpr || ((const FcLiteralExpr*)id)->value.kind != VK_Int) return;
+    at = ((const FcLiteralExpr*)id)->value.i - TC_->resourceBase;
+    if (at < 0 || at >= TC_->resourcePaths->count) return;
+    name = (const char*)TC_->resourceNames->items[at];
+    data = fcResourceRead(TC_, (const char*)TC_->resourcePaths->items[at], &size);
     if (text && data != NULL) for (k = 0; k < size; k++) units += (data[k] & 0xC0) != 0x80 ? (data[k] >= 0xF0 ? 2 : 1) : 0;   /* (UTF-8 -> UTF-16) */
     if (text) TooLong(t, call, (double)units, TF(t, "The text of the resource '%s'", name), "characters", call->h.line);
     else TooLong(t, call, (double)size, TF(t, "The array of the resource '%s'", name), "elements", call->h.line);
@@ -25005,6 +25026,8 @@ static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b) {
     return ST_BOOL;
 }
 static int EqualityKind(const FcST* s);
+static bool SubtypeDeclares(FcTC* t, const char* cls, const char* name);
+static bool FullyKnown(FcTC* t, const FcST* receiver);
 /* `a == b` is never undefined: both of the same kind (or undefined), or one an object or undefined - a kind that is never "never equal" */
 static bool EqualityIsDefined(const FcST* a, const FcST* b) {
     int l = EqualityKind(a), r = EqualityKind(b);
@@ -25039,6 +25062,53 @@ static bool CheckNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const Fc
         Report(t, TC_NeverEqualCode, TF(t, "'%s' %s '%s' is undefined at run time, not %s: %s and %s are never equal%s", S_(t, left), b->op == BOP_Eq ? "==" : "!=",
             S_(t, right), b->op == BOP_Eq ? "false" : "true", EqualityKindText(l), EqualityKindText(r), hint), b->h.line);
     return true;
+}
+/* The body of an `operator==(any o)` that takes nothing but objects of a class: `return (o is of T) && ...` or `if (!(o is of T)) { return false } ...` */
+static bool TakesOnlyObjects(FcTC* t, const FcMethodDecl* m) {
+    const FcLambdaParam* p = (const FcLambdaParam*)m->params->items[0];
+    const FcStmt* first;
+    const FcExpr* e;
+    bool negated = false;
+    if (m->body == NULL || m->body->statements->count == 0) return false;
+    first = (const FcStmt*)m->body->statements->items[0];
+    if (first->kind == SK_ReturnStmt) {
+        e = ((const FcReturnStmt*)first)->value;
+        while (e != NULL && e->kind == EK_BinaryExpr && ((const FcBinaryExpr*)e)->op == BOP_And) e = ((const FcBinaryExpr*)e)->left;
+    }
+    else if (first->kind == SK_IfStmt) {
+        const FcStmt* then = ((const FcIfStmt*)first)->then;
+        const FcExpr* no;
+        e = ((const FcIfStmt*)first)->condition;
+        if (then->kind == SK_BlockStmt && ((const FcBlockStmt*)then)->statements->count == 1) then = (const FcStmt*)((const FcBlockStmt*)then)->statements->items[0];
+        if (then->kind != SK_ReturnStmt || (no = ((const FcReturnStmt*)then)->value) == NULL || no->kind != EK_LiteralExpr || ((const FcLiteralExpr*)no)->value.kind != VK_Bool
+            || ((const FcLiteralExpr*)no)->value.b || e->kind != EK_UnaryExpr || ((const FcUnaryExpr*)e)->op != UOP_LogicalNot) return false;
+        e = ((const FcUnaryExpr*)e)->operand;
+        negated = true;
+    }
+    else return false;
+    if (e == NULL || e->kind != EK_IsOfExpr || (!negated && e == ((const FcReturnStmt*)first)->value)) return false;
+    {
+        const FcIsOfExpr* is = (const FcIsOfExpr*)e;
+        const FcST* of = Declared(t, is->typeRef, 0, NULL);
+        return is->operand->kind == EK_IdentifierExpr && streq0(((const FcIdentifierExpr*)is->operand)->name, p->name) && of != NULL && of->kind == STK_Class && of->typeParam == NULL;
+    }
+}
+/* `==`/`!=` of an object and a number, a bool or a string that is false (true for `!=`) whatever the values are - `DateTime.Now - x == 1s`: the plain value on
+ * the left (its built-in operator looks at no object), or an object whose class has no `operator==`, or one that takes only objects. TC043 too, in its own words */
+static void CheckObjectNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
+    bool onRight = right->kind == STK_Class && right->cls != NULL && right->typeParam == NULL, onLeft = left->kind == STK_Class && left->cls != NULL && left->typeParam == NULL;
+    int k = EqualityKind(onRight ? left : right);
+    const char* hint = "";
+    if (b->caseTest || onRight == onLeft || k == 0 || k > 3) return;
+    if (onLeft) {
+        FcList* found;
+        if (IsInterface(t, left->cls) || !FullyKnown(t, left) || SubtypeDeclares(t, left->cls, "operator==")) return;
+        found = FindMethods(t, left, "operator==", 1);
+        if (found->count > 1 || (found->count == 1 && !TakesOnlyObjects(t, ((FcCand*)found->items[0])->method))) return;
+    }
+    else if (!IsInterface(t, right->cls) && FullyKnown(t, right) && FindMethods(t, right, "operator==", 1)->count > 0) hint = " - the operator of the left operand decides: write the object on the left";
+    Report(t, TC_NeverEqualCode, TF(t, "'%s' %s '%s' is always %s: an object and %s are never equal%s", S_(t, left), b->op == BOP_Eq ? "==" : "!=", S_(t, right),
+        b->op == BOP_Eq ? "false" : "true", EqualityKindText(k), hint), b->h.line);
 }
 /* `!=` that MAY meet two kinds that are never equal (DECISIONS Nachtrag 14.12.2026 (5) E; owner: "Da sollten wir allerdings warnen, wenn so eine
  * Situation moeglich ist", narrowed to `!=`): one side a value whose type is not known (`any`, wherever it comes from), the other of one of the five
@@ -25204,6 +25274,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     if ((symbol = OverloadableSymbol(b->op)) != NULL) {
         const FcST* overloaded;
         if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
+        if (b->op == BOP_Eq || b->op == BOP_NotEq) CheckObjectNeverEqual(t, b, left, right);
         if ((overloaded = InferClassOperator(t, b->op, symbol, left, right, b->right, b->h.line)) != NULL) return overloaded;
         CheckBuiltinOperands(t, b, left, right);
         if ((b->op == BOP_Eq || b->op == BOP_NotEq) && CheckNeverEqual(t, b, left, right))
@@ -34413,7 +34484,8 @@ static int CurrentSourceIndex(FcComp* cm) {
 static void E_tooLong(FcComp* cm) {
     if (cm->tooLong) return;
     cm->tooLong = true;
-    fcCompAddError(cm, "This function is too long: a jump reaches at most 65535 bytes of its bytecode, and it can have at most 65536 constants (numbers, texts, names). Split it into several functions.",
+    fcCompAddError(cm, cm->isTopLevelCode ? "The code of the script outside of its classes is too long: a jump reaches at most 65535 bytes of its bytecode, and it can have at most 65536 constants (numbers, texts, names). Move parts of it into methods."
+        : "This function is too long: a jump reaches at most 65535 bytes of its bytecode, and it can have at most 65536 constants (numbers, texts, names). Split it into several functions.",
         CH_->lineCount > 0 ? CH_->lines[CH_->lineCount - 1].line : 0, CurrentSourceIndex(cm));
 }
 
@@ -49293,6 +49365,29 @@ static bool ResourceBytes(void* to, const uint8_t* data, size_t n) {
     }
     return true;
 }
+/* the files of `new Resource("path")` are part of the binary (docs/stdlib/resources.md): `kResources`; false: there are none */
+static bool ResourceTable(FgGen* g, FcBuf* sb) {
+    FcList* res = g->program->program->resources;
+    FgResourceOut out;
+    int r;
+    if (res->count == 0) return false;
+    for (r = 0; r < res->count; r++) {
+        const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
+        if (entry->file && g->program->externResources) { fcBufFmt(sb, "extern const uint8_t fire_res%d[];\n#define kRes%d fire_res%d\n", r, r, r); continue; }
+        fcBufFmt(sb, "static const uint8_t kRes%d[] = {", r);
+        if (entry->size == 0) fcBufChar(sb, '0');
+        out.sb = sb; out.at = 0;
+        fcResourceEachOrThrow(g->c, entry, ResourceBytes, &out);
+        fcBufStr(sb, "};\n");
+    }
+    fcBufStr(sb, "static const ResEntry kResources[] = {\n");
+    for (r = 0; r < res->count; r++) {
+        const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
+        fcBufFmt(sb, "    {%s, kRes%d, %du},\n", CString(g, entry->name), r, (int)entry->size);
+    }
+    fcBufStr(sb, "};\n");
+    return true;
+}
 static const char* Run(FgGen* g) {
     FgFunc* main;
     FcBuf sb = {0};
@@ -49523,28 +49618,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "};\n");
         fcBufFmt(&g->initCode, "    g_textUnits = kTextUnits; g_textUnitCount = %d;\n", textUnits->count);
     }
-    /* the files of `new Resource("path")` are part of the binary (docs/stdlib/resources.md) */
-    if (g->program->program->resources->count > 0) {
-        FcList* res = g->program->program->resources;
-        int r;
-        FgResourceOut out;
-        for (r = 0; r < res->count; r++) {
-            const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
-            if (entry->file && g->program->externResources) { fcBufFmt(&sb, "extern const uint8_t fire_res%d[];\n#define kRes%d fire_res%d\n", r, r, r); continue; }
-            fcBufFmt(&sb, "static const uint8_t kRes%d[] = {", r);
-            if (entry->size == 0) fcBufChar(&sb, '0');
-            out.sb = &sb; out.at = 0;
-            fcResourceEachOrThrow(g->c, entry, ResourceBytes, &out);
-            fcBufStr(&sb, "};\n");
-        }
-        fcBufStr(&sb, "static const ResEntry kResources[] = {\n");
-        for (r = 0; r < res->count; r++) {
-            const FcResourceEntry* entry = (const FcResourceEntry*)res->items[r];
-            fcBufFmt(&sb, "    {%s, kRes%d, %du},\n", CString(g, entry->name), r, (int)entry->size);
-        }
-        fcBufStr(&sb, "};\n");
-        fcBufFmt(&g->initCode, "    g_resources = kResources; g_resourceCount = %d;\n", res->count);
-    }
+    if (ResourceTable(g, &sb)) fcBufFmt(&g->initCode, "    g_resources = kResources; g_resourceCount = %d;\n", g->program->program->resources->count);
     if (fcDictCount(g->externDecls) > 0) {
         FcList* keys = fgSortedKeys(g->c, g->externDecls, false);
         fcBufStr(&sb, "#ifdef __APPLE__\n");
@@ -70588,6 +70662,7 @@ static const char* PluginTrailer(FgGen* g) {
     const char* exts = "0u, NULL, NULL";
     const char* debug;
     const char* arr;
+    const char* res;
     const char* link = "NULL";
     const char* dllx;
     const char* share = "NULL";
@@ -70714,14 +70789,15 @@ static const char* PluginTrailer(FgGen* g) {
     /* (its arrays of a class: the entries the runtime gives them in g_arrClasses - fire_arrc_<p>) */
     arr = fcFmt(g->c, "0u, NULL, fire_arrc_%s", id);
     if (fcDictCount(g->arrClasses) > 0) { fcBufStr(&sb, ArrClassTable(g)); arr = fcFmt(g->c, "%du, %skArrClasses, fire_arrc_%s", fcDictCount(g->arrClasses), Px, id); }
+    res = ResourceTable(g, &sb) ? fcFmt(g->c, "%du, kResources", g->program->program->resources->count) : "0u, NULL";
     if (g->dll) {
         link = fcFmt(g->c, "fire_link_%s", id);
         fcBufFmt(&sb, "__declspec(dllexport) const char* fire_link_%s(const void* (*find)(const char*));\n", id);
     }
     dllx = g->dll ? "__declspec(dllexport) " : "";
     fcBufFmt(&sb, "%sextern const FirePlugin fire_module_info;\n", dllx);
-    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, FIRE_FEATURE_LEVEL, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload};\n",
-        dllx, CString(g, g->self->name), FG_PLUGIN_HEAD_MARK, g->pluginDeps->count, depNames, depAbis, g->self->classes->count, id, g->enumList->count, enums, id, g->excTypes->count, id, rf, link, units, json, exts, debug, arr, share);
+    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, FIRE_FEATURE_LEVEL, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload, %s};\n",
+        dllx, CString(g, g->self->name), FG_PLUGIN_HEAD_MARK, g->pluginDeps->count, depNames, depAbis, g->self->classes->count, id, g->enumList->count, enums, id, g->excTypes->count, id, rf, link, units, json, exts, debug, arr, share, res);
     return fcBufDone(g->c, &sb);
 }
 
@@ -74198,10 +74274,15 @@ static int nbCmpObjAged(const void* a, const void* b) {
     const NbObjAged* y = (const NbObjAged*)b;
     return x->t < y->t ? -1 : x->t > y->t;
 }
-/* Keeps the object cache of a target under its size (FIRE_OBJECT_CACHE_MB, default 2048): the objects used last stay. */
-static void nbObjectCacheTrim(FcCtx* c, const FgTarget* target) {
-    const char* folder = nbObjectCacheFolder(c, target);
-    const char* env = getenv("FIRE_OBJECT_CACHE_MB");
+/* Is it a file of the object store: `ab/<62 hexadecimal digits>`, one being written `....tmp` with it? (The folder is one somebody named: nothing else goes.) */
+static bool nbStoreFile(const char* folder, const char* name) {
+    size_t n = strlen(name);
+    if (strlen(folder) != 2 || strspn(folder, "0123456789abcdef") != 2 || strspn(name, "0123456789abcdef") != 62) return false;
+    return n == 62 || (name[62] == '.' && n > 66 && streq0(name + n - 4, ".tmp"));
+}
+/* Keeps a folder of objects under a size (megabytes in the variable `variable`, default 2048): the objects used last stay. `store`: FIRE_OBJECT_STORE */
+static void nbObjectFolderTrim(FcCtx* c, const char* folder, const char* variable, bool store) {
+    const char* env = getenv(variable);
     long long limit = (env && atol(env) > 0 ? atol(env) : 2048) * 1024LL * 1024LL, total = 0;
     NbObjAged* all = NULL;
     size_t count = 0, cap = 0, i;
@@ -74218,7 +74299,7 @@ static void nbObjectCacheTrim(FcCtx* c, const FgTarget* target) {
         while ((f = readdir(sd)) != NULL) {
             struct stat st;
             char path[4200];
-            if (f->d_name[0] == '.') continue;
+            if (f->d_name[0] == '.' || (store && !nbStoreFile(e->d_name, f->d_name))) continue;
             snprintf(path, sizeof path, "%s/%s", sub, f->d_name);
             if (stat(path, &st) != 0) continue;
             if (count == cap) { cap = cap ? cap * 2 : 256; all = (NbObjAged*)realloc(all, cap * sizeof *all); if (!all) fbOutOfMemory(); }
@@ -74238,6 +74319,7 @@ static void nbObjectCacheTrim(FcCtx* c, const FgTarget* target) {
     }
     free(all);
 }
+static void nbObjectCacheTrim(FcCtx* c, const FgTarget* target) { nbObjectFolderTrim(c, nbObjectCacheFolder(c, target), "FIRE_OBJECT_CACHE_MB", false); }
 
 /* ---- CompileUnits: the units of a split program side by side ---- */
 typedef struct NbUnitJobs {
@@ -80561,10 +80643,11 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
     }
     else if (!failure && dll) failure = "A plugin for Windows is built for a program (--host <program>): its DLL imports from the DLLs of the program's libraries.";
     if (failure) goto fail;
+    name = b->projectName ? b->projectName : nbFileName(full);
+    c->resourceBase = fcPluginResourceBase(name);   /* (for both links: the native one and the one for the VM) */
     fcLinkClassMeta = true;
     FC_TRY(c) { linked = nbLinkFor(c, b, config, target, kind, &registry, &o); } FC_CATCH(c) { fcLinkClassMeta = false; fcRethrow(c); } FC_END_TRY;
     fcLinkClassMeta = false;
-    name = b->projectName ? b->projectName : nbFileName(full);
     watch = nbNowMs();
     memset(&store, 0, sizeof store);
     store.root = b->storeRoot;
@@ -90550,12 +90633,13 @@ static FmFElement* fmMakeElement(FmMake* m, const char* type, int flags) {
                 if ((flags & 2) != 0) fmFSet(c, e, "invertTrigger", "true");
             } else if (FM_KIND("SevenSegment")) {
                 double segs = fmNum(m, next, 7, "ba"), extra = fmNum(m, next + 1, 0, "ex"), diodes = fmNum(m, next + 2, 0, "di");
-                if (segs != 7 || diodes != 0 || extra > 1) {
-                    fmWarn(m, "only the 7-segment display with logic inputs (and a point) is in the package circuits; this one was left out.");
+                if (segs != 7 || extra > 1) {
+                    fmWarn(m, "a display with 14 or 16 segments or a colon is not in the package circuits and was left out.");
                     return NULL;
                 }
-                sizeX = 4;
-                if (extra == 1) { fmFSet(c, e, "point", "true"); sizeX = 5; }
+                sizeX = extra == 1 || diodes != 0 ? 5 : 4;
+                if (extra == 1) fmFSet(c, e, "point", "true");
+                if (diodes != 0) { fmFSet(c, e, "mode", diodes > 0 ? "cathode" : "anode"); fmFSet(c, e, "layout", "falstad"); }
             }
 #undef FM_KIND
             if ((flags & (7 << 10)) != 0) fmWarn(m, "a flipped chip is imported unflipped; check its connections.");
@@ -110993,6 +111077,11 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     fflush(stdout);
     cfWineEnd(&R);
     if (!R.keepCache) nbDeleteTree(c, R.cache);
+    /* (a store that stays: under its size) */
+    {
+        const char* store = getenv("FIRE_OBJECT_STORE");
+        if (store && store[0] == '/') nbObjectFolderTrim(c, store, "FIRE_OBJECT_STORE_MB", true);
+    }
     fcCtxFree(c);
     return fail == 0 ? 0 : 1;
 }

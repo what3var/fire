@@ -3528,3 +3528,9 @@ beschriebene verhalten einlassen. Dann lass uns in zukunft die ganze anweisung �
 "setzen wir dann undefined oder Default wert" der Festlegung vom 27.12.2026; für `throw` ändert sich nichts. Stand: umgesetzt, in der VM und nativ (SPEC 7.5).
 Nach derselben Regel festgelegt: `do`/`while` und `for` enden, wenn ihre Bedingung scheitert, erster Teil und Schritt eines `for` sind eigene Anweisungen; `foreach` läuft nicht oder endet; bei `switch` (auch bei einem `case`-Wert) und
 `with` wird das Ganze übersprungen; ein Lambda aus einem Ausdruck verhält sich wie `return`; ein Argument von `: base(...)` bekommt `undefined` oder den Standardwert, denn der Konstruktor der Basisklasse muss laufen.
+
+**Frage** (28.12.2026): Sollen als Nächstes die gesammelten kleinen Lücken geschlossen werden?
+**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Mache das gerne"** Stand: umgesetzt. (1) `DateTime - x == 1s` bleibt `false`, aber der Compiler warnt (`TC043`, ein Objekt gegen eine Zahl, einen `bool` oder einen Text).
+(2) Fehler in `$"{…}"` nennen ihre Zeile. (3) Ein Skript mit zu viel Code außerhalb seiner Klassen bekommt eine eigene Meldung; von selbst aufgeteilt wird es nicht. (4) Die Projekteigenschaften in spark zeigen Build- und
+Publish-Skript. (5) `new Resource(…)` in einem Plugin ist die Datei des Plugins ([PLUGINS](spec/PLUGINS.md)). (6) `FIRE_OBJECT_STORE` hat eine Größengrenze ([testing](tools/testing.md)). (7) Falstads 7-Segment-Anzeigen mit
+gemeinsamer Kathode oder Anode werden importiert, der SSD1306 bewegt sein Bild von selbst ([circuits](circuits/README.md)).

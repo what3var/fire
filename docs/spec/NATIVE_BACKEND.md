@@ -149,7 +149,7 @@ Ein neues Array trägt das Bit `F_PLAIN` in `Owned.flags`: kein Element ist oder
 * Wer einen String oder ein Lambda speichert, nimmt das Bit weg (`FIRE_ARR_RETAIN`, `FIRE_ARR_COUNTED`). Es kommt nie zurück.
 * `arrItems` nimmt es auch weg, weil niemand weiß, was über die Adresse geschrieben wird: Natives, JSON, Debugger, `ref`. Wer nur liest, nimmt `arrValues`.
 * Ein Array der Globals verliert es, bevor ein Thread es sieht (`markArrayShared`).
-* Ohne das Bit ist nichts falsch, nur langsamer. Ein Plugin, das das Bit nicht kennt, würde es stehen lassen; deshalb ist `FIRE_PLUGIN_FORMAT` 9.
+* Ohne das Bit ist nichts falsch, nur langsamer. Ein Plugin, das das Bit nicht kennt, würde es stehen lassen; deshalb ist `FIRE_PLUGIN_FORMAT` seit damals 9.
 
 ### Kopien von Values
 
@@ -454,7 +454,7 @@ Felder mit Layout, Members, Exporte, Bedarf; dazu ihr Hash `Abi`). Sie wird zule
 Ein fire-Plugin ist ein Modul, das für sich gebaut (`--linkage plugin`) und von einem laufenden Programm geladen wird. Der Bau schreibt die Shared Library und daneben `<name>.fireplugin`, den Bytecode für die VM. Die Sicht des Benutzers: [Native code](../language/18-native-code.md); wem was gehört und das Entladen: [PLUGINS.md](PLUGINS.md); die VM: [VM_C.md](VM_C.md#plugins).
 
 * **Das Programm** muss mit `shared` gebaut sein. Es ist dann eine offene Welt: jede Klasse der Bibliotheken hat ihren Deskriptor, nichts wird ohne Prüfung direkt gerufen. Neben ihm liegt `<programm>.firehost` mit Schaltern und Schnittstellen; `--host <programm>` baut ein Plugin dafür.
-* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 9), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
+* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 10), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
   Initialisierer. Jeder Fehler ist ein Text in einer `LibraryException`.
 * **Einheiten** werden nach Namen und Faktor verglichen; eine neue Dimension braucht einen freien Platz (`FIRE_NDIMS` ist mit Modulen 16).
 * **`class extends`** in einem Plugin darf Methoden und Properties mit Rumpf hinzufügen, keine Felder: die Objekte legt das Programm an, ohne Platz dafür. Fügt ein zweites Plugin dieselbe Methode hinzu, lädt es nicht.

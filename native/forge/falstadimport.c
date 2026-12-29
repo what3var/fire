@@ -778,12 +778,13 @@ static FmFElement* fmMakeElement(FmMake* m, const char* type, int flags) {
                 if ((flags & 2) != 0) fmFSet(c, e, "invertTrigger", "true");
             } else if (FM_KIND("SevenSegment")) {
                 double segs = fmNum(m, next, 7, "ba"), extra = fmNum(m, next + 1, 0, "ex"), diodes = fmNum(m, next + 2, 0, "di");
-                if (segs != 7 || diodes != 0 || extra > 1) {
-                    fmWarn(m, "only the 7-segment display with logic inputs (and a point) is in the package circuits; this one was left out.");
+                if (segs != 7 || extra > 1) {
+                    fmWarn(m, "a display with 14 or 16 segments or a colon is not in the package circuits and was left out.");
                     return NULL;
                 }
-                sizeX = 4;
-                if (extra == 1) { fmFSet(c, e, "point", "true"); sizeX = 5; }
+                sizeX = extra == 1 || diodes != 0 ? 5 : 4;
+                if (extra == 1) fmFSet(c, e, "point", "true");
+                if (diodes != 0) { fmFSet(c, e, "mode", diodes > 0 ? "cathode" : "anode"); fmFSet(c, e, "layout", "falstad"); }
             }
 #undef FM_KIND
             if ((flags & (7 << 10)) != 0) fmWarn(m, "a flipped chip is imported unflipped; check its connections.");

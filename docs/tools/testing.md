@@ -336,8 +336,8 @@ compiler itself is not started when the same source went through the same compil
 preprocessed source (all headers in it), the options and the compiler (path, size, time). Only silent, successful runs of gcc (MinGW too) and clang over one C
 file are kept; debug and coverage builds, TinyCC, Watcom, linking and a source that takes in a file with `.incbin` (large resources) are not. An entry is written beside and renamed, so `-j` and several runs at once are safe.
 
-- `FIRE_OBJECT_STORE=<absolute folder>` before `conformance` uses that folder: several runs one after another or at the same time share it (it only grows;
-  delete it when you like). `FIRE_OBJECT_STORE=` (empty) switches it off, e.g. to measure compile times.
+- `FIRE_OBJECT_STORE=<absolute folder>` before `conformance` uses that folder: several runs one after another or at the same time share it. At the end
+  of a run the objects used longest ago go until it is under `FIRE_OBJECT_STORE_MB` megabytes (default 2048); other files in the folder stay. Delete it when you like. `FIRE_OBJECT_STORE=` (empty) switches it off, e.g. to measure compile times.
 - What it saves (enums, lambda-fields, foreach-try and cli with `-j 2`, CPU time): without 963 s, within one run 814 s, a second run with the same folder
   103 s. Within one run it is only what the programs really have in common: a library is generated for its program, with the instantiations that one needs,
   so most libraries of two suites differ. The gain is in repeating: a run after a change that leaves the generated C alone, or the same suite again.

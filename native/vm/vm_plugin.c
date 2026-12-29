@@ -731,6 +731,10 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
         goto refused;
     }
     if (other) { snprintf(t, sizeof t, "%s", other); goto refused; }
+    if (pp->nresources > 0 && fireResourceTaken(f->name)) {
+        snprintf(t, sizeof t, "its resources have the numbers of those of the plugin '%s' - give one of the two another name.", fireResourceTaken(f->name));
+        goto refused;
+    }
     for (i = 0; i < nown; i++) {
         own[i] = f->classes.s[i] ? (VmClass*)fbMapGet(&pp->classByName, f->classes.s[i]) : NULL;
         if (!own[i]) { snprintf(t, sizeof t, "The plugin '%s' cannot be read: its class '%s' is missing.", f->path, f->classes.s[i] ? f->classes.s[i] : ""); goto refusedText; }
@@ -903,6 +907,11 @@ static Value vmPluginLink(Vm* vm, int64_t handle, OwnList* list) {
     fire_atomic_storeRelease(&l->initing, 1);
     l->next = g_vmPl.linked;
     g_vmPl.linked = l;
+    if (pp->nresources > 0) {   /* (the files of its `new Resource("path")`; kept as its code is: until the program ends) */
+        ResEntry* rows = (ResEntry*)vmAlloc(&pp->arena, pp->nresources * sizeof *rows);
+        for (i = 0; i < pp->nresources; i++) { rows[i].name = pp->resources[i].name; rows[i].data = pp->resources[i].data; rows[i].length = pp->resources[i].len; }
+        fireResourceAdd(f->name, rows, (int)pp->nresources);
+    }
     for (k = 0; k < nexts; k++) { free(exts[k].protos); free((void*)exts[k].names); }
     free(exts);
     free(reg);

@@ -93,6 +93,7 @@ struct FcCtx {
     /* the resources of `new Resource("path")` (fcResolveResources): the full paths, a resource's id is its index; NULL: none */
     FcList* resourcePaths;
     FcList* resourceNames;   /* the names as written, parallel to resourcePaths */
+    int resourceBase;        /* a plugin: its numbers start here (fcPluginResourceBase), else 0 */
     bool resourcesNamedOnly; /* the table numbers the resources and says which file is missing, nothing is converted or read (the analysis of `forge serve`) */
     /* told of every file and folder that is read or looked for, before it is (`forge serve`: a remembered analysis holds while they are as they were;
      * fcSeen); NULL: nobody asks */

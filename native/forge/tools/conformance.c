@@ -1555,6 +1555,11 @@ static int cfConformanceMain(int argc, char** argv, const char* prelude, const c
     fflush(stdout);
     cfWineEnd(&R);
     if (!R.keepCache) nbDeleteTree(c, R.cache);
+    /* (a store that stays: under its size) */
+    {
+        const char* store = getenv("FIRE_OBJECT_STORE");
+        if (store && store[0] == '/') nbObjectFolderTrim(c, store, "FIRE_OBJECT_STORE_MB", true);
+    }
     fcCtxFree(c);
     return fail == 0 ? 0 : 1;
 }

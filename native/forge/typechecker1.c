@@ -2853,6 +2853,7 @@ static void CheckResourceSize(FcTC* t, const FcCallExpr* call) {
     const FcExpr* id;   /* (the preprocessor put the number of the resource where its name was) */
     const char* name;
     size_t size = 0, k, units = 0;
+    int64_t at;
     uint8_t* data;
     bool text;
     if (LongestArray(t) > 32767.0 || m->h.kind != EK_MemberExpr || m->target->kind != EK_NewExpr || (call->args != NULL && call->args->count > 0) || TC_->resourcePaths == NULL) return;
@@ -2860,9 +2861,11 @@ static void CheckResourceSize(FcTC* t, const FcCallExpr* call) {
     text = streq0(m->name, "Text");
     if ((!text && !streq0(m->name, "Bytes")) || !streq0(PlainName(t, n->classRef->baseName), "Resource") || n->args == NULL || n->args->count != 1) return;
     id = (const FcExpr*)n->args->items[0];
-    if (id->kind != EK_LiteralExpr || ((const FcLiteralExpr*)id)->value.kind != VK_Int || ((const FcLiteralExpr*)id)->value.i < 0 || ((const FcLiteralExpr*)id)->value.i >= TC_->resourcePaths->count) return;
-    name = (const char*)TC_->resourceNames->items[((const FcLiteralExpr*)id)->value.i];
-    data = fcResourceRead(TC_, (const char*)TC_->resourcePaths->items[((const FcLiteralExpr*)id)->value.i], &size);
+    if (id->kind != EK_LiteralExpr || ((const FcLiteralExpr*)id)->value.kind != VK_Int) return;
+    at = ((const FcLiteralExpr*)id)->value.i - TC_->resourceBase;
+    if (at < 0 || at >= TC_->resourcePaths->count) return;
+    name = (const char*)TC_->resourceNames->items[at];
+    data = fcResourceRead(TC_, (const char*)TC_->resourcePaths->items[at], &size);
     if (text && data != NULL) for (k = 0; k < size; k++) units += (data[k] & 0xC0) != 0x80 ? (data[k] >= 0xF0 ? 2 : 1) : 0;   /* (UTF-8 -> UTF-16) */
     if (text) TooLong(t, call, (double)units, TF(t, "The text of the resource '%s'", name), "characters", call->h.line);
     else TooLong(t, call, (double)size, TF(t, "The array of the resource '%s'", name), "elements", call->h.line);

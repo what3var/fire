@@ -628,6 +628,62 @@ class F2Tests {
         IO.Directory.Delete(dir, true)
     }
 
+    [Test "A dialog that is open follows the look: its face, its title bar and its frame, the settings and the samples too"]
+    undefined DialogFollowsLook() {
+        var w = SparkShots.Make("dialog-look")
+        w.Begin(new string[0])
+        w.SetTheme("dark")
+        foreach (k in ["settings", "samples"]) {
+            SparkApp.SparkDialog d = k == "settings" ? new SparkApp.SettingsDialog(w) : new SparkApp.SamplesDialog(w, new List<Spark.Services.SampleInfo>(Owns.Values))
+            w.ShowDialog(d)
+            var dark = UI.Theme.ColorOf(d.Background, 0)
+            w.SetTheme("light")
+            Testing.Assert.AreEqual(UI.Theme.FromRgb(0xFFFFFF), UI.Theme.ColorOf(d.Background, 0), k)
+            Testing.Assert.AreEqual(UI.Theme.FromRgb(0xD6CFDA), d.Pen.Color, k)
+            F4DesignerTests.Shot(w, "look-" + k)
+            w.SetTheme("dark")
+            Testing.Assert.AreEqual(dark, UI.Theme.ColorOf(d.Background, 0), k)
+            d.Press("cancel")
+        }
+    }
+
+    [Test "Project > Properties: the build script and the publish script, of the project and of its solution - read, suggested, written, none and empty"]
+    undefined ProjectScripts() {
+        var w = SparkShots.Make("project-scripts")
+        w.Begin(new string[0])
+        var dir = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-f2-scripts")
+        if (IO.Directory.Exists(dir)) { IO.Directory.Delete(dir, true) }
+        IO.Directory.CreateDirectory(IO.Path.Combine(dir, "App", "automation"))
+        var proj = IO.Path.Combine(dir, "App", "App.fireproj")
+        var sln = IO.Path.Combine(dir, "All.firesln")
+        IO.File.WriteAllText(sln, "{\n  \"name\": \"All\",\n  \"projects\": [\"App/App.fireproj\"],\n  \"automation\": { \"publish\": \"tools/out.fire\" }\n}\n")
+        IO.File.WriteAllText(proj, "{\n  \"format\": 1,\n  \"name\": \"App\",\n  \"entry\": \"main.fire\",\n  \"automation\": {\n    \"publish\": \"\", // not now\n    \"needs\": { \"secrets\": [\"key\"] }\n  }\n}\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "main.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "automation", "build.fire"), "print(1)\n")
+        IO.File.WriteAllText(IO.Path.Combine(dir, "App", "automation", "fast.fire"), "print(1)\n")
+        var d = new SparkApp.ProjectSettingsDialog(w, "App", proj, sln, "build")
+        Testing.Assert.AreEqual("", d.Setting("automation.build").Text)
+        Testing.Assert.AreEqual("automation/build.fire", d.Setting("automation.build").Field.Hint)
+        Testing.Assert.AreEqual("automation/build.fire,automation/fast.fire,none", ",".Join(d.Setting("automation.build").Choices))
+        Testing.Assert.AreEqual("none", d.Setting("automation.publish").Text)
+        Testing.Assert.AreEqual(I18n.Text("spark", "project.noScript"), d.Setting("solution.automation.build").Field.Hint)
+        Testing.Assert.AreEqual("tools/out.fire", d.Setting("solution.automation.publish").Text)
+        // nothing changed: the files stay as they are
+        var before = IO.File.ReadAllText(proj)
+        Testing.Assert.AreEqual("", d.Save())
+        Testing.Assert.AreEqual(before, IO.File.ReadAllText(proj))
+        d.Setting("automation.build").Field.Text = "automation\\fast.fire"
+        d.Setting("automation.publish").Field.Text = ""
+        d.Setting("solution.automation.publish").Field.Text = "none"
+        Testing.Assert.AreEqual("", d.Save())
+        var a = new Spark.Services.JsonText(new Spark.Services.JsonText(IO.File.ReadAllText(proj)).Member("automation"))
+        Testing.Assert.AreEqual("\"automation/fast.fire\"", a.Member("build"))
+        Testing.Assert.IsTrue(a.Member("publish") == undefined)
+        Testing.Assert.IsTrue(a.Member("needs") != undefined)
+        Testing.Assert.IsTrue(Fixture.Has(IO.File.ReadAllText(sln), "\"publish\": \"\""), IO.File.ReadAllText(sln))
+        IO.Directory.Delete(dir, true)
+    }
+
     [Test "Project > Properties: windowClass on the Run page - default, shared or instance, read and written back in place (the default takes it out of the file); off with its note for a target without desktop windows, its value stays"]
     undefined ProjectWindowClass() {
         var w = SparkShots.Make("project-window-class")

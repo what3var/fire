@@ -145,7 +145,10 @@ comparing them is not defined: **`undefined`** - for `==` and for `!=` alike (`"
 in the VM, in native code and in the debugger's expressions. Used as a condition (`if ("1" == 1)`, `while`, `?:`, `!`, `&&`/`||`) it is what
 every condition `undefined` is (5.10.1): no `then` - the `else`, or the `undefined` branch of the `if`. Not affected: `undefined` on either side
 (`x == undefined` is the test for undefined, `false` for a value), an object (its class's `operator==` decides - 5.11 -, otherwise its identity:
-`false` against a value of another kind, as before), a pointer, two values of one kind. Where the type checker knows the types of both operands
+`false` against a value of another kind, as before), a pointer, two values of one kind. An object against a number, a bool or a string is `TC043` as
+well where the types say that it cannot be equal: its class has no `operator==`, or one that takes only objects of a class (`return (o is of T) && ...`,
+as `TimeSpan`: `later - start == 1s` - write `TimeSpan.Of(1s)`), or the object is on the right (`1s == span`: the left operand decides). The result
+stays `false`, for `!=` `true`. Where the type checker knows the types of both operands
 such a comparison is the warning `TC043`, in lax and in strict mode (`'string' == 'int' is undefined at run time, not false: a string and a number
 are never equal - ...`); its type is then a `bool` that may be undefined (it goes into a `bool`, not into a `defined bool`). An equality the
 checker knows can meet no two such kinds (two operands of one kind, or an object or `undefined` on one side) is a `defined bool`. The **cases of a

@@ -4197,7 +4197,7 @@ FIRE_RT_FN Value fireProbeRawGet(Value obj, const char* name, OwnList* list, uin
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
  * modules it needs - ROADMAP 9.6: the hashes only), gives its classes the next ids (g_classDescs grows), maps its catch types and enums to the program's by name and
  * runs its static initialisers. Only a program with linkage "shared" can load one: it fills g_pluginHost. ---- */
-#define FIRE_PLUGIN_FORMAT 9   /* (8: with the feature level, 9: with F_PLAIN of an array) */
+#define FIRE_PLUGIN_FORMAT 10   /* (8: with the feature level, 9: with F_PLAIN of an array, 10: with its resources) */
 /* The feature level of this runtime (native/tables/features.def): the generated head of a program of modules says it; a plugin or shared library of a higher one
  * is refused with what to do (docs/spec/NATIVE_BACKEND.md "Plugins"). */
 #ifndef FIRE_FEATURE_LEVEL
@@ -4263,6 +4263,9 @@ typedef struct FirePlugin {
     void (*shareGlobals)(void);
     /* lib.Unload() and the end of the program (firePluginsEnd): its own scope goes, its static fields are undefined (docs/spec/PLUGINS.md) */
     void (*unload)(void);
+    /* the files of its `new Resource("path")`: its code names them by resBase + the row (fireResourceBase of its name) */
+    uint32_t nres;
+    const struct ResEntry* resources;
 } FirePlugin;
 /* What a program that can load plugins tells the runtime (linkage "shared"; NULL: it cannot). */
 typedef struct FirePluginHost {
@@ -7155,6 +7158,28 @@ FIRE_FN Value charCall(int64_t method, Value ch, OwnList* list) {
 typedef struct ResEntry { const char* name; const uint8_t* data; uint32_t length; } ResEntry;
 extern FIRE_RT_DATA const ResEntry* g_resources;
 extern FIRE_RT_DATA int g_resourceCount;
+/* The files of the plugins (native and in the VM): the numbers of a plugin's files start at fireResourceBase of its name, far behind those of the program - so its
+ * `new Resource("path")` is its own file, whoever reads it. */
+typedef struct ResSet { int64_t base; const char* name; const ResEntry* rows; int count; const struct ResSet* next; } ResSet;
+extern FIRE_RT_DATA const ResSet* g_resourceSets;
+/* (forge computes the same: preprocessor.c fcPluginResourceBase - FNV-1a of the name; 65536 files for a plugin) */
+FIRE_FN int64_t fireResourceBase(const char* name) {
+    uint32_t h = 2166136261u;
+    while (*name) { h ^= (uint8_t)*name++; h *= 16777619u; }
+    return (int64_t)(h % 32766u + 1u) << 16;
+}
+/* The set of a plugin with these files; NULL when its numbers are free, else the plugin that has them (two names of one base: 1 in 32766). */
+FIRE_FN const char* fireResourceTaken(const char* name) {
+    const ResSet* s;
+    for (s = g_resourceSets; s; s = s->next) if (s->base == fireResourceBase(name)) return s->name;
+    return NULL;
+}
+FIRE_FN void fireResourceAdd(const char* name, const ResEntry* rows, int count) {
+    ResSet* s = (ResSet*)fire_malloc(sizeof *s);
+    if (!s) outOfMemory();
+    s->base = fireResourceBase(name); s->name = name; s->rows = rows; s->count = count; s->next = g_resourceSets;
+    g_resourceSets = s;
+}
 
 /* The UTF-16 units of UTF-8 bytes (invalid sequences become U+FFFD, characters above U+FFFF two surrogates - like the VM): written to `out` (when it is not
  * null); returns their number. */
@@ -7440,19 +7465,28 @@ FIRE_FN int strCmpUtf8(const Str* s, const char* utf8) {
 FIRE_FN bool strIs(Value v, const char* utf8) {
     return v.kind == K_String && strCmpUtf8(strOf(v), utf8) == 0;
 }
+/* the file with this number: of the program, or of a plugin */
+FIRE_FN const ResEntry* resourceOf(int64_t id) {
+    const ResSet* s;
+    if (id >= 0 && id < g_resourceCount) return &g_resources[id];
+    for (s = g_resourceSets; s; s = s->next) if (id >= s->base && id < s->base + s->count) return &s->rows[id - s->base];
+    fatal("No resource with that number.");
+    return NULL;
+}
 /* `__ResourceCall(op, id)`: 0 count, 1 length, 2 bytes (a buffer), 3 name, 4 text (UTF-8), 5 the number of the resource with this name (`id` is a string; -1:
- * none; the last one wins: what a build adds is behind the files of the source), 6: resourceRead. */
+ * none; the last one wins: what a build adds is behind the files of the source; the files of the program before those of its plugins), 6: resourceRead. */
 FIRE_FN Value resourceCall(int64_t op, Value id, OwnList* list) {
     const ResEntry* r;
     if (op == 0) return Int(g_resourceCount);
     if (op == 5) {
         int i = g_resourceCount;
+        const ResSet* s;
         while (i-- > 0) if (strIs(id, g_resources[i].name)) return Int(i);
+        for (s = g_resourceSets; s; s = s->next) for (i = s->count; i-- > 0; ) if (strIs(id, s->rows[i].name)) return Int(s->base + i);
         return Int(-1);
     }
     if (id.kind != K_Int) fatal("A Resource needs a path that is a string literal: new Resource(\"images/logo.png\") - the compiler embeds the file.");
-    if (id.i < 0 || id.i >= g_resourceCount) fatal("No resource with that number.");
-    r = &g_resources[id.i];
+    r = resourceOf(id.i);
     switch ((int)op) {
         case 1: return IntNative((int64_t)r->length);
         case 2: { Buf* b = allocBuf(r->length, list); if (r->length) dataCopy(b->data, r->data, r->length); return BufV(b); }
@@ -7468,8 +7502,8 @@ FIRE_FN Value resourceRead(Value id, Value at, Value buffer, Value offset, Value
     const ResEntry* r;
     Buf* b;
     int64_t n;
-    if (id.kind != K_Int || id.i < 0 || id.i >= g_resourceCount) fatal("No resource with that number.");
-    r = &g_resources[id.i];
+    if (id.kind != K_Int) fatal("No resource with that number.");
+    r = resourceOf(id.i);
     if (buffer.kind != K_Buffer || at.kind != K_Int || offset.kind != K_Int || count.kind != K_Int) return fireError("ArgumentException", "A resource is read into a byte buffer: a place, a count.");
     if (!leafAlive(buffer)) return fireError("DestroyedException", "Access to a destroyed buffer.");
     b = bufOf(buffer);
@@ -19754,6 +19788,7 @@ const ArrClass* g_arrClassesOwn = NULL;
 uint32_t g_arrClassRoom = 0;
 uint32_t g_enumCount = 0;
 int g_resourceCount = 0;
+const ResSet* g_resourceSets = NULL;
 int g_argc = 0;
 char** g_argv = NULL;
 fire_TArgsEntry* g_targsHead = NULL;
@@ -20419,6 +20454,11 @@ static Value fireRegisterPluginHeld(const FirePlugin* p, OwnList* list, bool* fr
         const char* missing = g_pluginHost->find ? p->link(g_pluginHost->find) : "fire_hostFind";
         if (missing && strncmp(missing, "fire_cn_", 8) == 0) { snprintf(t, sizeof t, FIRE_PLUGIN_CNATIVE, (int)strlen(missing + 8), missing + 8); return firePluginRefused(p, t, list); }
         if (missing) { snprintf(t, sizeof t, "it needs '%s', which the program does not have.", missing); return firePluginRefused(p, t, list); }
+    }
+    if (p->nres > 0) {
+        const char* other = fireResourceTaken(p->name);
+        if (other) { snprintf(t, sizeof t, "its resources have the numbers of those of the plugin '%s' - give one of the two another name.", other); return firePluginRefused(p, t, list); }
+        fireResourceAdd(p->name, p->resources, (int)p->nres);
     }
     /* its units: the program's numbers (new ones for those it does not have) */
     firePluginUnits(p);

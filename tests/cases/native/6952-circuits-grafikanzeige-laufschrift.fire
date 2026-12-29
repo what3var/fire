@@ -1,0 +1,60 @@
+#import "circuits"
+#import "i2c"
+// The picture of a graphic display (Circuits.GraphicDisplay, SSD1306) moves by itself: sideways in its pages, upwards in an area of lines, how fast, and where it stays.
+class H {
+    public static byte[] Bytes(int list[]) {
+        var b = new byte[list.length]
+        for (var i = 0; i < list.length; i++) { b[i] = (list[i] & 255)!byte }
+        return b
+    }
+    // the places of the lit dots of a picture
+    public static string Dots(Circuits.GraphicDisplay d) {
+        var picture = new byte[1024]
+        d.Picture(picture)
+        var text = ""
+        for (var r = 0; r < 64; r++) {
+            for (var c = 0; c < 128; c++) { if ((picture[r * 16 + c / 8] >> (7 - c % 8) & 1) == 1) { text = text + " " + c + "," + r } }
+        }
+        return text
+    }
+}
+var c = new Circuits.Circuit()
+c.TimeStep = 100us
+var v = c.Add(new Circuits.VoltageSource(3.3V))!Circuits.VoltageSource
+var d = c.Add(new Circuits.GraphicDisplay())!Circuits.GraphicDisplay
+v.A.Connect(d.Vcc)
+v.B.Connect(d.Gnd)
+v.B.Connect(c.Ground)
+c.Run(1ms)
+var bus = new I2c.Bus("sim")
+bus.Write(0x3C, H.Bytes([0x00, 0xA1, 0xC8, 0x8D, 0x14, 0xAF, 0x20, 0x00]))
+// a dot in the first page at column 126, one in the second at 1, one in the third at 5
+bus.Write(0x3C, H.Bytes([0x00, 0x21, 126, 126, 0x22, 0, 0]))
+bus.Write(0x3C, H.Bytes([0x40, 0x01]))
+bus.Write(0x3C, H.Bytes([0x00, 0x21, 1, 1, 0x22, 1, 1]))
+bus.Write(0x3C, H.Bytes([0x40, 0x01]))
+bus.Write(0x3C, H.Bytes([0x00, 0x21, 5, 5, 0x22, 2, 2]))
+bus.Write(0x3C, H.Bytes([0x40, 0x01]))
+c.Run(1ms)
+print("before:" + H.Dots(d))
+// (a frame of 64 rows takes 9.34 ms, every second one a step: 18.7 ms)
+bus.Write(0x3C, H.Bytes([0x00, 0x26, 0, 0, 7, 1, 0, 0xFF, 0x2F]))
+c.Run(18ms)
+print("18 ms:" + H.Dots(d))
+c.Run(42ms)
+print("60 ms, pages 0 and 1 to the right:" + H.Dots(d))
+bus.Write(0x3C, H.Bytes([0x00, 0x2E]))
+c.Run(60ms)
+print("stopped:" + H.Dots(d))
+bus.Write(0x3C, H.Bytes([0x00, 0x27, 0, 1, 4, 2, 0, 0xFF, 0x2F]))
+c.Run(60ms)
+print("every third frame, pages 1 and 2 to the left:" + H.Dots(d))
+// upwards by 3 lines a step in the lines 0 to 15, page 7 (empty) to the right
+bus.Write(0x3C, H.Bytes([0x00, 0x2E, 0xA3, 0, 16, 0x29, 0, 7, 7, 7, 3, 0x2F]))
+c.Run(20ms)
+print("one step up:" + H.Dots(d))
+c.Run(18ms)
+print("two steps up:" + H.Dots(d))
+bus.Write(0x3C, H.Bytes([0x00, 0x2E]))
+c.Run(1ms)
+print("stopped:" + H.Dots(d))

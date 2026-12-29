@@ -500,6 +500,12 @@ static bool fcIsCodeAt(const uint16_t* line, int n, int index) {
 }
 static bool fcIsWordUnit(uint16_t ch) { return fcIsLetterOrDigit(ch) || ch == '_'; }
 static bool fcIsRegexSpace(uint16_t ch) { return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f' || ch == '\v' || fcIsWhiteSpace(ch); }
+/* the first number of the resources of a plugin (fire_rt.h fireResourceBase: the runtime finds the plugin's files by it) */
+int fcPluginResourceBase(const char* name) {
+    uint32_t h = 2166136261u;
+    while (*name) { h ^= (uint8_t)*name++; h *= 16777619u; }
+    return (int)((h % 32766u + 1u) << 16);
+}
 /* fcResolveResources: `new Resource("path")` in the code of a line becomes `new Resource(<id>)` (the regex
  * \bnew\s+Resource\s*\(\s*"((?:[^"\\]|\\.)*)"\s*\)) */
 static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int lineNo, FcU16* out) {
@@ -551,7 +557,7 @@ static void fcResolveResources(FcCtx* c, FcSlice line, const char* basePath, int
                 id = c->resourcePaths->count; fcListAdd(c, c->resourcePaths, (void*)full); if (c->resourceNames) fcListAdd(c, c->resourceNames, (void*)rel);
             }
             fcU16Put(out, p + copied, i - copied);
-            snprintf(num, sizeof num, "new Resource(%d)", id);
+            snprintf(num, sizeof num, "new Resource(%d)", c->resourceBase + id);
             for (k = 0; num[k]; k++) fcU16Unit(out, (uint16_t)num[k]);
             copied = j;
         }

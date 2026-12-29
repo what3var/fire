@@ -8,7 +8,8 @@
 namespace SparkApp {
     // One setting of a project's files: its key (the name the dialog and the texts know it by), the page it is on, how it is edited ("text",
     // "list" - comma-separated strings -, "int", "size" - a number or a text like "4 KB" -, a choice of `choices` - the first is "": not set, forge's default; "true"/"false" are bools -,
-    // "suggest" - free text, the choices are suggested while typing -, "lines" - the references, one per line: `project <path>` or `package <name> [<version>]` -, or "json" - a value as JSON text, e.g. the tool
+    // "suggest" - free text, the choices are suggested while typing -, "script" - a build or publish script, relative to the file ("none": "" in the file, no script; empty: the
+    // one of the usual name when it is there) -, "lines" - the references, one per line: `project <path>` or `package <name> [<version>]` -, or "json" - a value as JSON text, e.g. the tool
     // definitions of fire.native.json), the file it is in ("project", "solution", "native": the fire.native.json of the project) and its path of
     // members there (["settings", "mode"], ["publish", "targets"], ["icon"]).
     class ProjectSetting {
@@ -134,6 +135,9 @@ namespace SparkApp {
             t.Add(new ProjectSetting("publish.target", "publish", "text", "", "publish.target"))
             t.Add(new ProjectSetting("publish.toolchain", "publish", "text", "", "publish.toolchain"))
             t.Add(new ProjectSetting("publish.clean", "publish", "choice", "|true|false", "publish.clean"))
+            // the scripts (docs/tools/automation.md): what runs when it is built, when it is published
+            t.Add(ProjectSettingsDialog.Script("automation.build", "build", "project"))
+            t.Add(ProjectSettingsDialog.Script("automation.publish", "publish", "project"))
             // the folders
             t.Add(new ProjectSetting("excludedDirectories", "folders", "list", "", "excludedDirectories"))
             t.Add(new ProjectSetting("exclude", "folders", "list", "", "exclude"))
@@ -151,6 +155,8 @@ namespace SparkApp {
                 t.Add(new ProjectSetting("solution.mode", "solution", "choice", "|debug|release|performance", "settings.mode", "solution"))
                 t.Add(new ProjectSetting("solution.engine", "solution", "choice", "|vm|native", "settings.engine", "solution"))
                 t.Add(new ProjectSetting("solution.subsystem", "solution", "choice", "|console|gui", "settings.subsystem", "solution"))
+                t.Add(ProjectSettingsDialog.Script("automation.build", "solution", "solution"))
+                t.Add(ProjectSettingsDialog.Script("automation.publish", "solution", "solution"))
                 // (the files beside the projects: `asset` goes into the publish folder)
                 t.Add(new ProjectSetting("solution.buildActions", "solution", "json", "", "buildActions", "solution"))
                 t.Add(new ProjectSetting("solution.notes", "solution", "text", "", "notes", "solution"))
@@ -161,6 +167,24 @@ namespace SparkApp {
             t.Add(new ProjectSetting("native.toolchains", "toolchains", "json", "", "toolchains", "native"))
             t.Add(new ProjectSetting("native.targets", "toolchains", "json", "", "targets", "native"))
             return t
+        }
+
+        // The setting of a script: `member` in the file of a project or a solution.
+        static ProjectSetting Script(string member, string page, string file) {
+            var s = new ProjectSetting(file == "solution" ? "solution." + member : member, page, "script", "", member, file)
+            s.NoteKey = member == "automation.build" ? "buildScriptNote" : "publishScriptNote"
+            return s
+        }
+
+        // The scripts that lie in the folder automation/ beside a project or solution file, as the file names them.
+        static List<string> ScriptsBeside(string file) {
+            var list = new List<string>()
+            var folder = IO.Path.Combine(IO.Path.GetDirectoryName(IO.Path.GetFullPath(file)), "automation")
+            try {
+                if (IO.Directory.Exists(folder)) { foreach (f in IO.Directory.GetFiles(folder, "*.fire")) { list.Add("automation/" + IO.Path.GetFileName(f)) } }
+            } catch (Exception e) { }
+            list.Sort()
+            return list
         }
 
         construct(Workbench bench, string project, string path, string solution = undefined, string startPage = "") : base(bench, I18n.Format("spark", "project.title", "project", project), 760, 520) {
@@ -200,11 +224,20 @@ namespace SparkApp {
                     s.Area = new UI.TextArea(now, 0, 0, -1, s.Kind == "json" ? 110 : 160)
                     view.Add(s.Area)
                 } else {
-                    if (s.Kind == "suggest") {
+                    if (s.Kind == "script") {
+                        s.Choices = ProjectSettingsDialog.ScriptsBeside(this.FileOf(s))
+                        s.Choices.Add("none")
+                    }
+                    if (s.Kind == "suggest" || s.Kind == "script") {
                         var field = new UI.AutoSuggestBox(now, 0, 0, -1, 26)
                         foreach (c in s.Choices) { field.AddSuggestion(c) }
                         s.Field = take field
                     } else { s.Field = new UI.TextBox(now, 0, 0, -1, 26) }
+                    if (s.Kind == "script") {
+                        // (what applies while it is empty)
+                        var usual = s.Path[1] == "build" ? "automation/build.fire" : "automation/publish.fire"
+                        s.Field.Hint = s.Choices.Contains(usual) ? usual : I18n.Text("spark", "project.noScript")
+                    }
                     if (s.HintKey != "") { s.Field.Hint = I18n.Text("spark", "project." + s.HintKey) }
                     view.Add(s.Field)
                 }
@@ -370,6 +403,7 @@ namespace SparkApp {
                     any x = Json.Parse(v)
                     if (x == undefined) { continue }
                     if (s.Kind == "lines") { d[s.Key] = ProjectSettingsDialog.ReferenceLines(x) }
+                    else if (s.Kind == "script" && x is of string && x.Trim() == "") { d[s.Key] = "none" }
                     else if (x is of string) { d[s.Key] = x }
                     else if (x is of bool) { d[s.Key] = x ? "true" : "false" }
                     else if (Spark.Services.J.IsArray(x)) {
@@ -409,6 +443,7 @@ namespace SparkApp {
             }
             var text = s.Text.Trim()
             if (text == "") { return undefined }
+            if (s.Kind == "script") { return Spark.Services.JsonWriter.Quote(text.ToLower() == "none" ? "" : text.Replace("\\", "/")) }
             var name = I18n.Text("spark", "project.key." + s.Key)
             if (s.Kind == "size" && text.TryToInt() != undefined) { return "" + text.ToInt() }
             if (s.Kind == "int") {

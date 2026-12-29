@@ -1,0 +1,10 @@
+{
+  "biscuit": 1,
+  "timeStep": "5us",
+  "elements": [
+    {"type": "SevenSegment", "from": [20, 20], "to": [40, 20]},
+    {"type": "SevenSegment", "from": [20, 40], "to": [44, 40], "mode": "cathode", "layout": "falstad"},
+    {"type": "SevenSegment", "from": [20, 60], "to": [44, 60], "mode": "anode", "layout": "falstad"},
+    {"type": "SevenSegment", "from": [20, 80], "to": [44, 80], "point": "true", "mode": "cathode", "layout": "falstad"}
+  ]
+}

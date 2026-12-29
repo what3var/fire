@@ -5,11 +5,12 @@
 
 /* ---- the display: 128 columns, 64 or (bits) 32 rows of dots. What it is told is commands or data: on the I2C bus the control byte says it (bit 6: data; bit 7: one byte only, then
  * the next control byte), at its pins D/C. The memory has 8 pages of 128 bytes, a byte is eight dots below one another, the lowest bit on top. Moving its picture by itself (the
- * commands 0x26 to 0x2F) is taken in and not done. It is dark until the program has switched on both the display and its charge pump, as the usual module without a supply of 12 V. ---- */
+ * commands 0x26 to 0x2F, 0xA3): sideways the memory of its pages goes round, upwards the lines of the area do; a frame is 54 clocks of 370 kHz per row. It is dark until the program has switched on both the display and its charge pump, as the usual module without a supply of 12 V. ---- */
 enum { CIR_O_POWER = 0, CIR_O_VERSION, CIR_O_LOW, CIR_O_MODE, CIR_O_COLUMN, CIR_O_PAGE, CIR_O_COLUMN0, CIR_O_COLUMN1, CIR_O_PAGE0, CIR_O_PAGE1, CIR_O_PAGESTART,
        CIR_O_LINE, CIR_O_OFFSET, CIR_O_MIRROR, CIR_O_FLIP, CIR_O_CONTRAST, CIR_O_INVERT, CIR_O_ALL, CIR_O_ON, CIR_O_PUMP, CIR_O_ROWS,
        CIR_O_COMMAND, CIR_O_WANTS, CIR_O_GOT, CIR_O_ARG, CIR_O_CONTROL = CIR_O_ARG + 6, CIR_O_SHIFT, CIR_O_BITS, CIR_O_SEEN, CIR_O_CURRENT,
-       CIR_O_RAM = 40, CIR_O_SIZE = CIR_O_RAM + 1024 };
+       CIR_O_RAM = 40,
+       CIR_O_MOVES = CIR_O_RAM + 1024, CIR_O_MOVE, CIR_O_FIRST, CIR_O_LAST, CIR_O_FRAMES, CIR_O_STEP, CIR_O_TOP, CIR_O_AREA, CIR_O_TIME, CIR_O_ROLL, CIR_O_DIVIDE, CIR_O_SIZE };
 enum { CIR_ON_CONTROL = 0, CIR_ON_ONE_COMMAND = 1, CIR_ON_ONE_DATA = 2, CIR_ON_COMMANDS = 3, CIR_ON_DATA = 4 };   /* (CONTROL: what the next byte of the I2C bus is) */
 
 /* As it is after its reset; the memory keeps what it has (without its supply: nothing). */
@@ -18,6 +19,8 @@ static void cir_oledReset(CirChip* c) {
     int i;
     const double version = s[CIR_O_VERSION], power = s[CIR_O_POWER];
     for (i = 0; i < CIR_O_RAM; i++) s[i] = 0;
+    for (i = CIR_O_MOVES; i < CIR_O_SIZE; i++) s[i] = 0;
+    s[CIR_O_AREA] = 64; s[CIR_O_DIVIDE] = 1; s[CIR_O_FRAMES] = 5;
     s[CIR_O_POWER] = power; s[CIR_O_VERSION] = version + 1;
     s[CIR_O_MODE] = 2; s[CIR_O_COLUMN1] = 127; s[CIR_O_PAGE1] = 7; s[CIR_O_CONTRAST] = 127; s[CIR_O_ROWS] = 64; s[CIR_O_SEEN] = -1;
 }
@@ -32,6 +35,19 @@ static int cir_oledArguments(int b) {
     if (b == 0x26 || b == 0x27) return 6;
     if (b == 0x29 || b == 0x2A) return 5;
     return b == 0x20 || b == 0x23 || b == 0x81 || b == 0x8D || b == 0xA8 || b == 0xD3 || b == 0xD5 || b == 0xD6 || b == 0xD9 || b == 0xDA || b == 0xDB;
+}
+/* One step of the picture that moves by itself. */
+static void cir_oledMove(double* s) {
+    const int move = (int)s[CIR_O_MOVE], right = move == 0x26 || move == 0x29;
+    int page;
+    s[CIR_O_VERSION] += 1;
+    for (page = (int)s[CIR_O_FIRST]; page <= (int)s[CIR_O_LAST]; page++) {
+        double* row = s + CIR_O_RAM + page * 128;
+        const double end = right ? row[127] : row[0];
+        memmove(right ? row + 1 : row, right ? row : row + 1, 127 * sizeof *row);
+        row[right ? 0 : 127] = end;
+    }
+    if (move >= 0x29 && s[CIR_O_AREA] >= 1) s[CIR_O_ROLL] = ((int)s[CIR_O_ROLL] + (int)s[CIR_O_STEP]) % (int)s[CIR_O_AREA];
 }
 static void cir_oledCommand(CirChip* c, int b) {
     double* s = c->st.d;
@@ -51,6 +67,17 @@ static void cir_oledCommand(CirChip* c, int b) {
             case 0x8D: s[CIR_O_PUMP] = (a & 4) != 0; break;
             case 0xA8: if ((a & 63) >= 15) s[CIR_O_ROWS] = (a & 63) + 1; break;
             case 0xD3: s[CIR_O_OFFSET] = a & 63; break;
+            case 0xD5: s[CIR_O_DIVIDE] = (a & 15) + 1; break;
+            case 0xA3: s[CIR_O_TOP] = a & 63; s[CIR_O_AREA] = n & 127; s[CIR_O_ROLL] = 0; break;
+            case 0x26: case 0x27: case 0x29: case 0x2A: {
+                static const short frames[8] = { 5, 64, 128, 256, 3, 4, 25, 2 };
+                s[CIR_O_MOVE] = s[CIR_O_COMMAND];
+                s[CIR_O_FIRST] = n & 7; s[CIR_O_LAST] = (int)s[CIR_O_ARG + 3] & 7;
+                s[CIR_O_FRAMES] = frames[(int)s[CIR_O_ARG + 2] & 7];
+                s[CIR_O_STEP] = (int)s[CIR_O_ARG + 4] & 63;
+                s[CIR_O_TIME] = 0;
+                break;
+            }
             default: break;
         }
         return;
@@ -63,6 +90,8 @@ static void cir_oledCommand(CirChip* c, int b) {
         s[CIR_O_PAGESTART] = a;
         if (s[CIR_O_MODE] >= 2) s[CIR_O_COLUMN] = a;
     }
+    else if (b == 0x2E) s[CIR_O_MOVES] = s[CIR_O_ROLL] = 0;
+    else if (b == 0x2F) { s[CIR_O_MOVES] = s[CIR_O_MOVE] != 0; s[CIR_O_TIME] = 0; }
     else if (b >= 0x40 && b < 0x80) s[CIR_O_LINE] = b & 63;
     else if (b == 0xA0 || b == 0xA1) s[CIR_O_MIRROR] = b & 1;
     else if (b == 0xA4 || b == 0xA5) s[CIR_O_ALL] = b & 1;
@@ -101,10 +130,11 @@ static int cir_oledLit(const CirChip* c) { const double* s = c->st.d; return c->
 /* The dot at a place of the glass, upright as the usual modules are when the program has turned columns and rows round (0xA1, 0xC8). */
 static int cir_oledDot(const CirChip* c, int row, int column) {
     const double* s = c->st.d;
-    const int all = cir_oledRows(c), line = s[CIR_O_FLIP] != 0 ? row : all - 1 - row, at = s[CIR_O_MIRROR] != 0 ? column : 127 - column;
-    int ram, dot;
+    const int all = cir_oledRows(c), at = s[CIR_O_MIRROR] != 0 ? column : 127 - column, top = (int)s[CIR_O_TOP], area = (int)s[CIR_O_AREA];
+    int ram, dot, line = s[CIR_O_FLIP] != 0 ? row : all - 1 - row;
     if (line >= (int)s[CIR_O_ROWS]) return 0;
     if (s[CIR_O_ALL] != 0) return 1;
+    if (s[CIR_O_ROLL] != 0 && line >= top && line < top + area) line = top + (line - top + (int)s[CIR_O_ROLL]) % area;
     ram = (line + (int)s[CIR_O_LINE] + (int)s[CIR_O_OFFSET]) & 63;
     dot = (int)s[CIR_O_RAM + (ram >> 3) * 128 + at] >> (ram & 7) & 1;
     return s[CIR_O_INVERT] != 0 ? !dot : dot;
@@ -141,6 +171,11 @@ static void cir_oledExecute(CirChip* c, const double* x, double dt) {
             }
             c->lastClock = clock; c->lastLoad = !chosen;
         }
+    }
+    if (s[CIR_O_MOVES] != 0 && s[CIR_O_POWER] != 0) {
+        const double every = s[CIR_O_FRAMES] * s[CIR_O_DIVIDE] * 54 * s[CIR_O_ROWS] / 370e3;
+        s[CIR_O_TIME] += dt;
+        while (s[CIR_O_TIME] >= every) { s[CIR_O_TIME] -= every; cir_oledMove(s); }
     }
     /* what it draws: 0.4 mA, and up to 24 mA with all dots at full contrast */
     if (s[CIR_O_SEEN] != s[CIR_O_VERSION]) {

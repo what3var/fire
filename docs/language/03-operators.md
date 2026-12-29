@@ -261,6 +261,17 @@ For a value that may be no bool at all (`any` - JSON, settings) **`x == true` is
 `if (x != false)` skips its `then` there too - write `if (x == true)` and let `else` take the rest. The compiler warns about a `!=` (or `!(a == b)`)
 of a value of type `any` and a bool, a number, a string, an array or a lambda (`TC043`): it is undefined, not `true`, when the kinds differ.
 
+An **object** compares by the `operator==` of its class, without one by its identity: against a number, a bool or a string that is `false`, not `undefined`. The usual trap is a time -
+`later - start` is a `TimeSpan`, `1s` a number with a unit. The compiler warns where the types are known (`TC043`):
+
+```fire
+#import "time"
+var start = DateTime.UtcNow
+var span = start.Add(TimeSpan.FromSeconds(1)) - start
+// print(span == 1s)                  // warning TC043: 'TimeSpan' == 'int : s' is always false: an object and a number are never equal
+print(span == TimeSpan.Of(1s))        // True
+```
+
 ## Tests: `is of`, `is in`, `is from`, `is under`, `is alive`, `is temporary`
 
 | Test | True when |
