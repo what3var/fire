@@ -3,5 +3,5 @@
   "name": "spark",
   "projects": [ "Setup/Setup.fireproj", "Uninstall/Uninstall.fireproj" ],
   "startup": "Setup",
-  "settings": { "version": "alpha-2611" }
+  "settings": { "version": "alpha-2612" }
 }

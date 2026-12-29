@@ -1,0 +1,1 @@
+forge run tools/version.fire -- next
