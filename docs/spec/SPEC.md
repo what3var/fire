@@ -1121,7 +1121,8 @@ stored, as at a property, a parameter or a variable: `Field 'F' is of type (int 
   virtual as before. **The result** of the overriding method fits the one of the method it replaces, by the rule of the implementation of an interface's
   method (8.5): `Dog First()` replaces `Animal First()`, not the other way round; `string F()` over `int F()` is the error `TC041` (in
   lax mode too), marked `override` or not. A method without a written return type gives `any`, so it replaces only one that
-  gives `any` or `undefined` (owner, 26.12.2026). A property follows the rule of a property
+  gives `any` or `undefined` (owner, 26.12.2026). A field that a base class declares, too, is the same field, whatever its access: its type is the same, with unit, width and
+  `defined` - `TC041` otherwise, in lax mode and in a package too (owner, 29.12.2026). A property follows the rule of a property
   an interface declares (8.5, `E4066` there): a value type is the same, with its unit; a class may be a derived one where the replaced property only has
   `get`. Not marked: the implementation of an interface method (only interfaces declare it: `override` there is `TC015`), a method with other
   parameter types (another overload, 5.4.3), static members (they belong to their class; `static override` is a syntax error), constructors and destructors

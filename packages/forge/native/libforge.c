@@ -22896,6 +22896,9 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 if (t->returnType) {
                     t->lambdaResult = t->returnInLambda ? t->returnType : NULL;
                     CheckAssignable(t, type, t->returnType, r->h.line, "the return value", TC_ReturnCode, r->value);
+                    /* (`word F() { return 7 }`: the literal that fits is given back as the word it is declared as, like in `word x = 7`) */
+                    if (t->returnType != NULL && t->returnType->kind == STK_Word && type != NULL && type->kind == STK_Int) fcDictPut(t->rr->wordLiterals, r->value, (void*)1);
+                    else if (t->returnInLambda) fcDictRemove(t->rr->wordLiterals, r->value);   /* (looked at once more, for another type) */
                     t->lambdaResult = NULL;
                     NoteLambdaStore(t, r->value, type, t->returnType);
                     NoteDynamicWidthStore(t, t->returnType, 0, type, r->value);   /* (lax: a value of type any returned as a width is checked - the return converts nothing) */
@@ -23387,13 +23390,45 @@ static const char* MarkupWithoutEvent(FcTC* t, const FcList* bases, const char* 
     }
     return "";
 }
+/* The type of a field a derived class declares once more: the same, with its unit, its width and `defined` - it is one place in the object, which the code of the
+ * base class reads and writes, too */
+static bool SameFieldType(FcTC* t, const FcST* a, const FcST* b) {
+    if (a == NULL || b == NULL) return a == b;
+    if (!stEq(a, b) || stArgWidth(TC_, a) != stArgWidth(TC_, b) || a->raw != b->raw || (a->nul == NUL_Defined) != (b->nul == NUL_Defined)) return false;
+    return a->kind != STK_Array || (a->elemBits == b->elemBits && a->da == b->da && a->closedArray == b->closedArray && SameFieldType(t, a->element, b->element));
+}
+static const char* FieldTypeText(FcTC* t, const FcFieldDecl* f, const FcST* s) {
+    const char* text = s->kind == STK_Array && s->elemBits && s->element && stIsNumber(s->element) ? TF(t, "%s[%d][]", S_(t, s->element), s->elemBits) : stArgTextOf(TC_, s);
+    return f->type != NULL && f->type->nonNull ? TF(t, "defined %s", text) : text;
+}
+static void CheckFieldOfBase(FcTC* t, const FcList* bases, const FcClassDecl* decl, FcFieldDecl* f) {
+    int b, k;
+    for (b = 0; b < bases->count; b++) {
+        FcClassDecl* bc = (FcClassDecl*)bases->items[b];
+        for (k = 0; k < bc->members->count; k++) {
+            FcFieldDecl* had = (FcFieldDecl*)bc->members->items[k];
+            const FcST* want;
+            const FcST* have;
+            if (had->h.kind != SK_FieldDecl || had->isStatic || !streq0(had->name, f->name)) continue;
+            want = FieldType(t, had, MapOfBase(t, bc));
+            have = FieldType(t, f, NULL);
+            if (SameFieldType(t, want, have)) return;
+            /* (in a package, too: the code of the program that is made of it would read a value of another type) */
+            fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, f->h.line, TF(t, "The field '%s' of '%s' is the one of its base class '%s', but is '%s' where that one is '%s': it has the same type, or another name",
+                f->name, PlainName(t, decl->name), PlainName(t, bc->name), FieldTypeText(t, f, have), FieldTypeText(t, had, want)), FC_SEV_ERROR, TC_ImplementationCode, NULL, 0));
+            return;
+        }
+    }
+}
 static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
     FcList* bases = BaseClassesOf(t, decl);
     const char* plain = PlainName(t, decl->name);
     int i, b, k;
     for (i = 0; i < decl->members->count; i++) {
         FcStmt* member = (FcStmt*)decl->members->items[i];
-        if (member->kind == SK_MethodDecl && !((FcMethodDecl*)member)->isStatic) {
+        if (member->kind == SK_FieldDecl && !((FcFieldDecl*)member)->isStatic && !fcStartsWith(((FcFieldDecl*)member)->name, "_Auto")) /* (the field of `T X { get; }`: the rule of the property) */
+            CheckFieldOfBase(t, bases, decl, (FcFieldDecl*)member);
+        else if (member->kind == SK_MethodDecl && !((FcMethodDecl*)member)->isStatic) {
             FcMethodDecl* m = (FcMethodDecl*)member;
             bool isOperator = fcStartsWith(m->name, "operator") || streq0(m->name, "GetIndex") || streq0(m->name, "SetIndex");
             const char* what = isOperator ? TF(t, "The operator '%s'", OperatorText(t, m->name)) : TF(t, "The method '%s'", m->name);
@@ -29267,7 +29302,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         for (i = 0; i < n->classRef->typeArgs->count; i++) fcListAdd(TC_, typeArgs, (void*)TypeArgOf(t, (FcTypeRef*)n->classRef->typeArgs->items[i], NULL));
     }
     plain = typeArgs ? GenericName(t, PlainName(t, n->classRef->baseName), typeArgs->count) : PlainName(t, n->classRef->baseName);
-    if (!fcDictHas(t->classes, plain) && n->classRef->namespaces && n->classRef->namespaces->count > 0) {
+    if (n->classRef->namespaces && n->classRef->namespaces->count > 0) {   /* (the class of the namespace goes before one of the same name outside) */
         const char* resolved = NameOf(t, n->classRef);
         if (fcDictHas(t->classes, resolved)) plain = resolved;
     }
@@ -29664,6 +29699,8 @@ static bool ReturnsFresh(FcTC* t, FcMethodDecl* m) {
     return fresh;
 }
 
+/* (the class of the namespace goes before one of the same name outside) */
+static const char* BaseRefClass(FcTC* t, const FcTypeRef* b) { const char* n = NameOf(t, b); return n && fcDictHas(t->classes, n) ? n : PlainName(t, b->baseName); }
 static bool IsInstanceField(FcTC* t, const char* className, const char* name) {
     int guard, k;
     FcClassDecl* decl;
@@ -29673,7 +29710,7 @@ static bool IsInstanceField(FcTC* t, const char* className, const char* name) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
             if ((m->kind == SK_FieldDecl && !((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, name)) || (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, name))) return true;
         }
-        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName); if (fcDictHas(t->classes, n)) next = n; }
+        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = BaseRefClass(t, (FcTypeRef*)decl->baseRefs->items[k]); if (fcDictHas(t->classes, n)) next = n; }
         if (!next) return false;
         className = next;
     }
@@ -29685,7 +29722,7 @@ static const char* StaticFieldClass(FcTC* t, const char* className, const char* 
     for (guard = 0; guard < 64 && (decl = (FcClassDecl*)fcDictGet(t->classes, className)) != NULL; guard++) {
         const char* next = NULL;
         for (k = 0; k < decl->members->count; k++) { FcStmt* m = (FcStmt*)decl->members->items[k]; if (m->kind == SK_FieldDecl && ((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, name)) return className; }
-        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName); if (fcDictHas(t->classes, n)) next = n; }
+        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = BaseRefClass(t, (FcTypeRef*)decl->baseRefs->items[k]); if (fcDictHas(t->classes, n)) next = n; }
         if (!next) return NULL;
         className = next;
     }
@@ -29875,7 +29912,7 @@ static FcKeptAt* StoredField(FcTC* t, const char* className, FcList* parameters,
         if (fcIsName(a, name) || (a->kind == EK_UnaryExpr && ((FcUnaryExpr*)a)->op == UOP_Take && fcIsName(((FcUnaryExpr*)a)->operand, name))) { at = k; break; }
     }
     if (at < 0) return NULL;
-    if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !baseName; k++) { const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName); if (fcDictHas(t->classes, n)) baseName = n; }
+    if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !baseName; k++) { const char* n = BaseRefClass(t, (FcTypeRef*)decl->baseRefs->items[k]); if (fcDictHas(t->classes, n)) baseName = n; }
     if (baseName == NULL) return NULL;
     baseCtors = fcListNew(TC_);
     {
@@ -34263,8 +34300,8 @@ typedef struct FcCompiled {
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
     bool definedHolds;        /* `defined` in typeNotes of a text, a char, an enum or an object is a proof: no `trust x` makes one of a value that is not looked at
                                * (of a number, a bool or a word it is a proof always: a trusted undefined is 0, SPEC 8.10b) */
-    bool typesHold;           /* the static types of its chunks (typeNotes) are proofs: they were made, and no `e.resume()` can leave `undefined` in the place of
-                               * an expression that threw (SPEC 7.5) */
+    bool typesHold;           /* the static types of its chunks (typeNotes) were made: they are proofs. An `e.resume()` leaves the statement that threw (SPEC 7.5): what
+                               * is read behind it has a value of its type; a field has one type in a class and those derived from it (TC041) */
     bool usesResume;          /* it has a `e.resume()` or a `e.CanResume`: its chunks have their places (ResumeAt, SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;
@@ -35505,7 +35542,7 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
             fcListAdd(c, compiled->variances, (void*)InterfaceRelationText(compiler, id, text));
         }
     compiled->definedHolds = !rr->trustsLeaf;
-    compiled->typesHold = rr->typeNotes != NULL && !rr->usesResume;
+    compiled->typesHold = rr->typeNotes != NULL;
     compiled->usesResume = rr->resumeTypes != NULL;
     return compiled;
 }
@@ -36218,6 +36255,15 @@ static void fcRtAddConstructor(FcCtx* c, FcRtClass* rc, FcProto* proto) {
 
 /* one member of CompileClassBody (a restart point of its own) */
 typedef struct FcPendingSpec { FcMethodDecl* decl; FcProto* proto; } FcPendingSpec;
+static bool DeclaredInBase(const FcRtClass* rc, const char* field) {
+    int i;
+    for (rc = rc->base; rc; rc = rc->base)
+        for (i = 0; rc->decl && i < rc->decl->members->count; i++) {
+            const FcFieldDecl* fd = (const FcFieldDecl*)rc->decl->members->items[i];
+            if (fd->h.kind == SK_FieldDecl && !fd->isStatic && streq0(fd->name, field)) return true;
+        }
+    return false;
+}
 static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* ctorDecls, FcList* pendingSpecs) {
     FcCtx* c = CC_;
     switch (member->kind) {
@@ -36229,7 +36275,7 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
             int arrayCode, classArray;
             const char* classArrayText = NULL;
             const char* unused = NULL;
-            if (cm->sh->rr->derivedDefinedFields && fcDictHas(cm->sh->rr->derivedDefinedFields, declaredField)) {
+            if (cm->sh->rr->derivedDefinedFields && fcDictHas(cm->sh->rr->derivedDefinedFields, declaredField) && !DeclaredInBase(rc, declaredField->name)) {
                 fd = (FcFieldDecl*)fcNodeDup(c, declaredField, sizeof *declaredField);
                 fd->type = fcTrCopy(c, declaredField->type);
                 fd->type->nonNull = true;
@@ -37329,6 +37375,23 @@ static void LambdaFullSignature(FcComp* cm, FcProto* proto, FcList* parms, FcTyp
 static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBoolMask* refs);
 static void EmitCopyArgsPrefix(FcComp* cm, uint64_t mask);
 
+/* Is the field one that never holds undefined, as it is declared or as the type checker found it? first: what `defined T x` holds without a first value, NULL: its type has none. */
+static bool FieldNeverUndefined(FcComp* cm, const FcRtClass* rc, const char* name, const FcConst** first) {
+    int i;
+    *first = NULL;
+    for (i = 0; rc->decl != NULL && i < rc->decl->members->count; i++) {
+        FcFieldDecl* fd = (FcFieldDecl*)rc->decl->members->items[i];
+        FcTypeRef* sure;
+        if (fd->h.kind != SK_FieldDecl || fd->isStatic || !streq0(fd->name, name)) continue;
+        if (fd->type == NULL || (fd->arrayRanks && fd->arrayRanks->count > 0) || fd->type->arrayRank > 0 || fd->type->pointerDepth > 0) return false;
+        if (!fd->type->nonNull && !(cm->sh->rr->derivedDefinedFields && fcDictHas(cm->sh->rr->derivedDefinedFields, fd))) return false;
+        sure = fcTrCopy(CC_, fd->type);
+        sure->nonNull = true;
+        *first = DefinedZeroOf(cm, sure);
+        return fd->type->nonNull;
+    }
+    return false;
+}
 static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructorDecl* ctor, int access) {
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
@@ -37385,7 +37448,17 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
             continue;
         }
         protoIdx = fcChunkAddProto(c, inner->chunk, initProto);
-        skip = SkipBegin(inner, RP_None, 0);   /* (a first value that does not fit: the field stays as it is) */
+        {   /* (a first value that does not fit and is resumed, SPEC 7.5: a field that is never undefined has the first value of its type - stored before; where there is none, it throws again) */
+            const FcConst* first = NULL;
+            bool needs = cm->sh->rr->resumeTypes && FieldNeverUndefined(inner, rc, fieldName, &first);
+            if (first != NULL) {
+                EmitLoadConst(inner, (FcConst*)first);
+                EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+                E_op(inner, OP_SetFieldOnThis);
+                E_u16(inner, E_str(inner, fieldName));
+            }
+            skip = SkipBegin(inner, needs && first == NULL ? -1 : RP_None, 0);
+        }
         E_op(inner, OP_LoadThis);
         E_op(inner, OP_CallProtoWithThis);
         E_u16(inner, protoIdx);
@@ -44104,6 +44177,7 @@ struct FgGen {
     bool lineFresh;
     FcDict* lineFiles;          /* int -> literal */
     bool kindsKept;
+    bool deadPasses;          /* ClassGuard: a destroyed object passes (the loop variable of `foreach`) */
     FcList* stepStubs;          /* (the instruction that is written: its FgStub*, NULL: none are made) */
     const struct FcResumeAt* stepPlace;   /* its ResumeAt, NULL: none */
     const char* stepNever;      /* (it cannot throw, SkipNever: its name, else NULL) */
@@ -45043,7 +45117,12 @@ static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* r
     if (names) return names;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = rc->base ? fcListCopy(c, fgFlattenedFieldNames(c, cache, rc->base)) : fcListNew(c);
-    for (i = 0; i < rc->fieldNames->count; i++) fcListAdd(c, names, rc->fieldNames->items[i]);
+    /* (a field of a base class declared once more - with the same type, TC041 - is the same field: it keeps its place, which the code of the base class - perhaps in
+     * a library that knows nothing of this class - reads directly) */
+    for (i = 0; i < rc->fieldNames->count; i++) {
+        const char* name = (const char*)rc->fieldNames->items[i];
+        if (!(rc->base && fcListHasStr(names, name))) fcListAdd(c, names, (void*)name);
+    }
     fcDictPut(cache, rc, names);
     fcScratchResume(c, was);
     return names;
@@ -45891,8 +45970,9 @@ static bool fgCheckAccess(FgGen* g) { return g->program->mode != 2; }
 #define CheckAccess fgCheckAccess(g)
 #define ScalarsOn (!DebugBuild && (g->program->intWidth == 32 || g->program->intWidth == 64))
 #define NarrowFieldsOn (!g->usesThreads && !DebugBuild && !Modular && !g->openWorld && !g->separate && !g->dll)
-/* The static types of the type checker hold (FcCompiled.typesHold) - in a library or beside plugins they do not: the program it is built into may have a `resume` */
-#define TypesHold (g->program->program->typesHold && !LibraryRole && !g->openWorld && !g->plugin)
+/* The static types of the type checker hold (FcCompiled.typesHold): in a library as in a program. A `resume` of the program it is built into changes nothing of it - the
+ * statement that threw is left, and what a declaration or a result has then is a value of its type (SPEC 7.5). */
+#define TypesHold (g->program->program->typesHold)
 /* The program has a `resume`, or it is open for code that may have one (linkage shared, a plugin: FgOptions.openWorld): the code goes on behind a place that threw
  * (gen/resumed.c) */
 #define ResumeOn (g->program->program->usesResume && g->usesExceptions)
@@ -47035,12 +47115,13 @@ static bool AccessAllowed(const FcRtClass* caller, const FcRtClass* declaring, i
 static int NarrowKind(FgGen* g, const char* name);
 static void FieldPlace(FgGen* g, const FcRtClass* rc, int index, int* slot, int* half);
 enum { NARROW_ALL = 1, NARROW_NONE = 2, NARROW_SOME = 3 };
-/* The index of field `name` in every object an `rc` can be; -1 when a property, an access check or the threads need the field helpers, or the index differs. */
+/* The index of field `name` in every object an `rc` can be; -1 when an access check needs the field helpers, or the index differs. (A field has its place from the
+ * class that declares it, also in a class of another module that is derived from it. A property of the same name in another class does not matter: every object
+ * here has the field, which goes before a property. The threads: FIRE_DOM_TAKE of a read, DirectSetField.) */
 static int DirectFieldIndex(FgGen* g, const FcRtClass* rc, const char* name, FgFunc* from) {
     bool restricted;
     int index = -1, rawOff = INT32_MIN, place = -1, i;
     FcList* inst;
-    if (g->usesThreads || HasProperty(g, name)) return -1;
     restricted = RestrictedField(g, name);
     if (restricted && !from) return -1;
     inst = InstancesOf(g, rc);
@@ -47233,13 +47314,17 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         : fieldHalf >= 0 ? fcFmt(g->c, "nvSet(&objFields(objAt(%s))[%d], %d, x);", obj, fieldSlot, fieldHalf)
         : declaredKind != 0 && !fgDkIsString(declaredKind) ? fcFmt(g->c, "objFields(objAt(%s))[%d] = x;", obj, fieldSlot) : fcFmt(g->c, "setFieldAt(%s, %d, x);", obj, fieldSlot);
     checksThrow = onlyAlive || unit != NULL || kind != 0 || width != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
+    mayBeProbed = MayBeProbed(g, rc, name);
+    /* (threads, a library: the helper is called at the place as well, so the direct store is worth its code only where it is a plain number - ui: +2 % of code, +17 % of compile time otherwise) */
+    if ((g->usesThreads || LibraryRole) && (!rawPut || checksThrow || nullable)) return NULL;
     store = checksThrow && g->usesExceptions ? fcFmt(g->c, "if (FIRE_LIKELY(!g_unwind.active)) %s", put) : put;
     tail = FieldTail(g, name, from, "NULL");
-    mayBeProbed = MayBeProbed(g, rc, name);
-    probed = mayBeProbed ? fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
+    /* (a fire thread: the store may need a section and may move the value to the main program - the helper does it) */
+    probed = mayBeProbed || g->usesThreads ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s)) %s(%s, x%s); else ", g->usesThreads ? "g_isThread" : "", mayBeProbed && g->usesThreads ? " || " : "",
+        mayBeProbed ? fcFmt(g->c, "(objAt(%s)->h.flags & 2)", obj) : "", FieldFn(g, "sf", name), obj, tail) : "";
     notObject = nullable ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Class)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
     dead = objAlive && !nullable ? "" : fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) %s; else ", obj, DeadHolder(g, obj));
-    g->lastSetMayThrow = checksThrow || nullable || *dead || mayBeProbed;
+    g->lastSetMayThrow = checksThrow || nullable || *dead || mayBeProbed || g->usesThreads;
     return fcFmt(g->c, "{ Value x = %s; %s%s%s{ %s%s%s } }", value, notObject, dead, probed, checks, g->setGives && *checks ? fcFmt(g->c, "%s = x; ", value) : "", store);
 }
 
@@ -47374,7 +47459,11 @@ static int BufferFieldOf(const FcRtClass* rc, const char* name) {
 static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
     FcList* list;
     int result = INT32_MIN, i;
-    if (LibraryRole || HasProperty(g, name) || (fgFieldAddressTaken(g, name) && !DefinedEverywhere(g, name)) || fgIsLengthName(name) || streq0(name, "littleEndian")) return TypeUnknown;
+    if (LibraryRole) {   /* (the module of a class derived from it may store through an address: only a number that is packed - what is there is one) */
+        int at = of ? fgFieldIndexOf(g, of, name) : -1;
+        if (at < 0 || RawTypeAt(g, of, at) == 0) return TypeUnknown;
+    }
+    if ((HasProperty(g, name) && !of) || (fgFieldAddressTaken(g, name) && !DefinedEverywhere(g, name)) || fgIsLengthName(name) || streq0(name, "littleEndian")) return TypeUnknown;
     list = of ? InstancesOf(g, of) : g->classList;
     for (i = 0; i < list->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)list->items[i];
@@ -47605,8 +47694,9 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
             altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && (%s.kind != K_Class || leafAlive(%s)) && !(%s))) guardClassFailed(%s, %s, %s);",
                 value, value, value, fitsText, value, CString(g, parsed->display), CString(g, what));
         else
-            altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && !(%s%s))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else guardClassFailed(%s, %s, %s); }",
-                value, fitsText, kindOnly ? fcFmt(g->c, " && (%s.kind != K_Class || leafAlive(%s))", value, value) : "", value, value, value, value, CString(g, parsed->display), CString(g, what));
+            altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && !(%s%s))) { if (%s.kind == K_Class && !leafAlive(%s)) %s; else guardClassFailed(%s, %s, %s); }",
+                value, fitsText, kindOnly ? fcFmt(g->c, " && (%s.kind != K_Class || leafAlive(%s))", value, value) : "", value, value,
+                g->deadPasses ? "(void)0" : fcFmt(g->c, "destroyedError(%s)", value), value, CString(g, parsed->display), CString(g, what));
     }
     altCheck = fcFmt(g->c, "%s%s", undefCheck, altCheck);
     /* (DECISIONS D10; the raw form - no type argument, `th_` NULL - is no `List<int>`: Nachtrag 19.12.2026, option 1. The check runs only for an object of the
@@ -54039,8 +54129,9 @@ static int RawTypeAt(FgGen* g, const FcRtClass* rc, int index) {
     int type, kind;
     if (index < 0 || index >= names->count) return 0;
     if (!Modular) return RawType(g, (const char*)names->items[index]);
-    /* (modules: by the declaration of the field alone - every module that knows the class sees it alike) */
-    for (c = rc; c && !info; c = c->base) info = (const FcFieldInfo*)fcDictGet(c->ownFieldInfo, names->items[index]);
+    /* (modules: by the declaration of the field alone - every module that knows the class sees it alike. The first class that declares it: one derived from an
+     * `A<int>` may say `int x` where that one says `T x`) */
+    for (c = rc; c; c = c->base) { const FcFieldInfo* own = (const FcFieldInfo*)fcDictGet(c->ownFieldInfo, names->items[index]); if (own) info = own; }
     if (!info || info->isStatic || info->requiredKind == 0 || !fgDkIsNonNull(info->requiredKind)) return 0;
     type = DeclaredValueType(g, info->requiredKind, info->requiredUnit);
     kind = KindOfType(type);
@@ -63706,6 +63797,11 @@ static FgStep xGetField(FgSC* x) {
     if (ObjSlot(d - 1) && (fieldIndex = DirectFieldIndex(g, ObjClass(g, Ty(d - 1)), field, f)) >= 0) {
         const char* gfObj = SR(d - 1);
         const char* read = FieldRead(g, ObjClass(g, Ty(d - 1)), fieldIndex, fcFmt(g->c, "objAt(%s)", gfObj));
+        fieldType = FieldTypeIn(g, fieldOwner, field);
+        if (g->usesThreads && RawTypeAt(g, LayoutClass(g, fieldOwner, fieldIndex), fieldIndex) == 0
+            && !(KindOfType(fieldType) >= KindInt && KindOfType(fieldType) <= KindBool)) {   /* (a text or a lambda out of the globals' domain: a count of the thread's own) */
+            read = fcFmt(g->c, "fieldTaken(objAt(%s), %s)", gfObj, read);
+        }
         if (IsNullable(Ty(d - 1))) {
             const char* tail = FieldTail(g, field, f, "NULL");
             const char* t = T(d - 1);
@@ -65153,8 +65249,7 @@ static int TypeOfSpec(FgGen* gg, const char* spec) {
     const FcRtClass* rc = DeclaredClass(gg, spec);
     return rc ? ObjType(gg, rc) | (fgParseSpec(gg->c, gg->specCache, gg->condCache, spec)->nonNull ? 0 : NullableBit) : InterfaceType(gg, spec);
 }
-/* The type of a value after that check, `had` the one before it: the nearer of the two classes - the value is of both. holds: TypesHold - with a `resume` the value
- * that failed the check goes on. */
+/* The type of a value after that check, `had` the one before it: the nearer of the two classes - the value is of both. holds: TypesHold. */
 static int GuardedType(FgGen* gg, bool holds, const char* spec, int had) {
     int t = holds ? TypeOfSpec(gg, spec) : -1;
     if (t == -1 || had == TypeNone || had == TypeUndefined) return had;
@@ -66229,7 +66324,9 @@ static FgStep StepCore4(FgSC* x) {
             }
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
                 const char* s = S(d - 1);
+                g->deadPasses = true;   /* (also one that another thread destroys while the guard looks at it: a record lent through a channel) */
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
+                g->deadPasses = false;
                 Check();
                 SetT(d - 1, GuardedType(g, TypesHold, Str(ins->a[0]) + 1, Ty(d - 1)));
                 if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) xAfterTypeParam(x);

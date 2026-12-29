@@ -2006,7 +2006,7 @@ namespace SparkApp {
             if (t.Levels.Count > 0) {
                 var box = new ToolTreeBox(t.Width > 0 ? t.Width : 240)
                 box.Bench = this
-                box.Owner = owner
+                box.Extension = owner
                 box.Id = id
                 box.ToolTip = t.ToolTip
                 box.Enabled = t.Enabled

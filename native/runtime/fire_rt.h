@@ -2387,6 +2387,8 @@ FIRE_FN void sectReadWait(void);
 #ifdef FIRE_THREADS
 FIRE_FN void domTake(Value v);
 #define FIRE_DOM_TAKE(h, v) do { if (FIRE_DOM_THREAD && ((0x50u >> (v).kind) & 1u) != 0 && (FIRE_FLAGS_READ(h) & 64)) domTake(v); } while (0)
+/* (a field of an object read directly - the class is known, no field helper) */
+static inline Value fieldTaken(const void* h, Value v) { FIRE_DOM_TAKE((const Owned*)h, v); return v; }
 /* ... the read of a global or a static field itself, `dst = src`. The generator (xLoadShared) puts it into the branch of a fire thread, after the wait:
  *     if (FIRE_DOM_THREAD) { if (FIRE_DOM_WAITS) { ...; sectReadWait(); ...; FIRE_UW(exit); } FIRE_DOM_LOAD(dst, src); } else dst = src;
  * The wait may let another thread write into the originals of this one and run a call on them, and it may end with an exception (terminate, the token of the
@@ -2398,6 +2400,7 @@ FIRE_FN void domTake(Value v);
 #else
 #define FIRE_DOM_LOAD(dst, src) ((dst) = (src))
 #define FIRE_DOM_TAKE(h, v) ((void)0)
+#define fieldTaken(h, v) (v)
 #endif
 /* A lock for a table of a package that says it is thread safe (`"threadSafe": true`: its natives run side by side on fire threads), held for a few
  * instructions only (it spins; a static one starts free). Where natives never run side by side - no threads, the GIL, the library of a package for the
@@ -4862,14 +4865,17 @@ FIRE_ALWAYS_INLINE FIRE_FN void leaveT(OwnList* list) {
 FIRE_FN bool lentForeign(Value v);
 #endif
 FIRE_FN Owned* ownedOf(Value v) {
-    if ((v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && leafAlive(v)) {
 #ifdef FIRE_THREADS
+    if (v.kind == K_Class) {
         /* (a record lent to this strand is its owner's: nothing here moves it - not even while it has no owner for a moment, on its way out of a call
-         * of the owner or while the owner destroys it) */
-        if (FIRE_UNLIKELY(v.kind == K_Class && fire_atomic_loadAcquire(&g_lentCount) != 0) && lentForeign(v)) return NULL;
-#endif
+         * of the owner or while the owner destroys it. The count first, then the generation: a count without the record says that it is dead - lentRetire) */
+        bool lent = fire_atomic_loadAcquire(&g_lentCount) != 0;
+        if (!leafAlive(v)) return NULL;
+        if (FIRE_UNLIKELY(lent) && lentForeign(v)) return NULL;
         return leafOf(v);
     }
+#endif
+    if ((v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && leafAlive(v)) return leafOf(v);
     if (v.kind == K_Lambda && !(((Lam*)v.p)->o.flags & 1)) return &((Lam*)v.p)->o;   /* (a lambda: its header in the counted memory) */
     return NULL;
 }
@@ -14668,7 +14674,8 @@ FIRE_FN bool lentForeign(Value v) {
     if (!g_classDescs[asObj(v)->cls].recEq) return false;
     fire_mutex_lock(&g_lentM);
     owner = ptrMapFind(&g_lentOwner, asObj(v));
-    foreign = owner && *owner && *owner != FIRE_LENT_STRAND();
+    /* (no longer in the map and destroyed: its owner retired it since this strand looked at its generation) */
+    foreign = owner ? *owner && *owner != FIRE_LENT_STRAND() : (FIRE_FLAGS_READ(&asObj(v)->h) & 1) != 0;
     fire_mutex_unlock(&g_lentM);
     return foreign;
 }
@@ -14679,7 +14686,7 @@ FIRE_FN bool lentTakeOk(Value v) {
     if (!fire_atomic_load(&g_lentCount) || v.kind != K_Class || !leafAlive(v) || !g_classDescs[asObj(v)->cls].recEq) return true;
     fire_mutex_lock(&g_lentM);
     owner = ptrMapFind(&g_lentOwner, asObj(v));
-    if (owner && *owner && *owner != FIRE_LENT_STRAND()) ok = false;
+    if (owner ? *owner && *owner != FIRE_LENT_STRAND() : (FIRE_FLAGS_READ(&asObj(v)->h) & 1) != 0) ok = false;   /* (see lentForeign) */
     fire_mutex_unlock(&g_lentM);
     return ok;
 }

@@ -448,8 +448,7 @@ static int TypeOfSpec(FgGen* gg, const char* spec) {
     const FcRtClass* rc = DeclaredClass(gg, spec);
     return rc ? ObjType(gg, rc) | (fgParseSpec(gg->c, gg->specCache, gg->condCache, spec)->nonNull ? 0 : NullableBit) : InterfaceType(gg, spec);
 }
-/* The type of a value after that check, `had` the one before it: the nearer of the two classes - the value is of both. holds: TypesHold - with a `resume` the value
- * that failed the check goes on. */
+/* The type of a value after that check, `had` the one before it: the nearer of the two classes - the value is of both. holds: TypesHold. */
 static int GuardedType(FgGen* gg, bool holds, const char* spec, int had) {
     int t = holds ? TypeOfSpec(gg, spec) : -1;
     if (t == -1 || had == TypeNone || had == TypeUndefined) return had;
@@ -1524,7 +1523,9 @@ static FgStep StepCore4(FgSC* x) {
             }
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
                 const char* s = S(d - 1);
+                g->deadPasses = true;   /* (also one that another thread destroys while the guard looks at it: a record lent through a channel) */
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
+                g->deadPasses = false;
                 Check();
                 SetT(d - 1, GuardedType(g, TypesHold, Str(ins->a[0]) + 1, Ty(d - 1)));
                 if (FG_SPEC(Str(ins->a[0]) + 1)->typeParamIndex >= 0) xAfterTypeParam(x);

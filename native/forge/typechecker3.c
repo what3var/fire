@@ -3508,7 +3508,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         for (i = 0; i < n->classRef->typeArgs->count; i++) fcListAdd(TC_, typeArgs, (void*)TypeArgOf(t, (FcTypeRef*)n->classRef->typeArgs->items[i], NULL));
     }
     plain = typeArgs ? GenericName(t, PlainName(t, n->classRef->baseName), typeArgs->count) : PlainName(t, n->classRef->baseName);
-    if (!fcDictHas(t->classes, plain) && n->classRef->namespaces && n->classRef->namespaces->count > 0) {
+    if (n->classRef->namespaces && n->classRef->namespaces->count > 0) {   /* (the class of the namespace goes before one of the same name outside) */
         const char* resolved = NameOf(t, n->classRef);
         if (fcDictHas(t->classes, resolved)) plain = resolved;
     }

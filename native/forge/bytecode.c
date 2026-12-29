@@ -773,8 +773,8 @@ typedef struct FcCompiled {
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
     bool definedHolds;        /* `defined` in typeNotes of a text, a char, an enum or an object is a proof: no `trust x` makes one of a value that is not looked at
                                * (of a number, a bool or a word it is a proof always: a trusted undefined is 0, SPEC 8.10b) */
-    bool typesHold;           /* the static types of its chunks (typeNotes) are proofs: they were made, and no `e.resume()` can leave `undefined` in the place of
-                               * an expression that threw (SPEC 7.5) */
+    bool typesHold;           /* the static types of its chunks (typeNotes) were made: they are proofs. An `e.resume()` leaves the statement that threw (SPEC 7.5): what
+                               * is read behind it has a value of its type; a field has one type in a class and those derived from it (TC041) */
     bool usesResume;          /* it has a `e.resume()` or a `e.CanResume`: its chunks have their places (ResumeAt, SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;

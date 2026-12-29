@@ -3534,3 +3534,14 @@ Nach derselben Regel festgelegt: `do`/`while` und `for` enden, wenn ihre Bedingu
 (2) Fehler in `$"{…}"` nennen ihre Zeile. (3) Ein Skript mit zu viel Code außerhalb seiner Klassen bekommt eine eigene Meldung; von selbst aufgeteilt wird es nicht. (4) Die Projekteigenschaften in spark zeigen Build- und
 Publish-Skript. (5) `new Resource(…)` in einem Plugin ist die Datei des Plugins ([PLUGINS](spec/PLUGINS.md)). (6) `FIRE_OBJECT_STORE` hat eine Größengrenze ([testing](tools/testing.md)). (7) Falstads 7-Segment-Anzeigen mit
 gemeinsamer Kathode oder Anode werden importiert, der SSD1306 bewegt sein Bild von selbst ([circuits](circuits/README.md)).
+
+**Frage** (29.12.2026): Soll der native Code die Typen der Prüfung auch in Libraries und in Programmen mit `resume` nutzen, und soll er die Felder einer bekannten Klasse auch neben Threads und in Libraries direkt lesen?
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"Beides einbauen"** Stand: umgesetzt, gemessen in [TYPED_CODEGEN](spec/TYPED_CODEGEN.md#was-gebaut-ist-paket-b). Direkt geschrieben werden dort nur Zahlen und `bool`, bei allem
+anderen wurde der Code größer. Dabei behoben: ein `defined`-Feld, dessen erster Wert beim Anlegen geworfen hat, war nach einem `resume` `undefined` statt des ersten Werts seines Typs (SPEC 7.5; Fall 6618); ein Literal als Ergebnis einer `word`-Methode war kein `word` (6957); `new X()` in einem Namespace nahm eine gleichnamige Klasse
+von außerhalb (6958). Zwei alte Lücken bei geliehenen Records (`ch.Send(r)`) hat der schnellere Code öfter getroffen, bis der Fall 2390 abstürzte: der Leser nahm einen Record in Besitz,
+den sein Eigentümer gerade zerstört, und ein `foreach` über den Kanal warf außerhalb des `try`. Beide sind geschlossen.
+
+**Frage** (29.12.2026): Soll es ein Buildfehler sein, wenn eine abgeleitete Klasse ein Feld ihrer Basisklasse mit einem anderen Typ noch einmal deklariert?
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"Die doppelte Deklaration war ja bspw ein Fehler und sollte werfen, statt den build zu verändern"** Stand: umgesetzt als `TC041`, wie bei einer Property (SPEC 5.4,
+Fall `types/6959`). Mit demselben Typ bleibt es erlaubt und ist dasselbe Feld (6955), so tun es auch `io`, `net`, `tls`, `usb` und `spi`. In `ui` hatte `ViewPanel` so ein Feld (`Owner`, war ein `View` statt eines
+`UI.Element`); es heißt jetzt `MarkupView`, und in spark `ToolTreeBox` (`Owner`, war ein `string`; jetzt `Extension`).

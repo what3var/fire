@@ -47,6 +47,8 @@ print(Animal.Created)       // 1
 - `static` fields and methods belong to the class: `Animal.created`, `Calc.Twice(2)`. A static method has no `this`. A name is static or for instances, never both: a class must not declare a
   static and an instance member of the same name - methods, fields and properties alike, also over its base classes (`E4076`, see
   [Parameters](#parameters)). A field or a property is declared once in a class (`E4077`).
+- **A derived class that declares a field of its base class once more** means the same field (a private one, too): it can give it another initial value, but the type is the same - with its unit,
+  its width and `defined`. Another type is the error `TC041`: give the field another name.
 - **Order of the static initial values**: they are set once at program start, before the first statement of the program runs. An initial
   value runs **after the initial values of the static fields it needs** - the fields it reads itself, and those read by the code it calls while
   it runs: static methods and properties (`Config.Compute()`, `Config.Size`), the constructors and the field initial values of the objects it

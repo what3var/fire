@@ -1204,7 +1204,7 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
             fcListAdd(c, compiled->variances, (void*)InterfaceRelationText(compiler, id, text));
         }
     compiled->definedHolds = !rr->trustsLeaf;
-    compiled->typesHold = rr->typeNotes != NULL && !rr->usesResume;
+    compiled->typesHold = rr->typeNotes != NULL;
     compiled->usesResume = rr->resumeTypes != NULL;
     return compiled;
 }
@@ -1917,6 +1917,15 @@ static void fcRtAddConstructor(FcCtx* c, FcRtClass* rc, FcProto* proto) {
 
 /* one member of CompileClassBody (a restart point of its own) */
 typedef struct FcPendingSpec { FcMethodDecl* decl; FcProto* proto; } FcPendingSpec;
+static bool DeclaredInBase(const FcRtClass* rc, const char* field) {
+    int i;
+    for (rc = rc->base; rc; rc = rc->base)
+        for (i = 0; rc->decl && i < rc->decl->members->count; i++) {
+            const FcFieldDecl* fd = (const FcFieldDecl*)rc->decl->members->items[i];
+            if (fd->h.kind == SK_FieldDecl && !fd->isStatic && streq0(fd->name, field)) return true;
+        }
+    return false;
+}
 static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* ctorDecls, FcList* pendingSpecs) {
     FcCtx* c = CC_;
     switch (member->kind) {
@@ -1928,7 +1937,7 @@ static void fcCompileMember(FcComp* cm, FcRtClass* rc, FcStmt* member, FcList* c
             int arrayCode, classArray;
             const char* classArrayText = NULL;
             const char* unused = NULL;
-            if (cm->sh->rr->derivedDefinedFields && fcDictHas(cm->sh->rr->derivedDefinedFields, declaredField)) {
+            if (cm->sh->rr->derivedDefinedFields && fcDictHas(cm->sh->rr->derivedDefinedFields, declaredField) && !DeclaredInBase(rc, declaredField->name)) {
                 fd = (FcFieldDecl*)fcNodeDup(c, declaredField, sizeof *declaredField);
                 fd->type = fcTrCopy(c, declaredField->type);
                 fd->type->nonNull = true;
@@ -3028,6 +3037,23 @@ static void LambdaFullSignature(FcComp* cm, FcProto* proto, FcList* parms, FcTyp
 static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBoolMask* refs);
 static void EmitCopyArgsPrefix(FcComp* cm, uint64_t mask);
 
+/* Is the field one that never holds undefined, as it is declared or as the type checker found it? first: what `defined T x` holds without a first value, NULL: its type has none. */
+static bool FieldNeverUndefined(FcComp* cm, const FcRtClass* rc, const char* name, const FcConst** first) {
+    int i;
+    *first = NULL;
+    for (i = 0; rc->decl != NULL && i < rc->decl->members->count; i++) {
+        FcFieldDecl* fd = (FcFieldDecl*)rc->decl->members->items[i];
+        FcTypeRef* sure;
+        if (fd->h.kind != SK_FieldDecl || fd->isStatic || !streq0(fd->name, name)) continue;
+        if (fd->type == NULL || (fd->arrayRanks && fd->arrayRanks->count > 0) || fd->type->arrayRank > 0 || fd->type->pointerDepth > 0) return false;
+        if (!fd->type->nonNull && !(cm->sh->rr->derivedDefinedFields && fcDictHas(cm->sh->rr->derivedDefinedFields, fd))) return false;
+        sure = fcTrCopy(CC_, fd->type);
+        sure->nonNull = true;
+        *first = DefinedZeroOf(cm, sure);
+        return fd->type->nonNull;
+    }
+    return false;
+}
 static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructorDecl* ctor, int access) {
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
@@ -3084,7 +3110,17 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
             continue;
         }
         protoIdx = fcChunkAddProto(c, inner->chunk, initProto);
-        skip = SkipBegin(inner, RP_None, 0);   /* (a first value that does not fit: the field stays as it is) */
+        {   /* (a first value that does not fit and is resumed, SPEC 7.5: a field that is never undefined has the first value of its type - stored before; where there is none, it throws again) */
+            const FcConst* first = NULL;
+            bool needs = cm->sh->rr->resumeTypes && FieldNeverUndefined(inner, rc, fieldName, &first);
+            if (first != NULL) {
+                EmitLoadConst(inner, (FcConst*)first);
+                EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+                E_op(inner, OP_SetFieldOnThis);
+                E_u16(inner, E_str(inner, fieldName));
+            }
+            skip = SkipBegin(inner, needs && first == NULL ? -1 : RP_None, 0);
+        }
         E_op(inner, OP_LoadThis);
         E_op(inner, OP_CallProtoWithThis);
         E_u16(inner, protoIdx);

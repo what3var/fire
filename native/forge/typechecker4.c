@@ -220,6 +220,8 @@ static bool ReturnsFresh(FcTC* t, FcMethodDecl* m) {
     return fresh;
 }
 
+/* (the class of the namespace goes before one of the same name outside) */
+static const char* BaseRefClass(FcTC* t, const FcTypeRef* b) { const char* n = NameOf(t, b); return n && fcDictHas(t->classes, n) ? n : PlainName(t, b->baseName); }
 static bool IsInstanceField(FcTC* t, const char* className, const char* name) {
     int guard, k;
     FcClassDecl* decl;
@@ -229,7 +231,7 @@ static bool IsInstanceField(FcTC* t, const char* className, const char* name) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
             if ((m->kind == SK_FieldDecl && !((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, name)) || (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, name))) return true;
         }
-        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName); if (fcDictHas(t->classes, n)) next = n; }
+        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = BaseRefClass(t, (FcTypeRef*)decl->baseRefs->items[k]); if (fcDictHas(t->classes, n)) next = n; }
         if (!next) return false;
         className = next;
     }
@@ -241,7 +243,7 @@ static const char* StaticFieldClass(FcTC* t, const char* className, const char* 
     for (guard = 0; guard < 64 && (decl = (FcClassDecl*)fcDictGet(t->classes, className)) != NULL; guard++) {
         const char* next = NULL;
         for (k = 0; k < decl->members->count; k++) { FcStmt* m = (FcStmt*)decl->members->items[k]; if (m->kind == SK_FieldDecl && ((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, name)) return className; }
-        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName); if (fcDictHas(t->classes, n)) next = n; }
+        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = BaseRefClass(t, (FcTypeRef*)decl->baseRefs->items[k]); if (fcDictHas(t->classes, n)) next = n; }
         if (!next) return NULL;
         className = next;
     }
@@ -431,7 +433,7 @@ static FcKeptAt* StoredField(FcTC* t, const char* className, FcList* parameters,
         if (fcIsName(a, name) || (a->kind == EK_UnaryExpr && ((FcUnaryExpr*)a)->op == UOP_Take && fcIsName(((FcUnaryExpr*)a)->operand, name))) { at = k; break; }
     }
     if (at < 0) return NULL;
-    if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !baseName; k++) { const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName); if (fcDictHas(t->classes, n)) baseName = n; }
+    if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !baseName; k++) { const char* n = BaseRefClass(t, (FcTypeRef*)decl->baseRefs->items[k]); if (fcDictHas(t->classes, n)) baseName = n; }
     if (baseName == NULL) return NULL;
     baseCtors = fcListNew(TC_);
     {

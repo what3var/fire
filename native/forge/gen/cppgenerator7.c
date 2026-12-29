@@ -317,6 +317,11 @@ static FgStep xGetField(FgSC* x) {
     if (ObjSlot(d - 1) && (fieldIndex = DirectFieldIndex(g, ObjClass(g, Ty(d - 1)), field, f)) >= 0) {
         const char* gfObj = SR(d - 1);
         const char* read = FieldRead(g, ObjClass(g, Ty(d - 1)), fieldIndex, fcFmt(g->c, "objAt(%s)", gfObj));
+        fieldType = FieldTypeIn(g, fieldOwner, field);
+        if (g->usesThreads && RawTypeAt(g, LayoutClass(g, fieldOwner, fieldIndex), fieldIndex) == 0
+            && !(KindOfType(fieldType) >= KindInt && KindOfType(fieldType) <= KindBool)) {   /* (a text or a lambda out of the globals' domain: a count of the thread's own) */
+            read = fcFmt(g->c, "fieldTaken(objAt(%s), %s)", gfObj, read);
+        }
         if (IsNullable(Ty(d - 1))) {
             const char* tail = FieldTail(g, field, f, "NULL");
             const char* t = T(d - 1);

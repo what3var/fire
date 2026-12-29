@@ -53,8 +53,9 @@ static int RawTypeAt(FgGen* g, const FcRtClass* rc, int index) {
     int type, kind;
     if (index < 0 || index >= names->count) return 0;
     if (!Modular) return RawType(g, (const char*)names->items[index]);
-    /* (modules: by the declaration of the field alone - every module that knows the class sees it alike) */
-    for (c = rc; c && !info; c = c->base) info = (const FcFieldInfo*)fcDictGet(c->ownFieldInfo, names->items[index]);
+    /* (modules: by the declaration of the field alone - every module that knows the class sees it alike. The first class that declares it: one derived from an
+     * `A<int>` may say `int x` where that one says `T x`) */
+    for (c = rc; c; c = c->base) { const FcFieldInfo* own = (const FcFieldInfo*)fcDictGet(c->ownFieldInfo, names->items[index]); if (own) info = own; }
     if (!info || info->isStatic || info->requiredKind == 0 || !fgDkIsNonNull(info->requiredKind)) return 0;
     type = DeclaredValueType(g, info->requiredKind, info->requiredUnit);
     kind = KindOfType(type);

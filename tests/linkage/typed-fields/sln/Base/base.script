@@ -1,0 +1,34 @@
+namespace Base {
+    interface INamed { string Name() }
+    class Item : INamed {
+        public defined int id = 7
+        public string text = "item"
+        public string Name() { return this.text + " " + this.id }
+    }
+    // Its fields are read and written directly, whatever class of another module the object is of
+    class Slider {
+        public defined float Value = 1.5
+        public defined float Step = 0.5
+        public defined bool On = true
+        public int Count
+        public string Title = "slider"
+        public Item item = new Item()
+        public Slider next = undefined
+        public defined float Move(defined int n) {
+            for (int i = 0; i < n; i++) { this.Value = this.Value + this.Step; this.On = !this.On }
+            this.Count = n
+            return this.Value
+        }
+        public defined string Describe() { return this.Title + " " + this.Value + " " + this.On + " " + this.Count + " " + this.item.Name() + " " + (this.next == undefined ? "-" : this.next.Title) }
+        // what throws here is resumed by the program: the places have a value of their types
+        public defined int Broken(any what) {
+            defined int n = what!int
+            defined string s = (what!string) + "!"
+            this.Value = (what!float) / 2
+            return n + s.Length
+        }
+    }
+    class Work {
+        public static undefined Fill(Slider s, any v) { s.Title = v; s.Count = v }
+    }
+}

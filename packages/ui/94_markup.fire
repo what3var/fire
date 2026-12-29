@@ -99,7 +99,7 @@ namespace UI.Markup {
 
         construct(defined int width = 640, defined int height = 480) {
             var panel = new ViewPanel(width, height)
-            panel.Owner = this
+            panel.MarkupView = this
             this.View = take panel
         }
 
@@ -123,7 +123,8 @@ namespace UI.Markup {
 
     // the panel of a View: it tells the view when its data context changes (it was attached to a container that has one, or the container's changed)
     class ViewPanel : UI.Panel {
-        public View Owner
+        // the view it is the panel of (no element: not the `Owner` of one)
+        public View MarkupView
         // The events of a view: the attributes of `<View>` (docs/ui/markup.md, "Events of the window and of a view"). OnLoaded: it was added to an interface and
         // painted there for the first time (again after it was taken out and added again); OnUnloaded: it was taken out, or its window closed; OnResize: it got another
         // size since then; OnKeyPreview: a key while the focus is inside the view, before the element with the focus gets it - true uses it up.
@@ -142,7 +143,7 @@ namespace UI.Markup {
         construct(defined int width, defined int height) : base(0, 0, width, height) { }
 
         public override undefined OnDataContextChanged() {
-            if (this.Owner != undefined) { this.Owner.OnDataContextChanged() }
+            if (this.MarkupView != undefined) { this.MarkupView.OnDataContextChanged() }
         }
 
         public override undefined ArrangeCore(UI.Root root, defined int w, defined int h) {

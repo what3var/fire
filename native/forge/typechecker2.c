@@ -1095,6 +1095,9 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 if (t->returnType) {
                     t->lambdaResult = t->returnInLambda ? t->returnType : NULL;
                     CheckAssignable(t, type, t->returnType, r->h.line, "the return value", TC_ReturnCode, r->value);
+                    /* (`word F() { return 7 }`: the literal that fits is given back as the word it is declared as, like in `word x = 7`) */
+                    if (t->returnType != NULL && t->returnType->kind == STK_Word && type != NULL && type->kind == STK_Int) fcDictPut(t->rr->wordLiterals, r->value, (void*)1);
+                    else if (t->returnInLambda) fcDictRemove(t->rr->wordLiterals, r->value);   /* (looked at once more, for another type) */
                     t->lambdaResult = NULL;
                     NoteLambdaStore(t, r->value, type, t->returnType);
                     NoteDynamicWidthStore(t, t->returnType, 0, type, r->value);   /* (lax: a value of type any returned as a width is checked - the return converts nothing) */
@@ -1586,13 +1589,45 @@ static const char* MarkupWithoutEvent(FcTC* t, const FcList* bases, const char* 
     }
     return "";
 }
+/* The type of a field a derived class declares once more: the same, with its unit, its width and `defined` - it is one place in the object, which the code of the
+ * base class reads and writes, too */
+static bool SameFieldType(FcTC* t, const FcST* a, const FcST* b) {
+    if (a == NULL || b == NULL) return a == b;
+    if (!stEq(a, b) || stArgWidth(TC_, a) != stArgWidth(TC_, b) || a->raw != b->raw || (a->nul == NUL_Defined) != (b->nul == NUL_Defined)) return false;
+    return a->kind != STK_Array || (a->elemBits == b->elemBits && a->da == b->da && a->closedArray == b->closedArray && SameFieldType(t, a->element, b->element));
+}
+static const char* FieldTypeText(FcTC* t, const FcFieldDecl* f, const FcST* s) {
+    const char* text = s->kind == STK_Array && s->elemBits && s->element && stIsNumber(s->element) ? TF(t, "%s[%d][]", S_(t, s->element), s->elemBits) : stArgTextOf(TC_, s);
+    return f->type != NULL && f->type->nonNull ? TF(t, "defined %s", text) : text;
+}
+static void CheckFieldOfBase(FcTC* t, const FcList* bases, const FcClassDecl* decl, FcFieldDecl* f) {
+    int b, k;
+    for (b = 0; b < bases->count; b++) {
+        FcClassDecl* bc = (FcClassDecl*)bases->items[b];
+        for (k = 0; k < bc->members->count; k++) {
+            FcFieldDecl* had = (FcFieldDecl*)bc->members->items[k];
+            const FcST* want;
+            const FcST* have;
+            if (had->h.kind != SK_FieldDecl || had->isStatic || !streq0(had->name, f->name)) continue;
+            want = FieldType(t, had, MapOfBase(t, bc));
+            have = FieldType(t, f, NULL);
+            if (SameFieldType(t, want, have)) return;
+            /* (in a package, too: the code of the program that is made of it would read a value of another type) */
+            fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, f->h.line, TF(t, "The field '%s' of '%s' is the one of its base class '%s', but is '%s' where that one is '%s': it has the same type, or another name",
+                f->name, PlainName(t, decl->name), PlainName(t, bc->name), FieldTypeText(t, f, have), FieldTypeText(t, had, want)), FC_SEV_ERROR, TC_ImplementationCode, NULL, 0));
+            return;
+        }
+    }
+}
 static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
     FcList* bases = BaseClassesOf(t, decl);
     const char* plain = PlainName(t, decl->name);
     int i, b, k;
     for (i = 0; i < decl->members->count; i++) {
         FcStmt* member = (FcStmt*)decl->members->items[i];
-        if (member->kind == SK_MethodDecl && !((FcMethodDecl*)member)->isStatic) {
+        if (member->kind == SK_FieldDecl && !((FcFieldDecl*)member)->isStatic && !fcStartsWith(((FcFieldDecl*)member)->name, "_Auto")) /* (the field of `T X { get; }`: the rule of the property) */
+            CheckFieldOfBase(t, bases, decl, (FcFieldDecl*)member);
+        else if (member->kind == SK_MethodDecl && !((FcMethodDecl*)member)->isStatic) {
             FcMethodDecl* m = (FcMethodDecl*)member;
             bool isOperator = fcStartsWith(m->name, "operator") || streq0(m->name, "GetIndex") || streq0(m->name, "SetIndex");
             const char* what = isOperator ? TF(t, "The operator '%s'", OperatorText(t, m->name)) : TF(t, "The method '%s'", m->name);
