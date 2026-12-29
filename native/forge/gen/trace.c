@@ -225,7 +225,7 @@ static const FgRareCall fgRareCalls[] = {
 /* (what never throws, runs no fire code and looks at no frame - besides the names of TraceCannotThrow) */
 static bool fgTrQuiet(const char* p, size_t n) {
     static const char* const quiet[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "Char", "WordV", "EnumV", "StrV", "FIRE_LIKELY", "FIRE_UNLIKELY", "FIRE_UW", "FIRE_UWR",
-        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain" };
+        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "objLive", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain" };
     size_t k;
     for (k = 0; k < sizeof quiet / sizeof quiet[0]; k++) if (strlen(quiet[k]) == n && memcmp(quiet[k], p, n) == 0) return true;
     return false;

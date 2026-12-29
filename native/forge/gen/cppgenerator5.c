@@ -5,7 +5,7 @@
 static bool xForeachElement(FgSC* x);   /* (cppgenerator8.c) */
 /* an emitter that prefixes its lines */
 static void xEmitPrefixFn(FgEmit* e, const char* text) { FgSC* x = (FgSC*)e->buf; xE(x, fcFmt(FG_TMP, "%s%s", e->indent, text)); }
-static FgEmit xEmitterPrefix(FgSC* x, const char* prefix) { FgEmit e; e.fn = xEmitPrefixFn; e.buf = (FcBuf*)x; e.indent = prefix; return e; }
+static FgEmit xEmitterPrefix(FgSC* x, const char* prefix) { FgEmit e; e.fn = xEmitPrefixFn; e.buf = (FcBuf*)x; e.indent = prefix; e.cold = false; return e; }
 static FgStep fgStepEnd(const FgEdges* edges) { FgStep r; memset(&r, 0, sizeof r); if (edges) { r.extra = edges->items; r.extraCount = edges->count; } return r; }
 static FgStep fgStepJump(int target, bool fallsThrough) { FgStep r; memset(&r, 0, sizeof r); r.hasJump = true; r.jumpTarget = target; r.fallsThrough = fallsThrough; return r; }
 
@@ -121,7 +121,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             if (!(ofThis && st->selfAlive)) E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", o, xThrower(x, fcFmt(g->c, "destroyedError(%s);", o)));
             if (ofThis) g->selfAliveAfter = 1;
             g->neutralAfter = true;
-            SetScalar(d - 1, ct, CFieldRead(g, cfield, fcFmt(g->c, "objAt(%s)", o)));
+            SetScalar(d - 1, ct, CFieldRead(g, cfield, fcFmt(g->c, "objLive(%s)", o)));
             return Next();
         }
         {

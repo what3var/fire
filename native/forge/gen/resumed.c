@@ -2,7 +2,8 @@
  *
  * throwValue comes back with the state g_unwind on (UW_RESUMED), as if the exception passed: the test the code has behind an operation that can throw anyway leads
  * out of the normal way, to a stub at the end of the function. In a statement (RP_Skip) that goes on where the statement is over: one stub for all its tests that release
- * the same (StubSkip). For the program's flow the place behind the statement is one more target of each of its operations (SkipEdge): what stands on the stack below it is
+ * the same (StubSkip). For the program's flow the place behind the statement is one more target of each of its operations that has a test (SkipEdge; which have one the
+ * round before has found - FgFunc.skipsAt, it only grows - so a statement in which nothing throws has no such place behind it): what stands on the stack below it is
  * in its slots there, and the code knows nothing that the operations in between made or proved. Elsewhere the stub stores what the place has now - a constant the compiler
  * noted (ResumeAt, compiler.c PlaceValue) - and goes on behind the operation (RP_Value, RP_Local), or throws the same exception once more (RP_Again: the place needs a
  * value and its type has none), or leaves a setter with that state (RP_Leave). So a program without a `resume` has the same C as ever, and one with it nothing more where
@@ -40,6 +41,13 @@ static const char* StubSkip(FgGen* g, FgFunc* f, const FgFlow* st, const char* e
     if (g->stepNever) fcThrow(g->c, FC_ERR_NOTSUPPORTED, 0, 0, NULL, fcFmt(g->c, "internal error: an operation that never throws (%s) has a test in %s", g->stepNever, f->name));
     fcBufStr(&post, "");
     if (place->kind == RP_Skip) {
+        if (!f->skipsAt || !fgISetHas(g->c, f->skipsAt, g->stepAt)) {   /* (the edge is there from the next round on) */
+            fgPermIn(g);
+            if (!f->skipsAt) f->skipsAt = fcDictNew(g->c, FC_KEY_STR);
+            fgISetAdd(g->c, f->skipsAt, g->stepAt);
+            fgPermOut(g);
+            g->version++;
+        }
         for (k = 0; k < keeps && k < 64; k++) {
             if (((st->scalar >> k) & 1) != 0)
                 fcBufFmt(&post, "%s = %s; ", SlotName(g, st->region, k), ScalarValueOf(g, BaseKindOfType(st->types[k]), UnitOfType(st->types[k]), ScalarName(g, f, (FgFlow*)st, k)));
@@ -125,13 +133,14 @@ static bool StubBack(FgGen* g, const char* label) {
 static const char* StubTest(FgGen* g, const char* label) { return fcFmt(g->c, StubBack(g, label) ? "FIRE_UWR(%s);" : "FIRE_UW(%s);", label); }
 static const char* StubGoto(FgGen* g, const char* label) { return StubBack(g, label) ? fcFmt(g->c, "goto %s; %s_b:;", label, label) : fcFmt(g->c, "goto %s;", label); }
 
-static FcList* StubsBegin(FgGen* g, FcChunk* chunk, const FgInstr* ins, const FgFlow* st, FcBuf* sb, FgFlow** pre) {
+static FcList* StubsBegin(FgGen* g, const FgFunc* f, FcChunk* chunk, const FgInstr* ins, const FgFlow* st, FcBuf* sb, FgFlow** pre) {
     const FcResumeAt* place = fcChunkResumeAt(chunk, ins->next);   /* (the place of an instruction: the one whose end it reaches) */
     g->stepPlace = place;
     g->stepTo = NULL;
     g->stepNever = SkipNever(ins) ? fgOpName(ins->op) : NULL;
     g->stepStubs = sb ? fcListNew(g->c) : NULL;
-    if (place && place->kind == RP_Skip && g->stepNever == NULL) *pre = fgFlowClone(g, st);
+    g->stepAt = ins->addr;
+    if (place && place->kind == RP_Skip && f->skipsAt && fgISetHas(g->c, f->skipsAt, ins->addr)) *pre = fgFlowClone(g, st);
     return g->stepStubs;
 }
 /* the number of a constant in C (undefined: 0) */
@@ -209,9 +218,8 @@ static void StubsEnd(FgGen* g, FgFunc* f, FcChunk* chunk, FgFlow* st, FcBuf* sb,
     fcBufFmt(sb, "U%d_e: FIRE_UNUSED_LABEL;\n", first);
 }
 static void StubText(const FgStub* s, FcBuf* out) {
-    fcBufFmt(out, "U%d: FIRE_UNUSED_LABEL;\n    if (g_unwind.kind != UW_RESUMED) goto %s;\n", s->id, s->exit);
-    if (s->again) { fcBufFmt(out, "    resumedAgain(); goto %s;\n", s->exit); return; }
-    fcBufStr(out, "    resumedGo();\n");
+    if (s->again) { fcBufFmt(out, "U%d: FIRE_UNUSED_LABEL;\n    if (g_unwind.kind == UW_RESUMED) resumedAgain();\n    goto %s;\n", s->id, s->exit); return; }
+    fcBufFmt(out, "U%d: FIRE_UNUSED_LABEL;\n    if (!resumedTo()) goto %s;\n", s->id, s->exit);
     if (s->fix && *s->fix) fcBufFmt(out, "    %s\n", s->fix);
     if (s->post && *s->post) fcBufFmt(out, "    %s\n", s->post);
     if (s->arrays && *s->arrays) fcBufFmt(out, "   %s\n", s->arrays);

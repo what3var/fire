@@ -28,7 +28,10 @@ static int fcDictCount(const FcDict* d) { return d->used - d->freeCount; }
 
 static uint32_t fcDictHashOf(const FcDict* d, const void* key) {
     uint32_t h;
-    if (d->kind == FC_KEY_STR) h = fbHash((const char*)key, strlen((const char*)key));
+    if (d->kind == FC_KEY_STR) {   /* (fbHash, without a walk for the length first) */
+        const uint8_t* p = (const uint8_t*)key;
+        for (h = 2166136261u; *p; p++) { h ^= *p; h *= 16777619u; }
+    }
     else if (d->kind == FC_KEY_PTR) { uintptr_t p = (uintptr_t)key; h = (uint32_t)(p ^ (p >> 17) ^ (p >> 33)) * 2654435761u; }
     else h = d->hash(key);
     return h ? h : 1;
@@ -67,6 +70,8 @@ static void** fcDictRef(const FcDict* d, const void* key) {
     int at = fcDictFind(d, key, fcDictHashOf(d, key));
     return at < 0 ? NULL : &d->entries[d->index[at]].value;
 }
+/* (the same key asked of several dictionaries of texts: hashed once, fcDictHashOf) */
+static bool fcDictHasHashed(const FcDict* d, const void* key, uint32_t h) { return fcDictFind(d, key, h) >= 0; }
 static bool fcDictHas(const FcDict* d, const void* key) { return key && fcDictFind(d, key, fcDictHashOf(d, key)) >= 0; }
 static void* fcDictGet(const FcDict* d, const void* key) { void** v = key ? fcDictRef(d, key) : NULL; return v ? *v : NULL; }
 /* TryGetValue */

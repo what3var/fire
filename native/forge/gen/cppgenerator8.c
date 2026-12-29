@@ -1507,12 +1507,13 @@ static FgStep StepCore4(FgSC* x) {
             Need(1);
             if (Str(ins->a[0])[0] == '\x07') {   /* (the class is proven: only a destroyed object - SPEC 2.5, the VM's GuardTopType) */
                 const char* s = S(d - 1);
-                ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s);", s, s, s));
+                ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s!leafAlive(%s))) destroyedError(%s);", ObjSlot(d - 1) && !IsNullable(Ty(d - 1)) ? "" : fcFmt(g->c, "%s.kind == K_Class && ", s), s, s));
                 Check();
                 g->kindsKept = true;
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x06') {   /* (`trust x`, a `defined` field that may have no object yet - SPEC 8.10b, the VM's GuardTopType) */
+                if (d <= 64 && Ty(d - 1) != TypeUnknown && (Ty(d - 1) & (TypeNone | NullableBit)) == 0) { g->kindsKept = true; return Next(); }   /* (it is proven) */
                 ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Undefined)) fireError(\"ArgumentException\", %s);", S(d - 1), CString(g, Str(ins->a[1]))));
                 Check();
                 if (d <= 64 && Ty(d - 1) != TypeUnknown && Ty(d - 1) != TypeNone) {
@@ -1561,6 +1562,14 @@ static FgStep StepCore4(FgSC* x) {
                     parsed->nonNull ? "" : fcFmt(g->c, "%s.kind != K_Undefined", s), parsed->nonNull || !*fits ? "" : " && ", *fits ? "!(" : "", fits, *fits ? ")" : "", s, CString(g, parsed->display), CString(g, Str(ins->a[1]))));
                 Check();
                 if (!fits) SetT(d - 1, GuardedType(g, TypesHold, spec, Ty(d - 1)));
+                g->kindsKept = true;
+                return Next();
+            }
+            if (d <= 64 && FitsTextType(g, Ty(d - 1), Str(ins->a[0]))) { g->kindsKept = true; return Next(); }
+            if (d <= 64 && Ty(d - 1) != TypeUndefined && TypesHold && FitsClassType(g, Ty(d - 1), Str(ins->a[0]))) {   /* (the class is proven, as behind \x07) */
+                const char* s = S(d - 1);
+                ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s!leafAlive(%s))) destroyedError(%s);", IsNullable(Ty(d - 1)) ? fcFmt(g->c, "%s.kind == K_Class && ", s) : "", s, s));
+                Check();
                 g->kindsKept = true;
                 return Next();
             }

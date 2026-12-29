@@ -2052,14 +2052,15 @@ typedef struct SlotEntry {
     Owned* hdr;
 #endif
     FireGen gen;
+#ifdef FIRE_SLOT_DOM
+    uint8_t dom;    /* (1: an object or array of the shared domain - see slotDomGet) */
+    uint8_t zero_;  /* (always 0: slotEntryPlain) */
+#endif
 #ifdef FIRE_SLOT_SEGMENTS
     FireGen born;   /* (see SlotTable.born) */
 #endif
-#ifdef FIRE_SLOT_DOM
-    uint8_t dom;    /* (1: an object or array of the shared domain - see slotDomGet) */
-#ifndef FIRE_SLOT_HDR
-    uint8_t pad_[3];   /* (8 bytes: an entry is found with a shift) */
-#endif
+#if defined(FIRE_SLOT_DOM) && !defined(FIRE_SLOT_HDR)
+    uint8_t pad_[2];   /* (8 bytes: an entry is found with a shift) */
 #endif
 } SlotEntry;
 #ifdef FIRE_SLOT_SEGMENTS
@@ -2113,6 +2114,12 @@ extern FIRE_RT_DATA fire_mutex g_slotM;
 #define slotDomSet(slot, x) (*(volatile uint8_t*)&slotEntry(slot).dom = (uint8_t)(x))
 #endif
 #define slotDomGet(slot) slotEntryDomGet(&slotEntry(slot))
+/* Has the slot this generation and no mark? The generation, the mark and the 0 behind it as one number: one load, so the two are of one moment, and one comparison.
+ * (Where the bytes of a number lie the other way round, or a load of four bytes is no single one: the two loads.) */
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && (defined(__x86_64__) || defined(__aarch64__) || defined(__i386__))
+typedef uint32_t __attribute__((may_alias)) fire_slotWord;
+#define slotEntryPlain(e, g) (__atomic_load_n((const fire_slotWord*)&(e)->gen, __ATOMIC_ACQUIRE) == (uint32_t)(g))
+#endif
 #endif
 /* Takes up to `want` slots for this thread's cache (under g_slotM): freed ones first, then new ones - a new segment is made before its slots are handed out. */
 FIRE_COLD FIRE_FN void slotRefill(uint32_t want) {
@@ -2388,7 +2395,8 @@ FIRE_FN void sectReadWait(void);
 FIRE_FN void domTake(Value v);
 #define FIRE_DOM_TAKE(h, v) do { if (FIRE_DOM_THREAD && ((0x50u >> (v).kind) & 1u) != 0 && (FIRE_FLAGS_READ(h) & 64)) domTake(v); } while (0)
 /* (a field of an object read directly - the class is known, no field helper) */
-static inline Value fieldTaken(const void* h, Value v) { FIRE_DOM_TAKE((const Owned*)h, v); return v; }
+FIRE_NOINLINE FIRE_FN Value fieldTakenBy(const Owned* h, Value v) { if (((0x50u >> v.kind) & 1u) != 0 && (FIRE_FLAGS_READ(h) & 64)) domTake(v); return v; }
+static inline Value fieldTaken(const void* h, Value v) { return FIRE_DOM_THREAD ? fieldTakenBy((const Owned*)h, v) : v; }   /* (gives `v` back: nothing to keep over the call) */
 /* ... the read of a global or a static field itself, `dst = src`. The generator (xLoadShared) puts it into the branch of a fire thread, after the wait:
  *     if (FIRE_DOM_THREAD) { if (FIRE_DOM_WAITS) { ...; sectReadWait(); ...; FIRE_UW(exit); } FIRE_DOM_LOAD(dst, src); } else dst = src;
  * The wait may let another thread write into the originals of this one and run a call on them, and it may end with an exception (terminate, the token of the
@@ -2465,8 +2473,9 @@ FIRE_FN uintptr_t leafKey(Value v) {
 /* Is the array or buffer behind this value still alive? (On a fire thread, for an object or array of the shared domain: it takes the read side of the
  * globals' lock first - a value it sees alive stays so, and its memory with it, until the thread's next safe point: see slotDomGet.) */
 #ifdef FIRE_SLOT_DOM
-/* (a value of the domain: out of line - leafAlive stays a leaf of a few instructions) */
+/* (a value of the domain, or a dead one: out of line - leafAlive stays a leaf of a few instructions) */
 FIRE_COLD FIRE_FN bool leafAliveDom(Value v) {
+    if (!slotDomGet(FIRE_VSLOT(v))) return slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
     if (g_domReader == 1 && !domReadObject()) return false;   /* (the wait has ended with an exception: nothing of the value is touched) */
     return slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v);
 }
@@ -2487,8 +2496,13 @@ FIRE_FN bool leafAlive(Value v) {
     {
         /* (the entry once: its mark and its generation are then two loads side by side - the generation after the mark, see slotDomGet) */
         SlotEntry* e = &slotEntry(FIRE_VSLOT(v));
+#ifdef slotEntryPlain
+        if (FIRE_LIKELY(slotEntryPlain(e, FIRE_VGEN(v)))) return true;
+        return leafAliveDom(v);
+#else
         if (FIRE_UNLIKELY(slotEntryDomGet(e))) return leafAliveDom(v);
         return FIRE_LIKELY(slotEntryGenGet(e) == FIRE_VGEN(v));
+#endif
     }
 #else
     return FIRE_LIKELY(slotGenGet(FIRE_VSLOT(v)) == FIRE_VGEN(v));
@@ -3187,8 +3201,9 @@ FIRE_FN Value coerceUnit(Value v, uint32_t target) {
     return UndefU(target);
 }
 /* `value::unit` - the same number with another unit (Value.RelabelUnit). */
+FIRE_COLD FIRE_FN Value relabelFailed(int kind) { return kindError("Type %s carries no unit and cannot be relabelled.", kind); }
 FIRE_FN Value relabelUnit(Value v, uint32_t target) {
-    if (FIRE_UNLIKELY(!(v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined))) return kindError("Type %s carries no unit and cannot be relabelled.", v.kind);
+    if (FIRE_UNLIKELY(!(v.kind == K_Int || v.kind == K_Float || v.kind == K_Undefined))) return relabelFailed(v.kind);
     v.unit = target;
     return v;
 }
@@ -3605,14 +3620,15 @@ FIRE_FN Value negate(Value v) {
     if (v.kind == K_Char) return Int(0 - (int64_t)v.i);   /* (a char is its code: -'a' is -97) */
     return opFailed(v, v);
 }
+FIRE_COLD FIRE_FN Value lnotOther(int kind) {
+    char text[80];
+    if (kind == K_Undefined) return Undef();   /* (!undefined is undefined) */
+    snprintf(text, sizeof text, "'!' (negation) expects bool, not %s.", coerceKindName(kind));
+    fireError("ArgumentException", text);
+    return Undef();
+}
 FIRE_FN Value lnot(Value v) {
-    if (FIRE_UNLIKELY(v.kind != K_Bool)) {
-        char text[80];
-        if (v.kind == K_Undefined) return v;   /* (!undefined is undefined) */
-        snprintf(text, sizeof text, "'!' (negation) expects bool, not %s.", coerceKindName(v.kind));
-        fireError("ArgumentException", text);
-        return Undef();
-    }
+    if (FIRE_UNLIKELY(v.kind != K_Bool)) return lnotOther(v.kind);
     return Bool(v.i == 0);
 }
 #ifdef FIRE_UNOPT_MACROS
@@ -3852,16 +3868,15 @@ FIRE_FN bool opNeC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b)))
 /* A condition (`if`, `while`, `for`, `do`, the left side of `&&`/`||`): true goes on; false and undefined do not (a bool that is not `defined` may be
  * undefined - DECISIONS Nachtrag 14.12.2026 (5): `if` takes true, `else` false and undefined unless an `undefined` branch takes it, a loop ends). Any
  * other value is the ArgumentException. */
-FIRE_FN bool truthy(Value v) {
-    if (FIRE_UNLIKELY(v.kind != K_Bool)) {
-        char msg[64];
-        if (v.kind == K_Undefined) return false;
-        snprintf(msg, sizeof msg, "A condition must be a bool, not %s.", coerceKindName(v.kind));
-        fireError("ArgumentException", msg);
-        return false;
-    }
-    return v.i != 0;
+/* (what is no bool: once, out of the way of the test every condition is) */
+FIRE_COLD FIRE_FN bool truthyOther(int kind) {
+    char msg[64];
+    if (kind == K_Undefined) return false;
+    snprintf(msg, sizeof msg, "A condition must be a bool, not %s.", coerceKindName(kind));
+    fireError("ArgumentException", msg);
+    return false;
 }
+FIRE_FN bool truthy(Value v) { return FIRE_LIKELY(v.kind == K_Bool) ? v.i != 0 : truthyOther(v.kind); }
 /* the test of `&&` (JumpIfFalsePeek): not false - true, and undefined, which runs the right side too (`undefined && false` is false) */
 FIRE_FN bool truthyOrUndef(Value v) { return v.kind == K_Undefined || truthy(v); }
 /* The end of `a && b` and `a || b` once the right side ran (a was true - false for `||` - or undefined): b, but `undefined && true` and `undefined || false` are
@@ -4368,6 +4383,13 @@ FIRE_FN Obj* objAt(Value v) { return (Obj*)leafOf(v); }
 #ifdef FIRE_UNOPT_MACROS
 #define objAt(v) ((Obj*)leafOf(v))
 #endif
+/* ... of a value the generated code has just seen to live, with no safe point in between: leafAlive has taken the read side for one of the shared domain (the mark of
+ * its slot, slotDomGet), so its flag needs no look. Where leafAlive does not look at the slot (#performance) or the slot has no mark: objAt. */
+#if defined(FIRE_SLOT_DOM) && !defined(FIRE_UNCHECKED)
+#define objLive(v) ((Obj*)(v).p)
+#else
+#define objLive(v) objAt(v)
+#endif
 
 #ifdef FIRE_THREADS
 extern FIRE_RT_DATA bool g_domainOn;   /* a fire thread exists: the objects of the global scope are the shared domain (flag 64) */
@@ -4821,7 +4843,7 @@ FIRE_FN void leafFree(Owned* o) {
 /* Leaving a scope: destroys what it owns and lets go of the strings/arrays it created. What reaches the scope while it is destroyed - an object a
  * destructor gives to it (an exception that a destructor throws and catches belongs to its handler's scope and dies with it) - is destroyed as well, but without destructors: the VM's
  * scope drops it (so this ends: without destructors nothing runs that could add more). */
-FIRE_FN void leaveSlow(OwnList* list) {
+FIRE_NOINLINE FIRE_FN void leaveSlow(OwnList* list) {
     if (list->head) {
         destroyList(list);
         if (FIRE_UNLIKELY(list->head != NULL)) {
@@ -4859,6 +4881,9 @@ FIRE_COLD FIRE_FN void leaveTempsAfter(OwnList* list, const Owned* last) {
 FIRE_ALWAYS_INLINE FIRE_FN void leaveT(OwnList* list) {
     if (FIRE_UNLIKELY(list->head != NULL)) leaveSlow(list);
 }
+/* The same on the way out of an exception, where nothing is in a hurry: calls (`leaveBoth`: the temporaries, then the scope's own list) */
+FIRE_COLD FIRE_FN void leaveCold(OwnList* list) { leaveSlow(list); }
+FIRE_COLD FIRE_FN void leaveBoth(OwnList* temps, OwnList* list) { leaveSlow(temps); leaveSlow(list); }
 
 /* The header of an object, an array or a buffer (null for any other value, and for an array or buffer that is already destroyed). */
 #ifdef FIRE_THREADS
@@ -4872,7 +4897,11 @@ FIRE_FN Owned* ownedOf(Value v) {
         bool lent = fire_atomic_loadAcquire(&g_lentCount) != 0;
         if (!leafAlive(v)) return NULL;
         if (FIRE_UNLIKELY(lent) && lentForeign(v)) return NULL;
+#if defined(FIRE_SLOT_DOM) && !defined(FIRE_UNCHECKED)
+        return (Owned*)v.p;   /* (leafAlive has the read side of one of the shared domain: objLive) */
+#else
         return leafOf(v);
+#endif
     }
 #endif
     if ((v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && leafAlive(v)) return leafOf(v);
@@ -9333,6 +9362,12 @@ FIRE_COLD FIRE_FN void resumedGo(void) {
     clearUnwind();
     excDiscard(e);
 }
+/* What unwinds at a place: is it a `resume` that goes on there? (one call and one test at each of the many places) */
+FIRE_COLD FIRE_FN bool resumedTo(void) {
+    if (g_unwind.kind != UW_RESUMED) return false;
+    resumedGo();
+    return true;
+}
 #endif
 #ifdef FIRE_VM
 static bool fire_resumeWanted(void);
@@ -10136,7 +10171,7 @@ FIRE_COLD FIRE_FN const char* handedOverText(Value leaf, const char* text) {
          : leaf.kind == K_Class ? "Access to an object that was handed over to a thread ('fire handover')."
          : "Access to an array that was handed over to a thread ('fire handover').";
 }
-FIRE_FN Value destroyedError(Value leaf) {
+FIRE_COLD FIRE_FN Value destroyedError(Value leaf) {
     const char* text;
 #ifdef FIRE_THREADS
     if (FIRE_UNLIKELY(g_unwind.active) && g_isThread) return Undef();   /* (the wait to read it has ended with an exception: leafAliveDom) */
@@ -13111,7 +13146,7 @@ FIRE_FN Value ownValue1(Value owner, Value v, OwnList* list) { return ownValueN(
 
 /* `x = value` with a variable of an outer scope: what belongs to the inner scope `from` moves to the function scope `to` (SPEC 2.1) - never out of the
  * function. */
-FIRE_FN void hoistFrom(Value v, OwnList* from, OwnList* to) {
+FIRE_NOINLINE FIRE_FN void hoistFrom(Value v, OwnList* from, OwnList* to) {
     Owned* o = ownedOf(v);
     if (o && o->owner == from) { ownUnlink(o); ownLink(to, o); }
 }
@@ -13178,7 +13213,7 @@ FIRE_FN void takeArg(Value v, OwnList* from, OwnList* al) {
 /* `f(g())`: the result of a call passed straight on belongs to the callee, not to the caller (SPEC 2.1). The generated code lets the value travel in the
  * argument list `al` of the call and destroys what is left in it afterwards (the callee has moved, stored or returned what it wants to keep). */
 FIRE_FN OwnList* scopeListOf(const Owned* o);
-FIRE_FN void reownArg(Value v, OwnList* from, OwnList* al) {
+FIRE_NOINLINE FIRE_FN void reownArg(Value v, OwnList* from, OwnList* al) {
     Owned* o = ownedOf(v);
     if (o && scopeListOf(o) == from) { ownUnlink(o); ownLink(al, o); }   /* (also what hangs on a temporary object) */
     al->parent = from;
@@ -13397,7 +13432,7 @@ FIRE_FN void moveReachable(Owned* root, int mode, const LocalScopes* locals, Own
 
 /* `return`: a value that belongs to one of the scopes that are left (directly or through objects that belong to them) does not die with them: it travels to
  * the caller, and everything that hangs on it and also belongs to those scopes goes along (SPEC 2.3). */
-FIRE_FN void transferTree(Value v, OwnList* const* lists, int n) {
+FIRE_NOINLINE FIRE_FN void transferTree(Value v, OwnList* const* lists, int n) {
     Owned* o = ownedOf(v);
     LocalScopes scopes;
     if (!o) return;
@@ -13442,12 +13477,18 @@ FIRE_ALWAYS_INLINE FIRE_FN void finishArgs(Value result, OwnList* al) {
 
 /* A slot claims `o` if it is still in the temporaries `from`: it goes to `to`, and what hangs on it and is still in `from` goes along (to the object that
  * points to it - the inner copies of a `copy`, the parts of a literal). */
-FIRE_FN void claimTree(Owned* o, OwnList* from, OwnList* to) {
+/* (its arrays and its loops: out of line, where most objects reach nothing of the scope) */
+FIRE_NOINLINE FIRE_FN void claimReachable(Owned* o, OwnList* from) {
     LocalScopes scopes;
+    scopes.lists = &from;
+    scopes.n = 1;
+    moveReachable(o, TK_LOCALS, &scopes, NULL);
+}
+FIRE_FN void claimTree(Owned* o, OwnList* from, OwnList* to) {
     if (!o || scopeListOf(o) != from || !to) return;   /* (also what hangs on a temporary object: `Type.Of(c).Find("x")`) */
     ownUnlink(o);
     ownLink(to, o);
-    if (from->head) { scopes.lists = &from; scopes.n = 1; moveReachable(o, TK_LOCALS, &scopes, NULL); }
+    if (from->head) claimReachable(o, from);
 }
 /* `var v = E`, `v = E`, a global: the scope's list claims an unclaimed value. */
 FIRE_FN void claimToList(Value v, OwnList* from, OwnList* to) {
@@ -17210,7 +17251,7 @@ FIRE_FN void markOwnedShared(Owned* c) {
     } else if (c->okind == O_Array) markArrayShared((Arr*)c);
     else if (c->okind == O_Buffer) c->flags |= F_SHARED;
 }
-FIRE_FN void domainLink(OwnList* list, Owned* o) {
+FIRE_NOINLINE FIRE_FN void domainLink(OwnList* list, Owned* o) {
     if (list == g_domainRoot || (list->holder && (list->holder->flags & F_SHARED))) markOwnedShared(o);
 }
 /* The first `fire`: from now on what the global scope owns is shared. */
@@ -17251,7 +17292,7 @@ FIRE_COLD FIRE_FN bool leafAliveSect(Value v) {
     }
 }
 #endif
-FIRE_FN bool sharedValue(Value v) {
+FIRE_NOINLINE FIRE_FN bool sharedValue(Value v) {
     if (v.kind == K_Class) return leafAlive(v) && (FIRE_FLAGS_READ(&asObj(v)->h) & F_SHARED) != 0;   /* (a destroyed one: its memory may be gone - the access says so) */
     if (v.kind == K_Array && ownedOf(v)) return (FIRE_FLAGS_READ(&arrOf(v)->h) & F_SHARED) != 0;
     return false;
@@ -17863,10 +17904,11 @@ FIRE_FN bool sectionScopeEnter(bool shared) {
     if (shared && g_isThread && g_secDepth == 0) { sectionAcquire(); g_secDepth = 1; return true; }
     return false;
 }
-FIRE_FN bool sectionScopeEnterV(Value v) {
-    if (g_isThread && g_secDepth == 0 && g_domainOn && sharedValue(v)) { sectionAcquire(); g_secDepth = 1; return true; }
+FIRE_NOINLINE FIRE_FN bool sectionScopeEnterThread(Value v) {
+    if (g_secDepth == 0 && g_domainOn && sharedValue(v)) { sectionAcquire(); g_secDepth = 1; return true; }
     return false;
 }
+FIRE_FN bool sectionScopeEnterV(Value v) { return FIRE_UNLIKELY(g_isThread) && sectionScopeEnterThread(v); }
 FIRE_FN void sectionScopeExit(bool entered) { if (entered) { g_secDepth = 0; sectionRelease(); } }
 /* `sync global { ... }`: in a thread the section starts here and ends at the matching exit (in the `finally` of the block); in the main program nothing. */
 FIRE_FN void sectionEnterOp(void) { if (g_isThread && g_secDepth++ == 0) sectionAcquire(); }
@@ -19363,8 +19405,16 @@ FIRE_COLD FIRE_FN bool pollSlow(bool loop) {
 
 /* A safe point for the signals (function entry, after a native function that waits): now and then the GIL is offered to the other threads, and the signals are
  * looked at - not the queue (ATTN_SECT). True when a leave/an exception is unwinding because of it. */
+/* (the tick has run out: out of line, every function entry and every loop has the test) */
+FIRE_COLD FIRE_FN bool pollTick(bool loop) {
+    g_tick = 4096;
+    gilYield();
+    if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_POLL)) { fire_guardTrip(); return g_unwind.active != 0; }
+    if (!(fire_atomic_load(&g_attn) & g_attnMask & (loop ? ~(uint32_t)0 : ~(uint32_t)ATTN_SECT))) return false;
+    return pollSlow(loop);
+}
 FIRE_FN bool pollSignals(void) {
-    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_POLL)) { fire_guardTrip(); return g_unwind.active != 0; } }
+    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) return pollTick(false);
     if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask & ~(uint32_t)ATTN_SECT))) return false;
     return pollSlow(false);
 }
@@ -19396,7 +19446,7 @@ FIRE_FN bool pollSignals(void) {
 
 /* A loop's jump back: like pollSignals, and the main program serves its queue there (ATTN_SECT is in its mask only in the mode `safepoints`). */
 FIRE_FN bool pollLoop(void) {
-    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) { g_tick = 4096; gilYield(); if (FIRE_UNLIKELY(g_guard & FIRE_GUARD_POLL)) { fire_guardTrip(); return g_unwind.active != 0; } }
+    if (FIRE_UNLIKELY(--g_tick <= 0 || FIRE_PLAT_PREEMPTED())) return pollTick(true);
     if (FIRE_LIKELY(!(fire_atomic_load(&g_attn) & g_attnMask))) return false;
     return pollSlow(true);
 }

@@ -446,10 +446,17 @@ static bool ClassIs(const FcRtClass* rc, const char* name) {
 }
 /* The classes of the program (that are created) an object of type `rc` can be: rc and the classes derived from it. */
 static FcList* InstancesOf(FgGen* g, const FcRtClass* rc) {
-    FcList* l = fcListNew(g->c);
+    FcList* l;
+    void* known;
     int i;
+    if (g->instancesAt != g->classList->count) { fcDictClear(g->instances); g->instancesAt = g->classList->count; }   /* (classes only come) */
+    if (fcDictTry(g->instances, rc, &known)) return fcListCopy(g->c, (FcList*)known);
+    fgPermIn(g);
+    l = fcListNew(g->c);
     for (i = 0; i < g->classList->count; i++) { FgClassInfo* ci = (FgClassInfo*)g->classList->items[i]; if (ClassIs(ci->rc, rc->name)) fcListAdd(g->c, l, ci); }
-    return l;
+    fcDictPut(g->instances, rc, l);
+    fgPermOut(g);
+    return fcListCopy(g->c, l);
 }
 
 static bool VarRef(FgGen* g, const char* key) { return fcDictHas(g->varRef, key); }
@@ -1309,6 +1316,7 @@ static void FieldPlace(FgGen* g, const FcRtClass* rc, int index, int* slot, int*
 static bool MayBeProbed(FgGen* g, const FcRtClass* rc, const char* name);
 static const char* FieldTail(FgGen* g, const char* name, FgFunc* f, const char* list);
 static bool FitsClassType(FgGen* g, int type, const char* spec);
+static bool FitsTextType(FgGen* g, int type, const char* spec);
 static const char* ClassGuard(FgGen* g, const char* value, const char* spec, const char* what, const char* ownerObj, const char* callTArgs, const char* afterText);
 
 /* the type of a declaration is a lambda type */
@@ -1350,7 +1358,8 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     if (requiredType && streq0(obj, "self") && fgIsLambdaSpec(g, requiredType)) requiredType = NULL;   /* (`this.f = x`: its type is known, the compiler has checked the value) */
     /* (the class is proven: what is left of the check is that the object is not destroyed - SPEC 2.5; its type does not say that) */
     onlyAlive = requiredType && FitsClassType(g, valueType, requiredType);
-    if (onlyAlive) requiredType = NULL;
+    if (onlyAlive || (requiredType && FitsTextType(g, valueType, requiredType))) requiredType = NULL;
+    if (kind != 0 && fgDkIsString(kind) && BaseKindOfType(valueType) == KindStr && (valueType & TypeNone) == 0 && !(fgDkIsNonNull(kind) && IsNullable(valueType))) kind = 0;
     if (NumberFits(g, unit, kind, valueType)) { unit = NULL; kind = 0; }
     declaredKind = fgFieldRequiredKind(rc, name);
     cutWide = kind == 0 && declaredKind != 0 && fgDkTagOf(declaredKind) == TAG_Int && !fgDkKeepsWidth(declaredKind) && g->program->intWidth < 64;
@@ -2572,6 +2581,14 @@ static bool FitsClassTypeCore(FgGen* g, int type, const char* spec) {
     if (!(s->typeParamIndex < 0 && s->typeArgs == NULL && BaseKindOfType(type) == KindObj && (type & TypeNone) == 0)) return false;
     if ((iface = InterfaceOfType(g, type)) != NULL) return streq0(fgSpecSingleName(s), iface);
     return (rc = DeclaredClass(g, spec)) != NULL && ClassIs(ObjClass(g, type), rc->name);
+}
+/* A text for a declaration as `string`: nothing is left to check (not even that it lives) */
+static bool fgIsTextSpec(FgGen* g, const char* spec) {
+    const char* name = fgSpecSingleName(FG_SPEC(spec));
+    return name && streq0(name, "string");
+}
+static bool FitsTextType(FgGen* g, int type, const char* spec) {
+    return BaseKindOfType(type) == KindStr && (type & TypeNone) == 0 && !(FG_SPEC(spec)->nonNull && IsNullable(type)) && FG_SPEC(spec)->typeParamIndex < 0 && fgIsTextSpec(g, spec);
 }
 static bool FitsClassType(FgGen* g, int type, const char* spec) {
     return FG_SPEC(spec)->nonNull ? !IsNullable(type) && type != TypeUndefined && FitsClassTypeCore(g, type, spec) : FitsClassTypeCore(g, type, spec);

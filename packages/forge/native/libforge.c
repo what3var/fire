@@ -1122,13 +1122,47 @@ void fcBufPut(FcBuf* b, const char* s, size_t n) {
 }
 void fcBufStr(FcBuf* b, const char* s) { fcBufPut(b, s, strlen(s)); }
 void fcBufChar(FcBuf* b, char c) { fcBufPut(b, &c, 1); }
+/* What nearly every format of the generator is made of - text, %s, %d, %% - without vsnprintf (a fifth of its time); as vsnprintf: the length of the whole, what
+ * fits written with a 0 behind it. -1: the format has more than that. */
+static int fcFmtPlain(char* out, size_t cap, const char* fmt, va_list ap) {
+    size_t n = 0;
+    for (;;) {
+        const char* s = fmt;
+        char number[16];
+        size_t k;
+        while (*fmt && *fmt != '%') fmt++;
+        k = (size_t)(fmt - s);
+        if (k) { if (n + k < cap) memcpy(out + n, s, k); n += k; }
+        if (!*fmt) break;
+        if (fmt[1] == 's') { s = va_arg(ap, const char*); if (!s) s = "(null)"; k = strlen(s); }
+        else if (fmt[1] == 'd') {
+            int v = va_arg(ap, int);
+            unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+            char* p = number + sizeof number;
+            do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+            if (v < 0) *--p = '-';
+            s = p; k = (size_t)(number + sizeof number - p);
+        }
+        else if (fmt[1] == '%') { s = "%"; k = 1; }
+        else return -1;
+        if (k) { if (n + k < cap) memcpy(out + n, s, k); n += k; }
+        fmt += 2;
+    }
+    if (n < cap) out[n] = 0;
+    return n > 0x7FFFFFFE ? -1 : (int)n;
+}
 void fcBufFmt(FcBuf* b, const char* fmt, ...) {
     char small[256];
     va_list ap;
     int n;
     va_start(ap, fmt);
-    n = vsnprintf(small, sizeof small, fmt, ap);
+    n = fcFmtPlain(small, sizeof small, fmt, ap);
     va_end(ap);
+    if (n < 0) {
+        va_start(ap, fmt);
+        n = vsnprintf(small, sizeof small, fmt, ap);
+        va_end(ap);
+    }
     if (n < 0) return;
     if ((size_t)n < sizeof small) { fcBufPut(b, small, (size_t)n); return; }
     {
@@ -1389,19 +1423,24 @@ void fcScratchReleaseOwned(FcCtx* owner, FcScratch* s) {
 const char* fcStrN(FcCtx* c, const char* s, size_t n) { char* d = (char*)fcAlloc(c, n + 1); if (n) memcpy(d, s, n); d[n] = 0; return d; }
 const char* fcStr(FcCtx* c, const char* s) { return s ? fcStrN(c, s, strlen(s)) : NULL; }
 const char* fcFmt(FcCtx* c, const char* fmt, ...) {
-    FcBuf b = {0};
+    char small[512];
     va_list ap;
     int n;
     va_start(ap, fmt);
-    n = vsnprintf(NULL, 0, fmt, ap);
+    n = fcFmtPlain(small, sizeof small, fmt, ap);
     va_end(ap);
+    if (n < 0) {
+        va_start(ap, fmt);
+        n = vsnprintf(small, sizeof small, fmt, ap);
+        va_end(ap);
+    }
     if (n < 0) return "";
+    if ((size_t)n < sizeof small) return fcStrN(c, small, (size_t)n);
     {
         char* d = (char*)fcAlloc(c, (size_t)n + 1);
         va_start(ap, fmt);
         vsnprintf(d, (size_t)n + 1, fmt, ap);
         va_end(ap);
-        (void)b;
         return d;
     }
 }
@@ -5418,7 +5457,10 @@ static int fcDictCount(const FcDict* d) { return d->used - d->freeCount; }
 
 static uint32_t fcDictHashOf(const FcDict* d, const void* key) {
     uint32_t h;
-    if (d->kind == FC_KEY_STR) h = fbHash((const char*)key, strlen((const char*)key));
+    if (d->kind == FC_KEY_STR) {   /* (fbHash, without a walk for the length first) */
+        const uint8_t* p = (const uint8_t*)key;
+        for (h = 2166136261u; *p; p++) { h ^= *p; h *= 16777619u; }
+    }
     else if (d->kind == FC_KEY_PTR) { uintptr_t p = (uintptr_t)key; h = (uint32_t)(p ^ (p >> 17) ^ (p >> 33)) * 2654435761u; }
     else h = d->hash(key);
     return h ? h : 1;
@@ -5457,6 +5499,8 @@ static void** fcDictRef(const FcDict* d, const void* key) {
     int at = fcDictFind(d, key, fcDictHashOf(d, key));
     return at < 0 ? NULL : &d->entries[d->index[at]].value;
 }
+/* (the same key asked of several dictionaries of texts: hashed once, fcDictHashOf) */
+static bool fcDictHasHashed(const FcDict* d, const void* key, uint32_t h) { return fcDictFind(d, key, h) >= 0; }
 static bool fcDictHas(const FcDict* d, const void* key) { return key && fcDictFind(d, key, fcDictHashOf(d, key)) >= 0; }
 static void* fcDictGet(const FcDict* d, const void* key) { void** v = key ? fcDictRef(d, key) : NULL; return v ? *v : NULL; }
 /* TryGetValue */
@@ -38662,7 +38706,10 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         if (rr->unitChecks && fcDictTry(rr->unitChecks, expr, &demand)) EmitCheckUnitIfNeeded(cm, (const char*)demand);
         if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->native != NULL) EmitNativeGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->native, ((FcLocalGuard*)guard)->what);
         else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard) && ((FcLocalGuard*)guard)->whole) EmitResultTyping(cm, ((FcLocalGuard*)guard)->type);
-        else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
+        else if (rr->localGuards && fcDictTry(rr->localGuards, expr, &guard)) {
+            if (rr->typeNotes && ((FcLocalGuard*)guard)->aliveOnly && CH_->len == made && made > from) NoteType(cm, expr);   /* (its class is proven: the check changes nothing of it) */
+            EmitLocalGuard(cm, ((FcLocalGuard*)guard)->type, ((FcLocalGuard*)guard)->what, ((FcLocalGuard*)guard)->aliveOnly, ((FcLocalGuard*)guard)->computed, ((FcLocalGuard*)guard)->unitless);
+        }
         /* (a call through `undefined lambda<...>` whose result is used: what the lambda gave is discarded) */
         if (rr->discardedResults && fcDictHas(rr->discardedResults, expr)) { E_op(cm, OP_Pop); EmitLoadConst(cm, fcMakeUndefined(c)); }
         /* (not after a guard or a conversion: what comes out of it the generator knows from that) */
@@ -43868,6 +43915,8 @@ typedef struct FgFunc {
     FcDict* allocates;          /* HashSet<int>: the addresses of the instructions that may allocate and enter no fire function (NoteAllocation), NULL: none */
     FcDict* guardAddr;          /* int slot -> int addr */
     int* indexOf; int indexOfLen;   /* address -> index + 1 (0: no instruction there) */
+    FcDict* skipsAt;            /* the operations of a statement a `resume` leaves that have a test (resumed.c StubSkip); NULL: none */
+    int settledAt;              /* g->version + 1 when the code was made and nothing it is made from changed on the way: as long as that stays, it is what a new round would make (0: none) */
     FcDict* targets;            /* HashSet<int> */
     FcDict* scalars;            /* SortedDictionary<string,string> (ordinal; sorted when enumerated) */
     FgFlow** entry;
@@ -44131,6 +44180,7 @@ struct FgGen {
     bool deadPasses;          /* ClassGuard: a destroyed object passes (the loop variable of `foreach`) */
     FcList* stepStubs;          /* (the instruction that is written: its FgStub*, NULL: none are made) */
     const struct FcResumeAt* stepPlace;   /* its ResumeAt, NULL: none */
+    int stepAt;                 /* (its address) */
     const char* stepNever;      /* (it cannot throw, SkipNever: its name, else NULL) */
     const char* stepTo;         /* where its value goes on (NULL: at its end) */
     int stubCount;
@@ -44233,6 +44283,9 @@ struct FgGen {
     FcDict* rtCands;            /* "class\x01name\x01argc" -> FgCands* */
     FcDict* specCache;          /* text -> FgSpec* */
     FcDict* condCache;          /* text -> FgCond* */
+    FcDict* instances;          /* FcRtClass* -> FcList of FgClassInfo*: InstancesOf, for instancesAt classes of classList */
+    int instancesAt;
+    FcDict* standAlone;         /* an import and all of them -> 1/2: NativesStandAlone (no/yes) */
     FcDict* nativeImportOf;     /* native -> import key */
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */
     /* the flow states of the chunk that is being generated (in its scratch, fgFlowAlloc; this arena only without one) */
@@ -44372,10 +44425,19 @@ static FcList* fgKeys(FcCtx* c, const FcDict* d) {
 }
 
 /* ---- sets and maps of ints: the int as the key text ---- */
-static bool fgISetHas(FcCtx* c, const FcDict* d, int v) { char k[16]; (void)c; snprintf(k, sizeof k, "%d", v); return fcDictHas(d, k); }
-static bool fgISetAdd(FcCtx* c, FcDict* d, int v) { char k[16]; snprintf(k, sizeof k, "%d", v); if (fcDictHas(d, k)) return false; fcDictPut(d, fcStr(c, k), (void*)1); return true; }
-static bool fgIMapTry(const FcDict* d, int key, void** value) { char k[16]; snprintf(k, sizeof k, "%d", key); return fcDictTry(d, k, value); }
-static void fgIMapPut(FcCtx* c, FcDict* d, int key, void* value) { char k[16]; void** at; snprintf(k, sizeof k, "%d", key); at = fcDictRef(d, k); if (at) *at = value; else fcDictPut(d, fcStr(c, k), value); }
+/* (snprintf "%d", which was a twentieth of the whole generation) */
+static const char* fgIntKey(char* k, int v) {
+    char* p = k + 15;
+    unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+    *p = 0;
+    do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+    if (v < 0) *--p = '-';
+    return p;
+}
+static bool fgISetHas(FcCtx* c, const FcDict* d, int v) { char k[16]; (void)c; return fcDictCount(d) != 0 && fcDictHas(d, fgIntKey(k, v)); }
+static bool fgISetAdd(FcCtx* c, FcDict* d, int v) { char b[16]; const char* k = fgIntKey(b, v); if (fcDictHas(d, k)) return false; fcDictPut(d, fcStr(c, k), (void*)1); return true; }
+static bool fgIMapTry(const FcDict* d, int key, void** value) { char k[16]; return fcDictTry(d, fgIntKey(k, key), value); }
+static void fgIMapPut(FcCtx* c, FcDict* d, int key, void* value) { char b[16]; void** at; const char* k = fgIntKey(b, key); at = fcDictRef(d, k); if (at) *at = value; else fcDictPut(d, fcStr(c, k), value); }
 static int fgCmpInt(const void* a, const void* b) { int x = *(const int*)a, y = *(const int*)b; return x < y ? -1 : x > y; }
 /* the ints of a set, in its order (sorted: SortedSet<int>, OrderBy) */
 static int* fgISetItems(FcCtx* c, const FcDict* d, bool sorted, int* count) {
@@ -45135,10 +45197,12 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     FcList* declaring;
     FcList* seen;
     const FcRtClass* rc;
+    uint32_t h;
     int i;
     int was;
     /* (no class of the chain has a method of that name - most of what the dispatchers ask, every class for every name: one empty set for all of them) */
-    for (rc = self; rc && !fcDictHas(rc->methods, name); rc = rc->base) { }
+    h = fcDictHashOf(cache, name);
+    for (rc = self; rc && !fcDictHasHashed(rc->methods, name, h); rc = rc->base) { }
     if (!rc) {
         if (!(r = (FgCands*)fcDictGet(cache, "\x01none"))) {
             int was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
@@ -45151,8 +45215,19 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
         return r;
     }
     /* (the key on the stack: the lookup runs for every call the generator looks at, in every round of the fixpoint - copied into the arena only when new) */
-    n = snprintf(small, sizeof small, "%p\x01%s\x01%d", (const void*)self, name, argc);
-    key = n >= 0 && (size_t)n < sizeof small ? small : fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
+    n = (int)strlen(name);
+    if ((size_t)n + 32 < sizeof small) {
+        uintptr_t p = (uintptr_t)self;
+        char number[16];
+        char* to = small;
+        do { *to++ = (char)('a' + (p & 15)); p >>= 4; } while (p);
+        *to++ = '\x01';
+        memcpy(to, name, (size_t)n);
+        to += n;
+        *to++ = '\x01';
+        strcpy(to, fgIntKey(number, argc));
+    }
+    key = (size_t)n + 32 < sizeof small ? small : fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
     if ((r = (FgCands*)fcDictGet(cache, key)) != NULL) return r;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation; the lists for the search too - rare) */
     protos = fcListNew(c); declaring = fcListNew(c); seen = fcListNew(c);
@@ -46331,10 +46406,17 @@ static bool ClassIs(const FcRtClass* rc, const char* name) {
 }
 /* The classes of the program (that are created) an object of type `rc` can be: rc and the classes derived from it. */
 static FcList* InstancesOf(FgGen* g, const FcRtClass* rc) {
-    FcList* l = fcListNew(g->c);
+    FcList* l;
+    void* known;
     int i;
+    if (g->instancesAt != g->classList->count) { fcDictClear(g->instances); g->instancesAt = g->classList->count; }   /* (classes only come) */
+    if (fcDictTry(g->instances, rc, &known)) return fcListCopy(g->c, (FcList*)known);
+    fgPermIn(g);
+    l = fcListNew(g->c);
     for (i = 0; i < g->classList->count; i++) { FgClassInfo* ci = (FgClassInfo*)g->classList->items[i]; if (ClassIs(ci->rc, rc->name)) fcListAdd(g->c, l, ci); }
-    return l;
+    fcDictPut(g->instances, rc, l);
+    fgPermOut(g);
+    return fcListCopy(g->c, l);
 }
 
 static bool VarRef(FgGen* g, const char* key) { return fcDictHas(g->varRef, key); }
@@ -47194,6 +47276,7 @@ static void FieldPlace(FgGen* g, const FcRtClass* rc, int index, int* slot, int*
 static bool MayBeProbed(FgGen* g, const FcRtClass* rc, const char* name);
 static const char* FieldTail(FgGen* g, const char* name, FgFunc* f, const char* list);
 static bool FitsClassType(FgGen* g, int type, const char* spec);
+static bool FitsTextType(FgGen* g, int type, const char* spec);
 static const char* ClassGuard(FgGen* g, const char* value, const char* spec, const char* what, const char* ownerObj, const char* callTArgs, const char* afterText);
 
 /* the type of a declaration is a lambda type */
@@ -47235,7 +47318,8 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     if (requiredType && streq0(obj, "self") && fgIsLambdaSpec(g, requiredType)) requiredType = NULL;   /* (`this.f = x`: its type is known, the compiler has checked the value) */
     /* (the class is proven: what is left of the check is that the object is not destroyed - SPEC 2.5; its type does not say that) */
     onlyAlive = requiredType && FitsClassType(g, valueType, requiredType);
-    if (onlyAlive) requiredType = NULL;
+    if (onlyAlive || (requiredType && FitsTextType(g, valueType, requiredType))) requiredType = NULL;
+    if (kind != 0 && fgDkIsString(kind) && BaseKindOfType(valueType) == KindStr && (valueType & TypeNone) == 0 && !(fgDkIsNonNull(kind) && IsNullable(valueType))) kind = 0;
     if (NumberFits(g, unit, kind, valueType)) { unit = NULL; kind = 0; }
     declaredKind = fgFieldRequiredKind(rc, name);
     cutWide = kind == 0 && declaredKind != 0 && fgDkTagOf(declaredKind) == TAG_Int && !fgDkKeepsWidth(declaredKind) && g->program->intWidth < 64;
@@ -48458,6 +48542,14 @@ static bool FitsClassTypeCore(FgGen* g, int type, const char* spec) {
     if ((iface = InterfaceOfType(g, type)) != NULL) return streq0(fgSpecSingleName(s), iface);
     return (rc = DeclaredClass(g, spec)) != NULL && ClassIs(ObjClass(g, type), rc->name);
 }
+/* A text for a declaration as `string`: nothing is left to check (not even that it lives) */
+static bool fgIsTextSpec(FgGen* g, const char* spec) {
+    const char* name = fgSpecSingleName(FG_SPEC(spec));
+    return name && streq0(name, "string");
+}
+static bool FitsTextType(FgGen* g, int type, const char* spec) {
+    return BaseKindOfType(type) == KindStr && (type & TypeNone) == 0 && !(FG_SPEC(spec)->nonNull && IsNullable(type)) && FG_SPEC(spec)->typeParamIndex < 0 && fgIsTextSpec(g, spec);
+}
 static bool FitsClassType(FgGen* g, int type, const char* spec) {
     return FG_SPEC(spec)->nonNull ? !IsNullable(type) && type != TypeUndefined && FitsClassTypeCore(g, type, spec) : FitsClassTypeCore(g, type, spec);
 }
@@ -49414,6 +49506,13 @@ static bool ResourceTable(FgGen* g, FcBuf* sb) {
     fcBufStr(sb, "};\n");
     return true;
 }
+/* The code of a function in a round of the fixpoint - not again when nothing has changed since it was made */
+static void RoundChunk(FgGen* g, FgFunc* f) {
+    int before = g->version;
+    if (f->settledAt == before + 1) return;
+    GenerateChunk(g, f);
+    f->settledAt = g->version == before ? before + 1 : 0;
+}
 static const char* Run(FgGen* g) {
     FgFunc* main;
     FcBuf sb = {0};
@@ -49438,12 +49537,12 @@ static const char* Run(FgGen* g) {
     for (round = 0;; round++) {
         int before = g->version;
         if (LibraryRole) KeepOwnModule(g);
-        else GenerateChunk(g, main);
+        else RoundChunk(g, main);
         for (i = 0; i < g->funcs->count; i++) {
             FgFunc* f = (FgFunc*)g->funcs->items[i];
-            if (!LibraryRole) { GenerateChunk(g, f); continue; }
+            if (!LibraryRole) { RoundChunk(g, f); continue; }
             /* a library module keeps every member: one the target cannot translate (fire threads on wasm) becomes a function that fails when it is called */
-            FC_TRY(g->c) { GenerateChunk(g, f); }
+            FC_TRY(g->c) { RoundChunk(g, f); }
             FC_CATCH(g->c) {
                 if (g->c->err.kind != FC_ERR_NATIVE || f->kind == FK_Main) fcRethrow(g->c);
                 f->code = UnsupportedStub(g, f, g->c->err.message);
@@ -51823,14 +51922,20 @@ static FcList* CallLists(FgGen* g, FgFunc* f, FgFlow* st) {
     return l;
 }
 /* an emitter: Action<string> */
-typedef struct FgEmit { void (*fn)(struct FgEmit* e, const char* text); FcBuf* buf; const char* indent; } FgEmit;
+typedef struct FgEmit { void (*fn)(struct FgEmit* e, const char* text); FcBuf* buf; const char* indent; bool cold; } FgEmit;   /* (cold: the way out of something that unwinds) */
 static void fgEmitLine(FgEmit* e, const char* text) { if (e->buf) { fcBufStr(e->buf, e->indent ? e->indent : ""); fcBufStr(e->buf, text); fcBufChar(e->buf, '\n'); } }
-static FgEmit fgEmitTo(FcBuf* buf, const char* indent) { FgEmit e; e.fn = fgEmitLine; e.buf = buf; e.indent = indent; return e; }
+static FgEmit fgEmitTo(FcBuf* buf, const char* indent) { FgEmit e; e.fn = fgEmitLine; e.buf = buf; e.indent = indent; e.cold = false; return e; }
 /* (every emitter copies the line: the text lives in the chunk's scratch, FG_TMP) */
 #define EMIT(e, ...) (e)->fn((e), fcFmt(FG_TMP, __VA_ARGS__))
 #define EMITS(e, text) (e)->fn((e), (text))
-/* Leaving a scope: its temporaries first (they are the youngest), then the scope's own list. */
+/* Leaving a scope: its temporaries first (they are the youngest), then the scope's own list. (On the way out of an exception the size counts: one call.) */
 static void EmitLeave(FgGen* g, FgFunc* f, int scopeId, FgEmit* emit) {
+    if (emit->cold) {
+        bool temps = fgISetHas(g->c, f->needsList, TempOf(scopeId)), own = fgISetHas(g->c, f->needsList, scopeId);
+        if (temps && own) EMIT(emit, "leaveBoth(&%s, &%s);", ListName(g, TempOf(scopeId)), ListName(g, scopeId));
+        else if (temps || own) EMIT(emit, "leaveCold(&%s);", ListName(g, temps ? TempOf(scopeId) : scopeId));
+        return;
+    }
     if (fgISetHas(g->c, f->needsList, TempOf(scopeId))) EMIT(emit, "leaveT(&%s);", ListName(g, TempOf(scopeId)));
     if (fgISetHas(g->c, f->needsList, scopeId)) EMIT(emit, "leave(&%s);", ListName(g, scopeId));
 }
@@ -51983,7 +52088,12 @@ static FcDict* fgIdentifiers(FgGen* g, const char* text) {
             const char* s = p;
             bool boundary = s == text || !((s[-1] >= 'A' && s[-1] <= 'Z') || (s[-1] >= 'a' && s[-1] <= 'z') || (s[-1] >= '0' && s[-1] <= '9') || s[-1] == '_' || (unsigned char)s[-1] >= 0x80);
             while ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_') p++;
-            if (boundary && !((unsigned char)*p >= 0x80)) fcSetAdd(set, fcStrN(g->c, s, (size_t)(p - s)));
+            if (boundary && !((unsigned char)*p >= 0x80)) {
+                char name[64];
+                size_t n = (size_t)(p - s);
+                if (n < sizeof name) { memcpy(name, s, n); name[n] = 0; if (fcDictHas(set, name)) continue; }   /* (most of them: no copy) */
+                fcSetAdd(set, fcStrN(g->c, s, n));
+            }
         } else p++;
     }
     return set;
@@ -52822,55 +52932,33 @@ static const char* PointerArgs(FgGen* g, const char* code) {
     return fcBufDone(g->c, &b);
 }
 static void PointerArgsTo(const char* code, FcBuf* out) {
-    static const char* const one[] = { "leafAlive", "destroyedError", "retain", "release", "truthy", "objAt", "ctorEnd" };
-    static const char* const two[] = { "adopt", "hoistFrom", "transferTree", "finishArgs", "claimToList" };
+    static const struct { const char* name; int n; bool list; } fns[] = {   /* (list: `f(v, ...`, else `f(v)`) */
+        { "leafAlive", 9, false }, { "destroyedError", 14, false }, { "retain", 6, false }, { "release", 7, false }, { "truthy", 6, false }, { "objAt", 5, false }, { "ctorEnd", 7, false },
+        { "adopt", 5, true }, { "hoistFrom", 9, true }, { "transferTree", 12, true }, { "finishArgs", 10, true }, { "claimToList", 11, true },
+    };
     const char* p = code;
+    const char* from = code;   /* (the text up to here is written) */
     fcBufStr(out, "");
-    while (*p) {
-        bool matched = false;
-        if (fgIsIdChar(*p) && (p == code || !fgIsIdChar(p[-1]))) {
-            size_t k;
-            const char* e = p;
-            while (fgIsIdChar(*e)) e++;
-            if (*e != '(') { fcBufPut(out, p, (size_t)(e - p)); p = e; continue; }   /* (no call: most of the C) */
-            for (k = 0; k < sizeof one / sizeof one[0] && !matched; k++) {
-                size_t n = strlen(one[k]);
-                const char* q;
-                if (strncmp(p, one[k], n) != 0 || p[n] != '(') continue;
-                q = p + n + 1;
-                if (!fgIsIdStart(*q)) continue;
-                while (fgIsIdChar(*q)) q++;
-                if (*q != ')') continue;
-                fcBufFmt(out, "%sP(&", one[k]);
-                fcBufPut(out, p + n + 1, (size_t)(q - (p + n + 1)));
-                fcBufChar(out, ')');
-                p = q + 1;
-                matched = true;
-            }
-            for (k = 0; k < sizeof two / sizeof two[0] && !matched; k++) {
-                size_t n = strlen(two[k]);
-                const char* q;
-                if (strncmp(p, two[k], n) != 0 || p[n] != '(') continue;
-                q = p + n + 1;
-                if (!fgIsIdStart(*q)) continue;
-                while (fgIsIdChar(*q)) q++;
-                if (q[0] != ',' || q[1] != ' ') continue;
-                fcBufFmt(out, "%sP(&", two[k]);
-                fcBufPut(out, p + n + 1, (size_t)(q - (p + n + 1)));
-                fcBufStr(out, ", ");
-                p = q + 2;
-                matched = true;
-            }
-            if (!matched) { fcBufPut(out, p, (size_t)(e - p)); p = e; }
-            continue;
-        }
-        {
-            const char* e = p + 1;
-            while (*e && !fgIsIdChar(*e)) e++;
-            fcBufPut(out, p, (size_t)(e - p));
-            p = e;
-        }
+    while ((p = strchr(p, '(')) != NULL) {
+        const char* name = p++;
+        const char* e;
+        const char* q = p;
+        size_t k;
+        int n;
+        while (name > code && fgIsIdChar(name[-1])) name--;
+        n = (int)(p - 1 - name);
+        if (n < 5 || n > 14 || !fgIsIdStart(*q)) continue;
+        for (k = 0; k < sizeof fns / sizeof fns[0]; k++) if (fns[k].n == n && memcmp(name, fns[k].name, (size_t)n) == 0) break;
+        if (k == sizeof fns / sizeof fns[0]) continue;
+        while (fgIsIdChar(*q)) q++;
+        if (fns[k].list ? q[0] != ',' || q[1] != ' ' : *q != ')') continue;
+        e = p;
+        fcBufPut(out, from, (size_t)(p - 1 - from));
+        fcBufStr(out, "P(&");
+        from = e;
+        p = q;
     }
+    fcBufStr(out, from);
 }
 
 /* ---- `#line` ---- */
@@ -53143,7 +53231,7 @@ static void ReleaseScopes(FgGen* g, FgFunc* f, FgFlow* st, int fromCount, int do
         vars = ScopeVariables(g, f, id, locals);
         for (k = 0; k < vars->count; k++) {
             const char* v = (const char*)vars->items[k];
-            if (VarRef(g, VarKey(g, f, v))) EMIT(emit, reset ? "release(%s); %s = Undef();" : "release(%s);", v, v);
+            if (VarRef(g, VarKey(g, f, v))) EMIT(emit, emit->cold ? (reset ? "releaseCounted(%s); %s = Undef();" : "releaseCounted(%s);") : reset ? "release(%s); %s = Undef();" : "release(%s);", v, v);
         }
     }
 }
@@ -53208,6 +53296,7 @@ static const char* ExitLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals) {
     void* v;
     int id;
     fcBufStr(&body, "");
+    e.cold = !fgIsTop(f);   /* (the end of the main program goes through its exits as well) */
     if (st->scopeCount > downTo) {
         FgFlow* outer;
         ReleaseScopes(g, f, st, st->scopeCount, st->scopeCount - 1, local != NULL || st->region != NULL, locals, &e, NULL);
@@ -53236,7 +53325,8 @@ static const char* ExitLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals) {
  *
  * throwValue comes back with the state g_unwind on (UW_RESUMED), as if the exception passed: the test the code has behind an operation that can throw anyway leads
  * out of the normal way, to a stub at the end of the function. In a statement (RP_Skip) that goes on where the statement is over: one stub for all its tests that release
- * the same (StubSkip). For the program's flow the place behind the statement is one more target of each of its operations (SkipEdge): what stands on the stack below it is
+ * the same (StubSkip). For the program's flow the place behind the statement is one more target of each of its operations that has a test (SkipEdge; which have one the
+ * round before has found - FgFunc.skipsAt, it only grows - so a statement in which nothing throws has no such place behind it): what stands on the stack below it is
  * in its slots there, and the code knows nothing that the operations in between made or proved. Elsewhere the stub stores what the place has now - a constant the compiler
  * noted (ResumeAt, compiler.c PlaceValue) - and goes on behind the operation (RP_Value, RP_Local), or throws the same exception once more (RP_Again: the place needs a
  * value and its type has none), or leaves a setter with that state (RP_Leave). So a program without a `resume` has the same C as ever, and one with it nothing more where
@@ -53274,6 +53364,13 @@ static const char* StubSkip(FgGen* g, FgFunc* f, const FgFlow* st, const char* e
     if (g->stepNever) fcThrow(g->c, FC_ERR_NOTSUPPORTED, 0, 0, NULL, fcFmt(g->c, "internal error: an operation that never throws (%s) has a test in %s", g->stepNever, f->name));
     fcBufStr(&post, "");
     if (place->kind == RP_Skip) {
+        if (!f->skipsAt || !fgISetHas(g->c, f->skipsAt, g->stepAt)) {   /* (the edge is there from the next round on) */
+            fgPermIn(g);
+            if (!f->skipsAt) f->skipsAt = fcDictNew(g->c, FC_KEY_STR);
+            fgISetAdd(g->c, f->skipsAt, g->stepAt);
+            fgPermOut(g);
+            g->version++;
+        }
         for (k = 0; k < keeps && k < 64; k++) {
             if (((st->scalar >> k) & 1) != 0)
                 fcBufFmt(&post, "%s = %s; ", SlotName(g, st->region, k), ScalarValueOf(g, BaseKindOfType(st->types[k]), UnitOfType(st->types[k]), ScalarName(g, f, (FgFlow*)st, k)));
@@ -53359,13 +53456,14 @@ static bool StubBack(FgGen* g, const char* label) {
 static const char* StubTest(FgGen* g, const char* label) { return fcFmt(g->c, StubBack(g, label) ? "FIRE_UWR(%s);" : "FIRE_UW(%s);", label); }
 static const char* StubGoto(FgGen* g, const char* label) { return StubBack(g, label) ? fcFmt(g->c, "goto %s; %s_b:;", label, label) : fcFmt(g->c, "goto %s;", label); }
 
-static FcList* StubsBegin(FgGen* g, FcChunk* chunk, const FgInstr* ins, const FgFlow* st, FcBuf* sb, FgFlow** pre) {
+static FcList* StubsBegin(FgGen* g, const FgFunc* f, FcChunk* chunk, const FgInstr* ins, const FgFlow* st, FcBuf* sb, FgFlow** pre) {
     const FcResumeAt* place = fcChunkResumeAt(chunk, ins->next);   /* (the place of an instruction: the one whose end it reaches) */
     g->stepPlace = place;
     g->stepTo = NULL;
     g->stepNever = SkipNever(ins) ? fgOpName(ins->op) : NULL;
     g->stepStubs = sb ? fcListNew(g->c) : NULL;
-    if (place && place->kind == RP_Skip && g->stepNever == NULL) *pre = fgFlowClone(g, st);
+    g->stepAt = ins->addr;
+    if (place && place->kind == RP_Skip && f->skipsAt && fgISetHas(g->c, f->skipsAt, ins->addr)) *pre = fgFlowClone(g, st);
     return g->stepStubs;
 }
 /* the number of a constant in C (undefined: 0) */
@@ -53443,9 +53541,8 @@ static void StubsEnd(FgGen* g, FgFunc* f, FcChunk* chunk, FgFlow* st, FcBuf* sb,
     fcBufFmt(sb, "U%d_e: FIRE_UNUSED_LABEL;\n", first);
 }
 static void StubText(const FgStub* s, FcBuf* out) {
-    fcBufFmt(out, "U%d: FIRE_UNUSED_LABEL;\n    if (g_unwind.kind != UW_RESUMED) goto %s;\n", s->id, s->exit);
-    if (s->again) { fcBufFmt(out, "    resumedAgain(); goto %s;\n", s->exit); return; }
-    fcBufStr(out, "    resumedGo();\n");
+    if (s->again) { fcBufFmt(out, "U%d: FIRE_UNUSED_LABEL;\n    if (g_unwind.kind == UW_RESUMED) resumedAgain();\n    goto %s;\n", s->id, s->exit); return; }
+    fcBufFmt(out, "U%d: FIRE_UNUSED_LABEL;\n    if (!resumedTo()) goto %s;\n", s->id, s->exit);
     if (s->fix && *s->fix) fcBufFmt(out, "    %s\n", s->fix);
     if (s->post && *s->post) fcBufFmt(out, "    %s\n", s->post);
     if (s->arrays && *s->arrays) fcBufFmt(out, "   %s\n", s->arrays);
@@ -53813,6 +53910,7 @@ static bool GuardTopProven(const FgFlow* st, const FgInstr* ins) {
             default: return false;
         }
     }
+    if (fgDkIsString(declared)) return KindOfType(type) == KindStr;
     switch (KindOfDeclared(declared)) {
         case KindInt: return IsNarrowIntType(type) && !fgDkKeepsWidth(declared);
         case KindFloat: return KindOfType(type) == KindFloat;
@@ -53913,7 +54011,14 @@ static void RefineByNote(FgGen* g, FgFunc* f, const FcChunk* chunk, const FgInst
     /* (a value the next instruction throws away is not always in its slot) */
     if (g->typeAssert && sb && ((st->scalar >> k) & 1) == 0 && !(ins->next < chunk->len && chunk->code[ins->next] == OP_Pop))
         AssertNotedType(g, f, note, st->alias[k] ? st->alias[k] : SlotName(g, st->region, k), ins->next, sb);
-    if (st->types[k] != TypeUnknown || (type = NotedType(g, note)) == TypeUnknown) return;
+    if ((type = NotedType(g, note)) == TypeUnknown) return;
+    if (st->types[k] != TypeUnknown) {   /* (never undefined - a `defined` field, which the generator knows by what is stored in it: that it says too) */
+        if (note->defined && IsNullable(st->types[k]) && (st->types[k] & TypeNone) == 0 && BaseKindOfType(st->types[k]) == BaseKindOfType(type) && (((st->scalar >> k) & 1) == 0)) {
+            if ((st->types[k] & CutBit) != 0) st->types[k] = (st->types[k] & ~CutBit) | NarrowBit;
+            st->types[k] &= ~NullableBit;
+        }
+        return;
+    }
     st->types[k] = type;
     if (IsPlainType(type)) st->refs &= ~(1ULL << k);
 }
@@ -53945,7 +54050,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     LamBefore(g, f, chunk, ins, st);
     {
         bool plainOperands = fgPlainAt(st->types, before - 1) && fgPlainAt(st->types, before - 2);
-        if (ResumeOn) stubs = StubsBegin(g, chunk, ins, st, sb, &pre);
+        if (ResumeOn) stubs = StubsBegin(g, f, chunk, ins, st, sb, &pre);
         result = StepCore(g, f, chunk, ins, st, sb, locals);
         if (fgOomPolls(g)) NoteAllocation(g, f, ins, st, before, plainOperands);
     }
@@ -58334,7 +58439,7 @@ static const FgRareCall fgRareCalls[] = {
 /* (what never throws, runs no fire code and looks at no frame - besides the names of TraceCannotThrow) */
 static bool fgTrQuiet(const char* p, size_t n) {
     static const char* const quiet[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "Char", "WordV", "EnumV", "StrV", "FIRE_LIKELY", "FIRE_UNLIKELY", "FIRE_UW", "FIRE_UWR",
-        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain" };
+        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "objLive", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain" };
     size_t k;
     for (k = 0; k < sizeof quiet / sizeof quiet[0]; k++) if (strlen(quiet[k]) == n && memcmp(quiet[k], p, n) == 0) return true;
     return false;
@@ -60162,8 +60267,7 @@ static FcList* fgNativeCImports(FgGen* g) {
     }
     return result;
 }
-static bool NativesStandAlone(FgGen* g, const char* import) {
-    FcList* imports = fgNativeCImports(g);
+static bool fgNativesApart(FgGen* g, const char* import, FcList* imports) {
     const char *own, *ownPrefix;
     bool has = false;
     int i;
@@ -60180,6 +60284,21 @@ static bool NativesStandAlone(FgGen* g, const char* import) {
         if (*ownPrefix && strstr(fgNativeCText(g, other), ownPrefix)) return false;
     }
     return true;
+}
+static bool NativesStandAlone(FgGen* g, const char* import) {   /* (it searches the texts of all natives: asked for every call of one, answered once) */
+    FcList* imports = fgNativeCImports(g);
+    FcBuf key = {0};
+    const char* k;
+    void* known;
+    bool apart;
+    int i;
+    fcBufStr(&key, import);
+    for (i = 0; i < imports->count; i++) fcBufFmt(&key, "\n%s", (const char*)imports->items[i]);
+    k = fcBufDone(g->c, &key);
+    if (fcDictTry(g->standAlone, k, &known)) return known == (void*)2;
+    apart = fgNativesApart(g, import, imports);
+    fcDictPut(g->standAlone, k, apart ? (void*)2 : (void*)1);
+    return apart;
 }
 
 /* The unit the natives in C of an import go to: their own when they stand alone, else the one they share with the others. */
@@ -60602,7 +60721,7 @@ static void xE(FgSC* x, const char* text) {
     fcBufFmt(sb, "    %s\n", text);
 }
 static void xEmitFn(FgEmit* e, const char* text) { xE((FgSC*)e->buf, text); }
-static FgEmit xEmitter(FgSC* x) { FgEmit e; e.fn = xEmitFn; e.buf = (FcBuf*)x; e.indent = NULL; return e; }
+static FgEmit xEmitter(FgSC* x) { FgEmit e; e.fn = xEmitFn; e.buf = (FcBuf*)x; e.indent = NULL; e.cold = false; return e; }
 #define E(...) xE(x, fcFmt(FG_TMP, __VA_ARGS__))   /* (xE copies the line) */
 #define ES(text) xE(x, (text))
 static const char* xS(FgSC* x, int k) {
@@ -61206,7 +61325,7 @@ static const char* xKnownArray(FgSC* x, int k, int elem) {
 static bool xForeachElement(FgSC* x);   /* (cppgenerator8.c) */
 /* an emitter that prefixes its lines */
 static void xEmitPrefixFn(FgEmit* e, const char* text) { FgSC* x = (FgSC*)e->buf; xE(x, fcFmt(FG_TMP, "%s%s", e->indent, text)); }
-static FgEmit xEmitterPrefix(FgSC* x, const char* prefix) { FgEmit e; e.fn = xEmitPrefixFn; e.buf = (FcBuf*)x; e.indent = prefix; return e; }
+static FgEmit xEmitterPrefix(FgSC* x, const char* prefix) { FgEmit e; e.fn = xEmitPrefixFn; e.buf = (FcBuf*)x; e.indent = prefix; e.cold = false; return e; }
 static FgStep fgStepEnd(const FgEdges* edges) { FgStep r; memset(&r, 0, sizeof r); if (edges) { r.extra = edges->items; r.extraCount = edges->count; } return r; }
 static FgStep fgStepJump(int target, bool fallsThrough) { FgStep r; memset(&r, 0, sizeof r); r.hasJump = true; r.jumpTarget = target; r.fallsThrough = fallsThrough; return r; }
 
@@ -61322,7 +61441,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             if (!(ofThis && st->selfAlive)) E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", o, xThrower(x, fcFmt(g->c, "destroyedError(%s);", o)));
             if (ofThis) g->selfAliveAfter = 1;
             g->neutralAfter = true;
-            SetScalar(d - 1, ct, CFieldRead(g, cfield, fcFmt(g->c, "objAt(%s)", o)));
+            SetScalar(d - 1, ct, CFieldRead(g, cfield, fcFmt(g->c, "objLive(%s)", o)));
             return Next();
         }
         {
@@ -63731,11 +63850,11 @@ static FgStep xGetField(FgSC* x) {
     fieldOwner = ObjSlot(d - 1) ? ObjClass(g, Ty(d - 1)) : NULL;
     if (ObjSlot(d - 1) && (fieldIndex = DirectFieldIndex(g, ObjClass(g, Ty(d - 1)), field, f)) >= 0) {
         const char* gfObj = SR(d - 1);
-        const char* read = FieldRead(g, ObjClass(g, Ty(d - 1)), fieldIndex, fcFmt(g->c, "objAt(%s)", gfObj));
+        const char* read = FieldRead(g, ObjClass(g, Ty(d - 1)), fieldIndex, fcFmt(g->c, "objLive(%s)", gfObj));
         fieldType = FieldTypeIn(g, fieldOwner, field);
         if (g->usesThreads && RawTypeAt(g, LayoutClass(g, fieldOwner, fieldIndex), fieldIndex) == 0
             && !(KindOfType(fieldType) >= KindInt && KindOfType(fieldType) <= KindBool)) {   /* (a text or a lambda out of the globals' domain: a count of the thread's own) */
-            read = fcFmt(g->c, "fieldTaken(objAt(%s), %s)", gfObj, read);
+            read = fcFmt(g->c, "fieldTaken(objLive(%s), %s)", gfObj, read);
         }
         if (IsNullable(Ty(d - 1))) {
             const char* tail = FieldTail(g, field, f, "NULL");
@@ -63755,7 +63874,7 @@ static FgStep xGetField(FgSC* x) {
         const char* gobj = S(d - 1);
         FgCField plain = GetterField(g, cgetter, gabi->retType);
         if (!(streq0(gobj, "self") && st->selfAlive)) { E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s);", gobj, gobj, gobj); Check(); }
-        if (plain.ok) { SetScalar(d - 1, gabi->retType, CFieldRead(g, plain, fcFmt(g->c, "objAt(%s)", gobj))); return Next(); }
+        if (plain.ok) { SetScalar(d - 1, gabi->retType, CFieldRead(g, plain, fcFmt(g->c, "objLive(%s)", gobj))); return Next(); }
         SetScalar(d - 1, gabi->retType, fcFmt(g->c, "%s(%s)", CName(g, cgetter), gobj));
         Check();
         return Next();
@@ -66243,12 +66362,13 @@ static FgStep StepCore4(FgSC* x) {
             Need(1);
             if (Str(ins->a[0])[0] == '\x07') {   /* (the class is proven: only a destroyed object - SPEC 2.5, the VM's GuardTopType) */
                 const char* s = S(d - 1);
-                ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s);", s, s, s));
+                ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s!leafAlive(%s))) destroyedError(%s);", ObjSlot(d - 1) && !IsNullable(Ty(d - 1)) ? "" : fcFmt(g->c, "%s.kind == K_Class && ", s), s, s));
                 Check();
                 g->kindsKept = true;
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x06') {   /* (`trust x`, a `defined` field that may have no object yet - SPEC 8.10b, the VM's GuardTopType) */
+                if (d <= 64 && Ty(d - 1) != TypeUnknown && (Ty(d - 1) & (TypeNone | NullableBit)) == 0) { g->kindsKept = true; return Next(); }   /* (it is proven) */
                 ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Undefined)) fireError(\"ArgumentException\", %s);", S(d - 1), CString(g, Str(ins->a[1]))));
                 Check();
                 if (d <= 64 && Ty(d - 1) != TypeUnknown && Ty(d - 1) != TypeNone) {
@@ -66297,6 +66417,14 @@ static FgStep StepCore4(FgSC* x) {
                     parsed->nonNull ? "" : fcFmt(g->c, "%s.kind != K_Undefined", s), parsed->nonNull || !*fits ? "" : " && ", *fits ? "!(" : "", fits, *fits ? ")" : "", s, CString(g, parsed->display), CString(g, Str(ins->a[1]))));
                 Check();
                 if (!fits) SetT(d - 1, GuardedType(g, TypesHold, spec, Ty(d - 1)));
+                g->kindsKept = true;
+                return Next();
+            }
+            if (d <= 64 && FitsTextType(g, Ty(d - 1), Str(ins->a[0]))) { g->kindsKept = true; return Next(); }
+            if (d <= 64 && Ty(d - 1) != TypeUndefined && TypesHold && FitsClassType(g, Ty(d - 1), Str(ins->a[0]))) {   /* (the class is proven, as behind \x07) */
+                const char* s = S(d - 1);
+                ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s!leafAlive(%s))) destroyedError(%s);", IsNullable(Ty(d - 1)) ? fcFmt(g->c, "%s.kind == K_Class && ", s) : "", s, s));
+                Check();
                 g->kindsKept = true;
                 return Next();
             }
@@ -71399,7 +71527,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     FG_P(cRet); FG_P(cAbiParams); FG_P(funcDebug); FG_D(dbgLines); FG_D(globalNames); FG_D(overloadSelectors); FG_D(exactCalls); FG_D(ovClassNames); FG_D(ovGenericTests); FG_D(rawType); FG_P(rawLayouts);
     FG_D(foreignClasses); FG_P(usedModules); FG_D(demandedClasses); FG_D(madeBy); FG_D(libDispatchers); FG_D(libFields); FG_D(libFieldAddresses);
     FG_D(externTables); FG_D(libraryClassTables); FG_D(sharedNatives); FG_D(hostImports); FG_D(hostArrays); FG_D(moduleOfSource); FG_D(modules);
-    FG_D(literalClasses); FG_D(reflNativesUsed); FG_D(literalMembers); FG_P(literalChunks); FG_P(instImports); FG_D(bridgeCache); FG_P(jsonFields); FG_D(pointerFuncs); FG_P(rtNames); FG_P(rtIndex); FG_D(rtCands); FG_D(specCache); FG_D(condCache); FG_D(nativeImportOf); FG_P(decodedChunks);
+    FG_D(literalClasses); FG_D(reflNativesUsed); FG_D(literalMembers); FG_P(literalChunks); FG_P(instImports); FG_D(bridgeCache); FG_P(jsonFields); FG_D(pointerFuncs); FG_P(rtNames); FG_P(rtIndex); FG_D(rtCands); FG_D(specCache); FG_D(condCache); FG_P(instances); FG_D(standAlone); FG_D(nativeImportOf); FG_P(decodedChunks);
 #undef FG_D
 #undef FG_P
     g->splitMode = -1;

@@ -316,11 +316,11 @@ static FgStep xGetField(FgSC* x) {
     fieldOwner = ObjSlot(d - 1) ? ObjClass(g, Ty(d - 1)) : NULL;
     if (ObjSlot(d - 1) && (fieldIndex = DirectFieldIndex(g, ObjClass(g, Ty(d - 1)), field, f)) >= 0) {
         const char* gfObj = SR(d - 1);
-        const char* read = FieldRead(g, ObjClass(g, Ty(d - 1)), fieldIndex, fcFmt(g->c, "objAt(%s)", gfObj));
+        const char* read = FieldRead(g, ObjClass(g, Ty(d - 1)), fieldIndex, fcFmt(g->c, "objLive(%s)", gfObj));
         fieldType = FieldTypeIn(g, fieldOwner, field);
         if (g->usesThreads && RawTypeAt(g, LayoutClass(g, fieldOwner, fieldIndex), fieldIndex) == 0
             && !(KindOfType(fieldType) >= KindInt && KindOfType(fieldType) <= KindBool)) {   /* (a text or a lambda out of the globals' domain: a count of the thread's own) */
-            read = fcFmt(g->c, "fieldTaken(objAt(%s), %s)", gfObj, read);
+            read = fcFmt(g->c, "fieldTaken(objLive(%s), %s)", gfObj, read);
         }
         if (IsNullable(Ty(d - 1))) {
             const char* tail = FieldTail(g, field, f, "NULL");
@@ -340,7 +340,7 @@ static FgStep xGetField(FgSC* x) {
         const char* gobj = S(d - 1);
         FgCField plain = GetterField(g, cgetter, gabi->retType);
         if (!(streq0(gobj, "self") && st->selfAlive)) { E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s);", gobj, gobj, gobj); Check(); }
-        if (plain.ok) { SetScalar(d - 1, gabi->retType, CFieldRead(g, plain, fcFmt(g->c, "objAt(%s)", gobj))); return Next(); }
+        if (plain.ok) { SetScalar(d - 1, gabi->retType, CFieldRead(g, plain, fcFmt(g->c, "objLive(%s)", gobj))); return Next(); }
         SetScalar(d - 1, gabi->retType, fcFmt(g->c, "%s(%s)", CName(g, cgetter), gobj));
         Check();
         return Next();

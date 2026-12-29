@@ -1598,8 +1598,7 @@ static FcList* fgNativeCImports(FgGen* g) {
     }
     return result;
 }
-static bool NativesStandAlone(FgGen* g, const char* import) {
-    FcList* imports = fgNativeCImports(g);
+static bool fgNativesApart(FgGen* g, const char* import, FcList* imports) {
     const char *own, *ownPrefix;
     bool has = false;
     int i;
@@ -1616,6 +1615,21 @@ static bool NativesStandAlone(FgGen* g, const char* import) {
         if (*ownPrefix && strstr(fgNativeCText(g, other), ownPrefix)) return false;
     }
     return true;
+}
+static bool NativesStandAlone(FgGen* g, const char* import) {   /* (it searches the texts of all natives: asked for every call of one, answered once) */
+    FcList* imports = fgNativeCImports(g);
+    FcBuf key = {0};
+    const char* k;
+    void* known;
+    bool apart;
+    int i;
+    fcBufStr(&key, import);
+    for (i = 0; i < imports->count; i++) fcBufFmt(&key, "\n%s", (const char*)imports->items[i]);
+    k = fcBufDone(g->c, &key);
+    if (fcDictTry(g->standAlone, k, &known)) return known == (void*)2;
+    apart = fgNativesApart(g, import, imports);
+    fcDictPut(g->standAlone, k, apart ? (void*)2 : (void*)1);
+    return apart;
 }
 
 /* The unit the natives in C of an import go to: their own when they stand alone, else the one they share with the others. */

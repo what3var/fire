@@ -104,6 +104,8 @@ typedef struct FgFunc {
     FcDict* allocates;          /* HashSet<int>: the addresses of the instructions that may allocate and enter no fire function (NoteAllocation), NULL: none */
     FcDict* guardAddr;          /* int slot -> int addr */
     int* indexOf; int indexOfLen;   /* address -> index + 1 (0: no instruction there) */
+    FcDict* skipsAt;            /* the operations of a statement a `resume` leaves that have a test (resumed.c StubSkip); NULL: none */
+    int settledAt;              /* g->version + 1 when the code was made and nothing it is made from changed on the way: as long as that stays, it is what a new round would make (0: none) */
     FcDict* targets;            /* HashSet<int> */
     FcDict* scalars;            /* SortedDictionary<string,string> (ordinal; sorted when enumerated) */
     FgFlow** entry;
@@ -367,6 +369,7 @@ struct FgGen {
     bool deadPasses;          /* ClassGuard: a destroyed object passes (the loop variable of `foreach`) */
     FcList* stepStubs;          /* (the instruction that is written: its FgStub*, NULL: none are made) */
     const struct FcResumeAt* stepPlace;   /* its ResumeAt, NULL: none */
+    int stepAt;                 /* (its address) */
     const char* stepNever;      /* (it cannot throw, SkipNever: its name, else NULL) */
     const char* stepTo;         /* where its value goes on (NULL: at its end) */
     int stubCount;
@@ -469,6 +472,9 @@ struct FgGen {
     FcDict* rtCands;            /* "class\x01name\x01argc" -> FgCands* */
     FcDict* specCache;          /* text -> FgSpec* */
     FcDict* condCache;          /* text -> FgCond* */
+    FcDict* instances;          /* FcRtClass* -> FcList of FgClassInfo*: InstancesOf, for instancesAt classes of classList */
+    int instancesAt;
+    FcDict* standAlone;         /* an import and all of them -> 1/2: NativesStandAlone (no/yes) */
     FcDict* nativeImportOf;     /* native -> import key */
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */
     /* the flow states of the chunk that is being generated (in its scratch, fgFlowAlloc; this arena only without one) */

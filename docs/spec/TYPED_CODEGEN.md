@@ -517,6 +517,27 @@ Eingang behalten müsste: Suchbaum -3 %, Lexer -5 %, regex -4 %, n-Körper -3 %,
 ohne Besitzliste -9 %, dazu ohne den Zähler des Parameters -11 %. Funktionen, die nur diese eine Liste haben, sind aber selten: 2 von 69 bei den Bestellungen, 2 von 22 im Lexer, 1 von 94
 bei regex. Den Zähler wegzulassen hat im Prototyp Programme mit Threads abstürzen lassen (1510, 1800).
 
+**Runde vom 29. Dezember 2026: weniger Code auf den seltenen Wegen, ein schnellerer Generator.** Gemessen an der größten Einheit der Bibliothek `ui`
+(`UI.Separator`, Linux, gcc -O2, mit Threads und `resume`): der Maschinencode, und mit Callgrind die Programme in `tests/bench`.
+
+| | vorher | nachher |
+|---|---|---|
+| Maschinencode der Einheit | 1715 KB | 1562 KB (-9 %) |
+| Rechenzeit des Generators für `ui` (Stichproben, der Stand ohne das Überspringen zu dem mit allem) | 100 % | etwa 71 % |
+| `tests/bench` (Instruktionen) | | `alloc` -0,9 %, `string` -0,5 %, die anderen gleich |
+
+- **`defined`:** Weiß der Beweis der Typprüfung, dass ein Wert nie `undefined` ist, streicht der Generator `undefined` auch aus dem Typ, den er selbst
+  gefunden hat. Eine Klasse oder ein Text, der bewiesen ist, wird am `return`, am Feld und bei `trust` nicht noch einmal geprüft; bei Objekten bleibt die Frage,
+  ob sie leben. Am Eingang einer Funktion bleibt die Prüfung der Parameter: ein Aufrufer kann unbewiesen sein. `ui` hat fast keine `defined` Objekte, dort bringt es nichts.
+- **Lebt das Objekt?** Generation und Markierung eines Slots liegen nebeneinander und werden mit einem Vergleich gelesen (`slotEntryPlain`). Was `leafAlive` eben
+  gesehen hat, fragt der Feldzugriff dahinter nicht noch einmal (`objLive`): ein Thread gibt nur frei, was ihm gehört, und hält die Leseseite bis zum nächsten sicheren Punkt.
+- **Seltene Wege als Aufruf:** die Fehlertexte von `truthy`, `!` und den Einheiten, der abgelaufene Zähler der sicheren Punkte, das Verlassen der Listen beim
+  Abwickeln einer Ausnahme (`leaveCold`, `leaveBoth`) und die Einstiege nach einem `resume` (`resumedTo`). Damit hängt es nicht am Compiler, ob er sie einbettet.
+- **`resume`:** Eine Anweisung, in der nichts werfen kann, bekommt keinen Einstieg mehr (2152 auf 1765 Sprungziele).
+- **Generator:** Eine Funktion, seit deren Erzeugung sich nichts geändert hat, wird in der nächsten Runde nicht noch einmal erzeugt (`RoundChunk`). Dazu kommen
+  Zahlen als Schlüssel und einfache Formate ohne `snprintf` und zwei gemerkte Antworten (`InstancesOf`, `NativesStandAlone`). Das erzeugte C ist Byte für Byte dasselbe.
+- **Verworfen:** `adopt` und `claimToList` immer als Aufruf (kleiner, aber `alloc` +10 % und `string` +3 %). `this` nach einem `resume` als geprüft zu behandeln, brächte 0,35 % und wäre eine Frage an die Sprache.
+
 ### Nicht gemessen
 
 * Zeit statt Instruktionen; clang, MSVC, ARM und die kleinen Ziele; `-i 16` und `-i 32` über alle Fälle; Builds mit `static`, `shared` und Plugins.

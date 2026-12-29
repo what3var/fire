@@ -242,14 +242,20 @@ static FcList* CallLists(FgGen* g, FgFunc* f, FgFlow* st) {
     return l;
 }
 /* an emitter: Action<string> */
-typedef struct FgEmit { void (*fn)(struct FgEmit* e, const char* text); FcBuf* buf; const char* indent; } FgEmit;
+typedef struct FgEmit { void (*fn)(struct FgEmit* e, const char* text); FcBuf* buf; const char* indent; bool cold; } FgEmit;   /* (cold: the way out of something that unwinds) */
 static void fgEmitLine(FgEmit* e, const char* text) { if (e->buf) { fcBufStr(e->buf, e->indent ? e->indent : ""); fcBufStr(e->buf, text); fcBufChar(e->buf, '\n'); } }
-static FgEmit fgEmitTo(FcBuf* buf, const char* indent) { FgEmit e; e.fn = fgEmitLine; e.buf = buf; e.indent = indent; return e; }
+static FgEmit fgEmitTo(FcBuf* buf, const char* indent) { FgEmit e; e.fn = fgEmitLine; e.buf = buf; e.indent = indent; e.cold = false; return e; }
 /* (every emitter copies the line: the text lives in the chunk's scratch, FG_TMP) */
 #define EMIT(e, ...) (e)->fn((e), fcFmt(FG_TMP, __VA_ARGS__))
 #define EMITS(e, text) (e)->fn((e), (text))
-/* Leaving a scope: its temporaries first (they are the youngest), then the scope's own list. */
+/* Leaving a scope: its temporaries first (they are the youngest), then the scope's own list. (On the way out of an exception the size counts: one call.) */
 static void EmitLeave(FgGen* g, FgFunc* f, int scopeId, FgEmit* emit) {
+    if (emit->cold) {
+        bool temps = fgISetHas(g->c, f->needsList, TempOf(scopeId)), own = fgISetHas(g->c, f->needsList, scopeId);
+        if (temps && own) EMIT(emit, "leaveBoth(&%s, &%s);", ListName(g, TempOf(scopeId)), ListName(g, scopeId));
+        else if (temps || own) EMIT(emit, "leaveCold(&%s);", ListName(g, temps ? TempOf(scopeId) : scopeId));
+        return;
+    }
     if (fgISetHas(g->c, f->needsList, TempOf(scopeId))) EMIT(emit, "leaveT(&%s);", ListName(g, TempOf(scopeId)));
     if (fgISetHas(g->c, f->needsList, scopeId)) EMIT(emit, "leave(&%s);", ListName(g, scopeId));
 }
@@ -402,7 +408,12 @@ static FcDict* fgIdentifiers(FgGen* g, const char* text) {
             const char* s = p;
             bool boundary = s == text || !((s[-1] >= 'A' && s[-1] <= 'Z') || (s[-1] >= 'a' && s[-1] <= 'z') || (s[-1] >= '0' && s[-1] <= '9') || s[-1] == '_' || (unsigned char)s[-1] >= 0x80);
             while ((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_') p++;
-            if (boundary && !((unsigned char)*p >= 0x80)) fcSetAdd(set, fcStrN(g->c, s, (size_t)(p - s)));
+            if (boundary && !((unsigned char)*p >= 0x80)) {
+                char name[64];
+                size_t n = (size_t)(p - s);
+                if (n < sizeof name) { memcpy(name, s, n); name[n] = 0; if (fcDictHas(set, name)) continue; }   /* (most of them: no copy) */
+                fcSetAdd(set, fcStrN(g->c, s, n));
+            }
         } else p++;
     }
     return set;
@@ -1241,55 +1252,33 @@ static const char* PointerArgs(FgGen* g, const char* code) {
     return fcBufDone(g->c, &b);
 }
 static void PointerArgsTo(const char* code, FcBuf* out) {
-    static const char* const one[] = { "leafAlive", "destroyedError", "retain", "release", "truthy", "objAt", "ctorEnd" };
-    static const char* const two[] = { "adopt", "hoistFrom", "transferTree", "finishArgs", "claimToList" };
+    static const struct { const char* name; int n; bool list; } fns[] = {   /* (list: `f(v, ...`, else `f(v)`) */
+        { "leafAlive", 9, false }, { "destroyedError", 14, false }, { "retain", 6, false }, { "release", 7, false }, { "truthy", 6, false }, { "objAt", 5, false }, { "ctorEnd", 7, false },
+        { "adopt", 5, true }, { "hoistFrom", 9, true }, { "transferTree", 12, true }, { "finishArgs", 10, true }, { "claimToList", 11, true },
+    };
     const char* p = code;
+    const char* from = code;   /* (the text up to here is written) */
     fcBufStr(out, "");
-    while (*p) {
-        bool matched = false;
-        if (fgIsIdChar(*p) && (p == code || !fgIsIdChar(p[-1]))) {
-            size_t k;
-            const char* e = p;
-            while (fgIsIdChar(*e)) e++;
-            if (*e != '(') { fcBufPut(out, p, (size_t)(e - p)); p = e; continue; }   /* (no call: most of the C) */
-            for (k = 0; k < sizeof one / sizeof one[0] && !matched; k++) {
-                size_t n = strlen(one[k]);
-                const char* q;
-                if (strncmp(p, one[k], n) != 0 || p[n] != '(') continue;
-                q = p + n + 1;
-                if (!fgIsIdStart(*q)) continue;
-                while (fgIsIdChar(*q)) q++;
-                if (*q != ')') continue;
-                fcBufFmt(out, "%sP(&", one[k]);
-                fcBufPut(out, p + n + 1, (size_t)(q - (p + n + 1)));
-                fcBufChar(out, ')');
-                p = q + 1;
-                matched = true;
-            }
-            for (k = 0; k < sizeof two / sizeof two[0] && !matched; k++) {
-                size_t n = strlen(two[k]);
-                const char* q;
-                if (strncmp(p, two[k], n) != 0 || p[n] != '(') continue;
-                q = p + n + 1;
-                if (!fgIsIdStart(*q)) continue;
-                while (fgIsIdChar(*q)) q++;
-                if (q[0] != ',' || q[1] != ' ') continue;
-                fcBufFmt(out, "%sP(&", two[k]);
-                fcBufPut(out, p + n + 1, (size_t)(q - (p + n + 1)));
-                fcBufStr(out, ", ");
-                p = q + 2;
-                matched = true;
-            }
-            if (!matched) { fcBufPut(out, p, (size_t)(e - p)); p = e; }
-            continue;
-        }
-        {
-            const char* e = p + 1;
-            while (*e && !fgIsIdChar(*e)) e++;
-            fcBufPut(out, p, (size_t)(e - p));
-            p = e;
-        }
+    while ((p = strchr(p, '(')) != NULL) {
+        const char* name = p++;
+        const char* e;
+        const char* q = p;
+        size_t k;
+        int n;
+        while (name > code && fgIsIdChar(name[-1])) name--;
+        n = (int)(p - 1 - name);
+        if (n < 5 || n > 14 || !fgIsIdStart(*q)) continue;
+        for (k = 0; k < sizeof fns / sizeof fns[0]; k++) if (fns[k].n == n && memcmp(name, fns[k].name, (size_t)n) == 0) break;
+        if (k == sizeof fns / sizeof fns[0]) continue;
+        while (fgIsIdChar(*q)) q++;
+        if (fns[k].list ? q[0] != ',' || q[1] != ' ' : *q != ')') continue;
+        e = p;
+        fcBufPut(out, from, (size_t)(p - 1 - from));
+        fcBufStr(out, "P(&");
+        from = e;
+        p = q;
     }
+    fcBufStr(out, from);
 }
 
 /* ---- `#line` ---- */
@@ -1562,7 +1551,7 @@ static void ReleaseScopes(FgGen* g, FgFunc* f, FgFlow* st, int fromCount, int do
         vars = ScopeVariables(g, f, id, locals);
         for (k = 0; k < vars->count; k++) {
             const char* v = (const char*)vars->items[k];
-            if (VarRef(g, VarKey(g, f, v))) EMIT(emit, reset ? "release(%s); %s = Undef();" : "release(%s);", v, v);
+            if (VarRef(g, VarKey(g, f, v))) EMIT(emit, emit->cold ? (reset ? "releaseCounted(%s); %s = Undef();" : "releaseCounted(%s);") : reset ? "release(%s); %s = Undef();" : "release(%s);", v, v);
         }
     }
 }
@@ -1627,6 +1616,7 @@ static const char* ExitLabel(FgGen* g, FgFunc* f, FgFlow* st, FcDict* locals) {
     void* v;
     int id;
     fcBufStr(&body, "");
+    e.cold = !fgIsTop(f);   /* (the end of the main program goes through its exits as well) */
     if (st->scopeCount > downTo) {
         FgFlow* outer;
         ReleaseScopes(g, f, st, st->scopeCount, st->scopeCount - 1, local != NULL || st->region != NULL, locals, &e, NULL);
@@ -1954,6 +1944,7 @@ static bool GuardTopProven(const FgFlow* st, const FgInstr* ins) {
             default: return false;
         }
     }
+    if (fgDkIsString(declared)) return KindOfType(type) == KindStr;
     switch (KindOfDeclared(declared)) {
         case KindInt: return IsNarrowIntType(type) && !fgDkKeepsWidth(declared);
         case KindFloat: return KindOfType(type) == KindFloat;
@@ -2054,7 +2045,14 @@ static void RefineByNote(FgGen* g, FgFunc* f, const FcChunk* chunk, const FgInst
     /* (a value the next instruction throws away is not always in its slot) */
     if (g->typeAssert && sb && ((st->scalar >> k) & 1) == 0 && !(ins->next < chunk->len && chunk->code[ins->next] == OP_Pop))
         AssertNotedType(g, f, note, st->alias[k] ? st->alias[k] : SlotName(g, st->region, k), ins->next, sb);
-    if (st->types[k] != TypeUnknown || (type = NotedType(g, note)) == TypeUnknown) return;
+    if ((type = NotedType(g, note)) == TypeUnknown) return;
+    if (st->types[k] != TypeUnknown) {   /* (never undefined - a `defined` field, which the generator knows by what is stored in it: that it says too) */
+        if (note->defined && IsNullable(st->types[k]) && (st->types[k] & TypeNone) == 0 && BaseKindOfType(st->types[k]) == BaseKindOfType(type) && (((st->scalar >> k) & 1) == 0)) {
+            if ((st->types[k] & CutBit) != 0) st->types[k] = (st->types[k] & ~CutBit) | NarrowBit;
+            st->types[k] &= ~NullableBit;
+        }
+        return;
+    }
     st->types[k] = type;
     if (IsPlainType(type)) st->refs &= ~(1ULL << k);
 }
@@ -2086,7 +2084,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     LamBefore(g, f, chunk, ins, st);
     {
         bool plainOperands = fgPlainAt(st->types, before - 1) && fgPlainAt(st->types, before - 2);
-        if (ResumeOn) stubs = StubsBegin(g, chunk, ins, st, sb, &pre);
+        if (ResumeOn) stubs = StubsBegin(g, f, chunk, ins, st, sb, &pre);
         result = StepCore(g, f, chunk, ins, st, sb, locals);
         if (fgOomPolls(g)) NoteAllocation(g, f, ins, st, before, plainOperands);
     }

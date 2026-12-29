@@ -15,13 +15,47 @@ void fcBufPut(FcBuf* b, const char* s, size_t n) {
 }
 void fcBufStr(FcBuf* b, const char* s) { fcBufPut(b, s, strlen(s)); }
 void fcBufChar(FcBuf* b, char c) { fcBufPut(b, &c, 1); }
+/* What nearly every format of the generator is made of - text, %s, %d, %% - without vsnprintf (a fifth of its time); as vsnprintf: the length of the whole, what
+ * fits written with a 0 behind it. -1: the format has more than that. */
+static int fcFmtPlain(char* out, size_t cap, const char* fmt, va_list ap) {
+    size_t n = 0;
+    for (;;) {
+        const char* s = fmt;
+        char number[16];
+        size_t k;
+        while (*fmt && *fmt != '%') fmt++;
+        k = (size_t)(fmt - s);
+        if (k) { if (n + k < cap) memcpy(out + n, s, k); n += k; }
+        if (!*fmt) break;
+        if (fmt[1] == 's') { s = va_arg(ap, const char*); if (!s) s = "(null)"; k = strlen(s); }
+        else if (fmt[1] == 'd') {
+            int v = va_arg(ap, int);
+            unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+            char* p = number + sizeof number;
+            do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+            if (v < 0) *--p = '-';
+            s = p; k = (size_t)(number + sizeof number - p);
+        }
+        else if (fmt[1] == '%') { s = "%"; k = 1; }
+        else return -1;
+        if (k) { if (n + k < cap) memcpy(out + n, s, k); n += k; }
+        fmt += 2;
+    }
+    if (n < cap) out[n] = 0;
+    return n > 0x7FFFFFFE ? -1 : (int)n;
+}
 void fcBufFmt(FcBuf* b, const char* fmt, ...) {
     char small[256];
     va_list ap;
     int n;
     va_start(ap, fmt);
-    n = vsnprintf(small, sizeof small, fmt, ap);
+    n = fcFmtPlain(small, sizeof small, fmt, ap);
     va_end(ap);
+    if (n < 0) {
+        va_start(ap, fmt);
+        n = vsnprintf(small, sizeof small, fmt, ap);
+        va_end(ap);
+    }
     if (n < 0) return;
     if ((size_t)n < sizeof small) { fcBufPut(b, small, (size_t)n); return; }
     {
@@ -282,19 +316,24 @@ void fcScratchReleaseOwned(FcCtx* owner, FcScratch* s) {
 const char* fcStrN(FcCtx* c, const char* s, size_t n) { char* d = (char*)fcAlloc(c, n + 1); if (n) memcpy(d, s, n); d[n] = 0; return d; }
 const char* fcStr(FcCtx* c, const char* s) { return s ? fcStrN(c, s, strlen(s)) : NULL; }
 const char* fcFmt(FcCtx* c, const char* fmt, ...) {
-    FcBuf b = {0};
+    char small[512];
     va_list ap;
     int n;
     va_start(ap, fmt);
-    n = vsnprintf(NULL, 0, fmt, ap);
+    n = fcFmtPlain(small, sizeof small, fmt, ap);
     va_end(ap);
+    if (n < 0) {
+        va_start(ap, fmt);
+        n = vsnprintf(small, sizeof small, fmt, ap);
+        va_end(ap);
+    }
     if (n < 0) return "";
+    if ((size_t)n < sizeof small) return fcStrN(c, small, (size_t)n);
     {
         char* d = (char*)fcAlloc(c, (size_t)n + 1);
         va_start(ap, fmt);
         vsnprintf(d, (size_t)n + 1, fmt, ap);
         va_end(ap);
-        (void)b;
         return d;
     }
 }

@@ -109,10 +109,19 @@ static FcList* fgKeys(FcCtx* c, const FcDict* d) {
 }
 
 /* ---- sets and maps of ints: the int as the key text ---- */
-static bool fgISetHas(FcCtx* c, const FcDict* d, int v) { char k[16]; (void)c; snprintf(k, sizeof k, "%d", v); return fcDictHas(d, k); }
-static bool fgISetAdd(FcCtx* c, FcDict* d, int v) { char k[16]; snprintf(k, sizeof k, "%d", v); if (fcDictHas(d, k)) return false; fcDictPut(d, fcStr(c, k), (void*)1); return true; }
-static bool fgIMapTry(const FcDict* d, int key, void** value) { char k[16]; snprintf(k, sizeof k, "%d", key); return fcDictTry(d, k, value); }
-static void fgIMapPut(FcCtx* c, FcDict* d, int key, void* value) { char k[16]; void** at; snprintf(k, sizeof k, "%d", key); at = fcDictRef(d, k); if (at) *at = value; else fcDictPut(d, fcStr(c, k), value); }
+/* (snprintf "%d", which was a twentieth of the whole generation) */
+static const char* fgIntKey(char* k, int v) {
+    char* p = k + 15;
+    unsigned u = v < 0 ? 0u - (unsigned)v : (unsigned)v;
+    *p = 0;
+    do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+    if (v < 0) *--p = '-';
+    return p;
+}
+static bool fgISetHas(FcCtx* c, const FcDict* d, int v) { char k[16]; (void)c; return fcDictCount(d) != 0 && fcDictHas(d, fgIntKey(k, v)); }
+static bool fgISetAdd(FcCtx* c, FcDict* d, int v) { char b[16]; const char* k = fgIntKey(b, v); if (fcDictHas(d, k)) return false; fcDictPut(d, fcStr(c, k), (void*)1); return true; }
+static bool fgIMapTry(const FcDict* d, int key, void** value) { char k[16]; return fcDictTry(d, fgIntKey(k, key), value); }
+static void fgIMapPut(FcCtx* c, FcDict* d, int key, void* value) { char b[16]; void** at; const char* k = fgIntKey(b, key); at = fcDictRef(d, k); if (at) *at = value; else fcDictPut(d, fcStr(c, k), value); }
 static int fgCmpInt(const void* a, const void* b) { int x = *(const int*)a, y = *(const int*)b; return x < y ? -1 : x > y; }
 /* the ints of a set, in its order (sorted: SortedSet<int>, OrderBy) */
 static int* fgISetItems(FcCtx* c, const FcDict* d, bool sorted, int* count) {
@@ -484,10 +493,12 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     FcList* declaring;
     FcList* seen;
     const FcRtClass* rc;
+    uint32_t h;
     int i;
     int was;
     /* (no class of the chain has a method of that name - most of what the dispatchers ask, every class for every name: one empty set for all of them) */
-    for (rc = self; rc && !fcDictHas(rc->methods, name); rc = rc->base) { }
+    h = fcDictHashOf(cache, name);
+    for (rc = self; rc && !fcDictHasHashed(rc->methods, name, h); rc = rc->base) { }
     if (!rc) {
         if (!(r = (FgCands*)fcDictGet(cache, "\x01none"))) {
             int was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
@@ -500,8 +511,19 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
         return r;
     }
     /* (the key on the stack: the lookup runs for every call the generator looks at, in every round of the fixpoint - copied into the arena only when new) */
-    n = snprintf(small, sizeof small, "%p\x01%s\x01%d", (const void*)self, name, argc);
-    key = n >= 0 && (size_t)n < sizeof small ? small : fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
+    n = (int)strlen(name);
+    if ((size_t)n + 32 < sizeof small) {
+        uintptr_t p = (uintptr_t)self;
+        char number[16];
+        char* to = small;
+        do { *to++ = (char)('a' + (p & 15)); p >>= 4; } while (p);
+        *to++ = '\x01';
+        memcpy(to, name, (size_t)n);
+        to += n;
+        *to++ = '\x01';
+        strcpy(to, fgIntKey(number, argc));
+    }
+    key = (size_t)n + 32 < sizeof small ? small : fcFmt(c, "%p\x01%s\x01%d", (const void*)self, name, argc);
     if ((r = (FgCands*)fcDictGet(cache, key)) != NULL) return r;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation; the lists for the search too - rare) */
     protos = fcListNew(c); declaring = fcListNew(c); seen = fcListNew(c);

@@ -127,6 +127,13 @@ static bool ResourceTable(FgGen* g, FcBuf* sb) {
     fcBufStr(sb, "};\n");
     return true;
 }
+/* The code of a function in a round of the fixpoint - not again when nothing has changed since it was made */
+static void RoundChunk(FgGen* g, FgFunc* f) {
+    int before = g->version;
+    if (f->settledAt == before + 1) return;
+    GenerateChunk(g, f);
+    f->settledAt = g->version == before ? before + 1 : 0;
+}
 static const char* Run(FgGen* g) {
     FgFunc* main;
     FcBuf sb = {0};
@@ -151,12 +158,12 @@ static const char* Run(FgGen* g) {
     for (round = 0;; round++) {
         int before = g->version;
         if (LibraryRole) KeepOwnModule(g);
-        else GenerateChunk(g, main);
+        else RoundChunk(g, main);
         for (i = 0; i < g->funcs->count; i++) {
             FgFunc* f = (FgFunc*)g->funcs->items[i];
-            if (!LibraryRole) { GenerateChunk(g, f); continue; }
+            if (!LibraryRole) { RoundChunk(g, f); continue; }
             /* a library module keeps every member: one the target cannot translate (fire threads on wasm) becomes a function that fails when it is called */
-            FC_TRY(g->c) { GenerateChunk(g, f); }
+            FC_TRY(g->c) { RoundChunk(g, f); }
             FC_CATCH(g->c) {
                 if (g->c->err.kind != FC_ERR_NATIVE || f->kind == FK_Main) fcRethrow(g->c);
                 f->code = UnsupportedStub(g, f, g->c->err.message);
