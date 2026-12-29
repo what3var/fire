@@ -22,9 +22,11 @@ class T {
     public static undefined Objects(int n) {
         for (int i = 0; i < n; i++) {
             if (i != 1) {
-                P first = bad!P ?? new P("first " + i)
+                P none = bad!P
+                P first = none ?? new P("first " + i)
                 if (i == 2) {
-                    P second = bad!P ?? new P("second")
+                    P no = bad!P
+                    P second = no ?? new P("second")
                     print("  both " + first.name + " " + second.name)
                 }
                 print("  end of " + i)
@@ -36,7 +38,7 @@ class T {
         P kept = undefined
         for (int i = 0; i < 2; i++) {
             int x = i
-            if (x == 1) { kept = bad!P ?? new P("o") }
+            if (x == 1) { kept = new P("o"); kept = bad!P }
         }
         print("  kept " + kept.name)
     }

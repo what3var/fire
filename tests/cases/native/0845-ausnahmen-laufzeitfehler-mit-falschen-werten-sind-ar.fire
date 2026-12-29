@@ -29,7 +29,7 @@ for (var i = 0; i < tries.Length; i++) {
         print(i + ": missing: " + e.Message)
     }
 }
-// resumed: the call that failed gives undefined
+// resumed: the statement with the call that failed is left
 try {
     any f = 3
     print("r " + f(1))

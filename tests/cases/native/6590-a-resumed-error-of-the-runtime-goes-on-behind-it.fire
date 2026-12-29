@@ -37,7 +37,7 @@ class T {
         try { none.x = 3; print("written") } catch (Exception e) { T.Note("13", e); e.resume() }
         try { ap.hidden = 3; print("written") } catch (Exception e) { T.Note("14", e); e.resume() }
     }
-    // the operands around the failed one stay where they are
+    // the return of the innermost call gives undefined, the additions around it fail in their turn
     public static int Deep(int n) {
         if (n > 0) return n + T.Deep(n - 1) + au.x!int
         return 1000 + np.Name().Length

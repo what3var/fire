@@ -1,7 +1,6 @@
 1: Variable 'a' is of type P, not String.
 1 True
 1: Field access on a value of type Undefined which is not an object.
-0
 2: Parameter 'p' is of type P, not String.
 2 none
 3: Parameter 'i' is an int, not String.

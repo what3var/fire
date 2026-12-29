@@ -2,8 +2,6 @@
 1 0 1
   Field access on a value of type Undefined which is not an object.
   Field access on a value of type Undefined which is not an object.
-2 False 1
-  Field access on a value of type Undefined which is not an object.
 3 undefined
   Field access on a value of type Undefined which is not an object.
 4 0
@@ -32,14 +30,12 @@
   String index 9 out of range (length 3).
 16 undefined
   String index 9 out of range (length 3).
-17 False
   t
 18 undefined
   t
 19 False
   th
   Type Undefined is not numeric.
-20 0
   Cannot coerce type String to Int.
 21 undefined
   Cannot convert a value of type 'String' to 'P'.
@@ -51,12 +47,9 @@
   Field access on a value of type Undefined which is not an object.
 25 True
   Field access on a value of type Undefined which is not an object.
-  Field access on a value of type Undefined which is not an object.
-26 0
   Field assignment on a value of type Undefined which is not an object.
 27 
   Field access on a value of type Undefined which is not an object.
-  Field assignment on a value of type Undefined which is not an object.
 28 
   Access to a destroyed array.
 29 0

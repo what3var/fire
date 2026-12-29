@@ -1,32 +1,20 @@
 Division by zero.
-div 0 1
+Type Undefined is not numeric.
 Division by zero.
-mod 0
+mod undefined
 Division by zero.
 Division by zero.
-call 0 False
 Division by zero.
-unit 0mm
+unit undefined:mm
 Division by zero.
-word 0
 Array index 9 out of range (length 3).
-Array index 9 out of range (length 3).
-ints False undefined
 Array index -1 out of range (length 3).
 at undefined
 Array index 3 out of range (length 3).
-sure 0
 Array index 2 out of range (length 2).
-names undefined
 Array index 2 out of range (length 2).
-flags undefined
 Array index 2 out of range (length 2).
-parts undefined
 Array index 2 out of range (length 2).
-sizes undefined:mm
 Array index 3 out of range (length 3).
-bytes 0
 Array index 2 out of range (length 2).
-small undefined
 Array index 2 out of range (length 2).
-untyped undefined

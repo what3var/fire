@@ -36,7 +36,7 @@ for (var i = 0; i < tries.Length; i++) {
         print(i + ": Exception: " + e.Message)
     }
 }
-// resumed: the access that failed gives undefined
+// resumed: the statement with the access that failed is left
 try {
     any a = [1, 2, 3]
     any i = "two"

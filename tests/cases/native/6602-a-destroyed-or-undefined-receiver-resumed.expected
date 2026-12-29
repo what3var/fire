@@ -5,26 +5,18 @@
 3: Access to a destroyed object.
 stored
 4: Access to a destroyed object.
-4: Type Undefined is not numeric.
 inc
 5: Access to a destroyed object.
-5 undefined
 6: Access to a destroyed object.
 6
 7: Access to a destroyed object.
-7: Type Undefined is not numeric.
 7
 8: Access to a destroyed object.
-8: Type Undefined is not numeric.
 8
 9: Access to a destroyed object.
-9: Type Undefined is not numeric.
 9
 10: Access to a destroyed object.
-10: Index access ('[]') on a value of type Undefined is not possible (neither an array nor a class with a 'GetIndex' method).
-10 undefined
 11: Access to a destroyed object.
-11 undefined
 12: Access to a destroyed object.
 12 undefined
 13: Field access on a value of type Undefined which is not an object.
@@ -32,7 +24,6 @@ inc
 14: Field access on a value of type Undefined which is not an object.
 14 undefined
 15: Field access on a value of type Undefined which is not an object.
-15 f
 16: Field access on a value of type Undefined which is not an object.
 16 0
 17: Field access on a value of type Undefined which is not an object.
@@ -45,29 +36,20 @@ inc
 20: Access to a destroyed object.
 20
 21: Field access on a value of type Undefined which is not an object.
-21
 22: Access to a destroyed object.
 22 True
 23: Field access on a value of type Undefined which is not an object.
-23: Field access on a value of type Undefined which is not an object.
-23 has no value
 24: Field access on a value of type Undefined which is not an object.
-24: Field access on a value of type Undefined which is not an object.
-24 has no value
 25: Field access on a value of type Undefined which is not an object.
-25 False
 26: Field access on a value of type Undefined which is not an object.
-26: no
 26 undefined
 27: Field access on a value of type Undefined which is not an object.
-27 a
+27 undefined
 28: Access to a destroyed object.
 28 undefined
 29: l
 29 undefined
 30: Call of a value of type Undefined which is not a lambda.
-30 undefined
 31: Access to a destroyed object.
-31: Field access on a value of type Undefined which is not an object.
-31 undefined 0
+31 undefined
 end
