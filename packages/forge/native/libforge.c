@@ -2179,7 +2179,7 @@ static void fcBgWriteLine(const FcBgItem* latest) {
  * Whoever makes a new warning (typechecker1.c Report, fcDiagNew/fcDiagAt with FC_SEV_WARNING, markupmodel.c fmDiagWarn) adds its code here. */
 static const char* const fcWarningCodes[] = {
     "TC001", "TC002", "TC003", "TC004", "TC005", "TC006", "TC007", "TC009", "TC010", "TC013", "TC014", "TC018", "TC019", "TC020", "TC021", "TC022", "TC023",
-    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TC072", "TC073", "TC074",
+    "TC024", "TC031", "TC032", "TC034", "TC035", "TC036", "TC037", "TC043", "TC044", "TC053", "TC058", "TC059", "TC062", "TC072", "TC074",
     "E2025", "E6004", "E8053", "E8056", "GEN",
 };
 static bool fcIsWarningCode(const char* code) {
@@ -17791,7 +17791,7 @@ static void Report(FcTC* t, const char* code, const char* message, int line) {
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
         || streq0(code, TC_NeverEqualCode) || streq0(code, TC_UndefinedBranchCode) || streq0(code, TC_CrossDimensionCode)
-        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, "TC073") || streq0(code, TC_RefAwayCode) || streq0(code, TC_TwinFieldCode);
+        || streq0(code, "TC058") || streq0(code, "TC059") || streq0(code, "TC072") || streq0(code, TC_RefAwayCode) || streq0(code, TC_TwinFieldCode);
     d = fcDiagAt(TC_, t->source, line, message, Strict(t) && !warningAlways ? FC_SEV_ERROR : FC_SEV_WARNING, code, NULL, 0);
     if (d->muted) return;   /* (`#nowarn`, settings.noWarn: docs/tools/warnings.md) */
     fcListAdd(TC_, t->diagnostics, d);
@@ -25002,7 +25002,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             if (KnownUndefined(t, u->operand))
                 ReportOnce(t, TC_TrustUndefinedCode, u->operand->kind == EK_IdentifierExpr
                     ? TF(t, "'trust %s': '%s' is undefined here - it was given no value, or a test says so: 'trust' of it always throws", ((FcIdentifierExpr*)u->operand)->name, ((FcIdentifierExpr*)u->operand)->name)
-                    : "'trust undefined' always throws", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, false);
+                    : "'trust undefined' always throws", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, true);
             return operand;
         case UOP_Take: case UOP_TryTake: return operand;
         case UOP_TryDelete: return stWithNull(TC_, ST_BOOL, NUL_Defined);

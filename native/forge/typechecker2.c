@@ -3136,7 +3136,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             if (KnownUndefined(t, u->operand))
                 ReportOnce(t, TC_TrustUndefinedCode, u->operand->kind == EK_IdentifierExpr
                     ? TF(t, "'trust %s': '%s' is undefined here - it was given no value, or a test says so: 'trust' of it always throws", ((FcIdentifierExpr*)u->operand)->name, ((FcIdentifierExpr*)u->operand)->name)
-                    : "'trust undefined' always throws", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, false);
+                    : "'trust undefined' always throws", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, true);
             return operand;
         case UOP_Take: case UOP_TryTake: return operand;
         case UOP_TryDelete: return stWithNull(TC_, ST_BOOL, NUL_Defined);

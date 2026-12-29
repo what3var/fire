@@ -3819,7 +3819,7 @@ int s = 0
 for (int i = 0; i < 10; i++) { s = Counter.Mix(s, i, 3) }   // quiet: s holds what it was given, a number
 int u                                                      // undefined
 Counter.Mix(u, 1, 2)        // TC022 (a warning): u may be undefined - at run time: ArgumentException
-Counter.Mix(trust u, 1, 2)  // TC073 (a warning): u certainly is undefined here - the `trust` throws
+Counter.Mix(trust u, 1, 2)  // TC073 (an error): u certainly is undefined here - the `trust` would always throw
 int list[] = [4, 5]
 Counter.Mix(trust list[0], 1, 2)   // no warning: the developer vouches for the element; were it undefined, the `trust` would throw
 defined int d               // a variable: starts at 0, every value stored is checked
@@ -3933,7 +3933,7 @@ operand on the same line (`trust u`, `trust this.n`). It is checked once, right 
 is the `ArgumentException` `'trust u': 'u' is undefined.` (owner, 29.12.2026). So what comes out of `trust` is never undefined, and nothing behind it has to
 be checked again.
 
-Whether the promise is true is up to the developer. Where it certainly is not, the compiler warns (`TC073`, in both modes): `x` is a local variable, a
+Whether the promise is true is up to the developer. Where it certainly is not, it is an error (`TC073`, in both modes; owner, 29.12.2026): `x` is a local variable, a
 parameter or a global variable, and it was declared without a value, last given `undefined` (or another variable that is), or a test around it says
 `x == undefined`. That ends with any assignment to `x`, for the whole of a loop that has one; a variable whose address is taken and a global variable
 that a method, a lambda or a thread assigns are never certain, nor is a field or an element.

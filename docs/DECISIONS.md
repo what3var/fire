@@ -3567,3 +3567,6 @@ Anfang des Konstruktors zählen als Initialisierer und laufen ebenfalls davor.
 Stand: umgesetzt (SPEC 8.10b, 5.8). Damit sind das `new K()` von selbst (Nachtrag 23.12.2026), die Prüfung beim Lesen und `TC069` (26.12.2026) ersetzt; verstößt eine Klasse dagegen, ist das `E4000`. Ein
 `T v` in `Box<defined Dog>` folgt derselben Regel. Nach `delete d` zeigt ein `defined Dog` weiter auf ein zerstörtes Objekt (jeder Zugriff wirft die `DestroyedException`): das bleibt so.
 **Offen für später:** Initialisierer von `defined`-Objekten dürfen Werte lesen, die schon gesetzt sind (`defined Dog b = new Dog(this.a.Name)`).
+
+**Frage** (29.12.2026): Soll `trust` auf etwas, das an der Stelle sicher `undefined` ist, ein Buildfehler statt einer Warnung sein (`TC073`)? Es kann nur werfen.
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"Als Fehler melden"** Stand: umgesetzt, in beiden Modi (SPEC 8.10b). Es bleibt bei dem, was sicher ist; `trust` auf etwas, das `undefined` sein kann, prüft zur Laufzeit.

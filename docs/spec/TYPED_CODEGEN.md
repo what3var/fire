@@ -571,7 +571,7 @@ Vergleichssprünge fragen nach keiner Art (nur zum Messen, das wäre `AddInt`).
 
 ## Offene Fragen
 
-Offen ist nur noch Frage 4. Der Umbau selbst ändert nichts Sichtbares: Ausnahme, Ort und Stack-Trace bleiben ([zweiter Eingang](#entwurf)), Debug-Builds behalten ihren Code. Die Fragen
+Offen ist keine mehr. Der Umbau selbst ändert nichts Sichtbares: Ausnahme, Ort und Stack-Trace bleiben ([zweiter Eingang](#entwurf)), Debug-Builds behalten ihren Code. Die Fragen
 betreffen Stellen, an denen der Typ heute nicht stimmt.
 
 **1. Ein Native mit falsch erklärtem Ergebnis.** Ein Native sagt `string` und gibt eine Zahl. Heute geht sie weiter, bis etwas scheitert; mit typisiertem Code läse das Programm
