@@ -243,10 +243,11 @@ static NbResult nbBuildPluginC(FcCtx* c, const NbBuild* b, NbConfig* config, con
     }
     else if (!failure && dll) failure = "A plugin for Windows is built for a program (--host <program>): its DLL imports from the DLLs of the program's libraries.";
     if (failure) goto fail;
+    name = b->projectName ? b->projectName : nbFileName(full);
+    c->resourceBase = fcPluginResourceBase(name);   /* (for both links: the native one and the one for the VM) */
     fcLinkClassMeta = true;
     FC_TRY(c) { linked = nbLinkFor(c, b, config, target, kind, &registry, &o); } FC_CATCH(c) { fcLinkClassMeta = false; fcRethrow(c); } FC_END_TRY;
     fcLinkClassMeta = false;
-    name = b->projectName ? b->projectName : nbFileName(full);
     watch = nbNowMs();
     memset(&store, 0, sizeof store);
     store.root = b->storeRoot;

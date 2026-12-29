@@ -48,8 +48,7 @@ any [1] 8
 ! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 any value undefined
 ! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
-! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
-init 127 2 9m
+! Field access on a value of type Undefined which is not an object.
   set Bad
 ! in setter
   behind it

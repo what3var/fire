@@ -118,15 +118,15 @@ try { Stats.Mix(missing, 1) } catch (ArgumentException e) { print(e.Message) }  
 
 - `undefined` going in is an `ArgumentException`, everything else is checked as above (a value of an enum becomes its number, as in every `int`).
 - A field or variable declared `defined` without an initializer starts at zero (in its unit), `false`, the word 0 or the char 0.
-- A class or an interface (`defined Dog pet`) has no zero: `new Dog()`, or what the constructor sets. The constructor must set the field before it reads it or returns - else it
-  is the error `TC069`. If a method it calls reads the field too early, that is an `ArgumentException`. Numbers, strings and enums have their first value from the start.
+- A class or an interface (`defined Dog pet`) has no zero. A field needs an initializer, or every constructor sets it in its first statements, see below.
 - `undefined` as an initializer or a default value is an error, and so is a constant that never fits (`byte b = 300`, `F(byte a = 300)`).
 - `defined int x = u ? 1 : 2` is an error where `u` may be `undefined`: write `(u ?? false) ? 1 : 2`.
 - A method declared `defined int` must return a number on every path: the end of its body (which would return `undefined`) is the exception.
 - The type checker warns (`TC022`) where something that may be `undefined` goes in - a parameter, field or uninitialized variable declared without
   `defined`, the result of a method that returns `int` (not `defined int`), an element of an array declared without `defined` (`int a[]`), of a list or a dictionary, the literal `undefined`. A local variable counts as defined while it was only given numbers (`int total = 0` above), so ordinary code
-  stays quiet. When you know better, say so with **`trust`**: `Stats.Mix(trust a[0], 1)` - no warning (the VM still checks).
-  Only where a variable certainly is `undefined` - like `missing` above, which never got a value, or after a test `x == undefined` - the `trust` itself is the warning `TC073`.
+  stays quiet. When you know better, say so with **`trust`**: `Stats.Mix(trust a[0], 1)` - no warning. It is checked once, right there: were `a[0]` undefined after all, the
+  `trust` throws an `ArgumentException`, before anything behind it runs.
+  Only where a variable certainly is `undefined` - like `missing` above, which never got a value, or after a test `x == undefined` - the `trust` itself is the error `TC073`: it could only throw.
 - **A check counts**: where `n != undefined` holds, a local variable or a parameter `n` is defined - no `TC022`, no `trust`:
 
 ```
@@ -155,7 +155,7 @@ class Dog {
 class Owner {
     public defined string Label                   // starts at ""
     public defined Color Favourite                // starts at the first value: Red
-    public defined Dog Pet                        // no zero: every constructor sets it
+    public defined Dog Pet                        // no zero: every constructor sets it first
     construct(Dog d) { this.Pet = take d }
 }
 var o = new Owner(new Dog("Rex"))
@@ -165,10 +165,10 @@ try { o.Pet = nothing } catch (ArgumentException e) { print(e.Message) }   // Fi
 ```
 
 - A `defined string` starts at `""`, a `defined` enum at its first value.
-- An object starts at `new Dog()`: a field (also a static one) or an auto property without an initializer, when the class has a constructor without
-  parameters. When it has none, as `Dog` above, the field needs an initializer, or **every constructor** of its class sets it as one of its statements
-  (`this.pet = d`, `if (this.pet = try take d)`) - not inside a branch or a loop. Otherwise the program does not compile; neither does a class that
-  would contain itself that way (`class Node { defined Node next }`). A local variable always needs its value (`defined Dog d` alone is an error).
+- An object has no first value. A field or an auto property needs an initializer, or **every constructor** sets it in its first statements (`this.pet = d`, `pet = try take d`);
+  a static field and a local variable need their value. Otherwise the program does not compile.
+- The initializers of these fields and those first statements run **before the constructor of the base class**. From then on the field always holds an object, whoever
+  looks: also a method that the base class calls. In return they cannot use the object itself (`this`, a field, a method that is not static).
 - In front of a type argument it says it of what the object holds: a `List<defined int>` has no undefined elements
   ([Generics](09-interfaces-and-generics.md#defined-and-undefined-with-type-arguments)).
 - `defined any`, `defined var` and a lambda are errors (they name no type). Overloads do not
@@ -245,7 +245,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC019` / `TC020` | a `var` whose type is not known / was found late or is `any` (see [Basics](01-basics.md#variables)) |
 | `TC021` | a compound assignment of an `int[64]` value cut into a narrower program `int` (`#intwidth 32`) |
 | `TC022` | a value that may be `undefined` goes where `defined` is declared |
-| `TC069` | a `defined Dog` field is read before the constructor has set it, or the constructor returns before (an error) |
+| `TC074` | a private field has the name of a private field of a base class: these are two fields (always a warning; see [Classes](08-classes.md)) |
 | `TC023` / `TC024` | a lambda or a `fire` block copies a local without `taking`/`handover` / `take` into such a copy (see [Lambdas](12-lambdas.md#captured-values)) |
 | `TC025` | `x??.name` where the type proves the member is never there (an error) |
 | `TC026` / `TC027` / `TC028` | a write to a field of a record / a record field that can change / `x with { }` on a class without `copy`/`flat` (errors) |
@@ -258,9 +258,9 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC037` | a number, a `char` or a `bool` is passed to a parameter of type `string` - a method, a constructor, an indexer, an operator, a setter, a lambda: it becomes its text (lax and strict mode, always a warning; see [`string` holds a text](#string-holds-a-text)) |
 | `TC039` | `throw x` where the type of `x` is known and is no `Exception` (nor an interface derived from `IException`) (always an error; through `any` the `throw` is an `ArgumentException` at run time - see [Exceptions](14-exceptions.md)) |
 | `TC040` | a `catch (T e)`, `catch threads(T e)` or block catch of a known type that is no exception - it never catches anything (always an error) |
-| `TC041` | a class implements an interface, but none of its methods of a name takes the parameter types of the interface's method (or more general classes), or its result does not fit the interface's; an override, or a method that replaces an extension method of an interface, with a result that does not fit the replaced one's (always an error; see [Interfaces](09-interfaces-and-generics.md#implementing-a-method)) |
+| `TC041` | a class implements an interface, but none of its methods of a name takes the parameter types of the interface's method (or more general classes), or its result does not fit the interface's; an override, or a method that replaces an extension method of an interface, with a result that does not fit the replaced one's; a field of a base class declared once more with another type or less accessible (always an error; see [Interfaces](09-interfaces-and-generics.md#implementing-a-method)) |
 | `TC042` | the variable of a pattern (`x is of Circle c`) is read where it is not bound - outside the `if`/`while` whose test bound it (always an error; see [`is of` narrows](#is-of-narrows)) |
-| `TC043` | `==`/`!=` of two kinds that are never equal - a number and a string, a bool and a number, a `char` and a `string`, ... (`"1" == 1`): the result is `undefined` at run time, not `false`; a case of a `switch` of another kind never matches (always a warning; see [Comparisons](03-operators.md#comparisons)) |
+| `TC043` | `==`/`!=` of two kinds that are never equal - a number and a string, a bool and a number, a `char` and a `string`, ... (`"1" == 1`): the result is `undefined` at run time, not `false`; a case of a `switch` of another kind never matches; an object against a number, a bool or a string that its class does not compare with (`span == 1s`): always `false` (always a warning; see [Comparisons](03-operators.md#comparisons)) |
 | `TC044` | an `undefined { }` branch of an `if` whose condition is a `defined bool`: it never runs (always a warning; see [Control flow](04-control-flow.md#undefined-as-a-condition)) |
 | `TC049` | a class implements `IException` (directly or through an interface derived from it) but does not derive from `Exception` (always an error - every thrown object is an `Exception`) |
 | `TC053` | `:` converts into a unit of another dimension (`5kg:cm` is `5000cm`: the number in the base unit) - allowed, it is a cast, but always a warning; `::cm` relabels ([Units](05-units.md#converting--and-)) |

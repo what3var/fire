@@ -5782,15 +5782,26 @@ static FcExpr* ParsePrimary(FcParser* p) {
 /* the expression of a `{...}` of a format string: lexed and parsed on its own; an error becomes one of the format string */
 typedef struct FcInterpolationJob { FcParser* outer; FcToken* tok; FcSegment* seg; FcExpr* result; FcTokens innerTokens; } FcInterpolationJob;
 
+/* the tokens of the expression get their places in the source: the string stands in one line, the expression starts at the column of its segment */
+static void PlaceTokens(FcTokens* ts, int line, int columns) {
+    int i, k;
+    for (i = 0; i < ts->count; i++) {
+        FcToken* t = &ts->items[i];
+        t->line += line - 1; t->column += columns;
+        if (t->type == TT_InterpolatedStringLiteral && t->segments)
+            for (k = 0; k < t->segments->count; k++) ((FcSegment*)t->segments->items[k])->column += columns;
+    }
+}
 static void fcParseInterpolationExpr(FcInterpolationJob* job) {
     FcParser* p = job->outer;
     FcCtx* c = p->ctx;
     const char* volatile message = NULL;
     FC_TRY(c) {
         job->innerTokens = fcTokenizeFc8(c, job->seg->text);
+        PlaceTokens(&job->innerTokens, job->tok->line, job->seg->column - 1);
     } FC_CATCH(c) {
         if (c->err.kind != FC_ERR_LEX) fcRethrow(c);
-        message = fcFmt(c, "Invalid expression in a format string: %s (%d:%d)", c->err.message, c->err.line, c->err.column);
+        message = fcFmt(c, "Invalid expression in a format string: %s (%d:%d)", c->err.message, c->err.line + job->tok->line - 1, c->err.column + job->seg->column - 1);
     } FC_END_TRY;
     if (message) Error(p, message, job->tok);
     FC_TRY(c) {

@@ -1,0 +1,7 @@
+namespace N { class Port { public defined int a = 1; public string b = "n" }
+    class C { public Port P() { Port p = new Port(); print(p.a); return p }
+        public undefined Q() { var p = new Port(); print(p.b); print(p.a + 1); List<Port> l = new List<Port>(); l.Add(new Port()); print(l[0].a) } } }
+class Port { public string a = "user"; public defined int b = 5 }
+new N.C().P(); new N.C().Q()
+Port x = new Port(); print(x.a + x.b)
+//# name: `new Port()` in a namespace with a class Port is that one, also where the program has a Port outside of it (the type checker took the one outside)

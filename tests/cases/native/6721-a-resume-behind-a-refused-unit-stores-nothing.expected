@@ -21,8 +21,8 @@ property of an any 1
 1m
 float 1
   Expected unit 'cm', got: (no unit).
-1cm
-with 1
+  again: Field access on a value of type Undefined which is not an object.
+with 2
   Expected unit 'cm', got: (no unit).
 1cm
 variable 1
@@ -61,8 +61,8 @@ property of an any 1
 1m
 float 1
   Expected unit 'cm', got: s.
-1cm
-with 1
+  again: Field access on a value of type Undefined which is not an object.
+with 2
   Expected unit 'cm', got: s.
 1cm
 variable 1
@@ -100,8 +100,8 @@ property of an any 1
 2m
 float 0
   200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
-1cm
-with 1
+  again: Field access on a value of type Undefined which is not an object.
+with 2
   200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 1cm
 variable 1
@@ -122,10 +122,10 @@ no unit 1
 0cm
 parameter 1
   Expected unit 'cm', got: s.
-undefined:cm
+0
 parameter 1
   200 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 defined 0cm
   Expected unit 'cm', got: s.
-defined 0cm
+defined 0
 1cm

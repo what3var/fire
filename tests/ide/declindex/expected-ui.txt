@@ -3051,7 +3051,7 @@ class UI.Markup.View  [94_markup.fire]
   method public OnDataContextChanged() : undefined
   method public Attach(any container) : undefined
 class UI.Markup.ViewPanel : UI.Panel  [94_markup.fire]
-  field public Owner : UI.Markup.View
+  field public MarkupView : UI.Markup.View
   @Markup
   lambda public OnLoaded() -> undefined [no <>]
   @Markup

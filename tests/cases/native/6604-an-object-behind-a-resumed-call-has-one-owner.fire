@@ -7,8 +7,10 @@ class P {
 P np = undefined
 any ai = 5
 class T {
+    static int Both(P a, P b) { return a.id }
+    static P Lost() { return np.Me() }
     public static undefined Go() {
-        try { print("a " + (np.Me() ?? new P(1)).id) } catch (Exception e) { e.resume() }
+        try { print("a " + (np.Me() ?? new P(1)).id); print("not here") } catch (Exception e) { e.resume() }
         print("--")
         try { print("b " + (ai!P ?? new P(2)).id) } catch (Exception e) { e.resume() }
         print("--")
@@ -20,7 +22,12 @@ class T {
         print("--")
         any z = 1
         try { z = np.Me() ?? new P(6); } catch (Exception e) { e.resume() }
-        print("z " + z.id)
+        print("z " + z)
+        // the object made before the error of the same statement has its owner still: it dies with the statement that is left
+        try { print("e " + T.Both(new P(7), np.Me())) } catch (Exception e) { e.resume() }
+        print("--")
+        // a call whose own statement was left goes on with undefined, and the object behind it belongs to the variable
+        try { P t = T.Lost() ?? new P(8); print("f " + t.id) } catch (Exception e) { e.resume() }
     }
 }
 T.Go()

@@ -103,7 +103,6 @@ T int undefined
 53: Variable 'w' is of type T (P), not String.
 T P none
 55: The result of the lambda 'fl' is an int, not String.
-l int undefined
 56: Field 'n' is an int, not String.
 56: Field 'b' is an int, not String.
 56: Field 'u' is an int, not String.
@@ -113,6 +112,6 @@ l int undefined
 56: Field 'c' is of type Col, not String.
 56: An array of int is declared here, not String.
 56: A word takes an int or a word, not String (convert with '!word').
-fields undefined undefined undefined undefined undefined none undefined none undefined
+fields undefined undefined undefined 0  none undefined none undefined
 errors 62
 bad text undefined

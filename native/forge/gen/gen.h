@@ -150,13 +150,12 @@ typedef struct FgStub {
     const char* post;           /* what the place has now, into its slot or variable */
     const char* arrays;         /* the typed arrays the code knows, read again */
     bool again;                 /* the place has nothing: the same exception once more */
-    const struct FcResumeAt* place;   /* RP_Past: the operation of an assignment - with the state before it (pre) - until the end of the assignment is written */
-    FgFlow* pre;
+    int target;                 /* where the statement is over that it leaves, 0: it leaves none */
     bool taken;
 } FgStub;
 struct FgOut {
     FcList* stubs;              /* FgStub*, NULL: none */
-    FcList* past;               /* those of them whose assignment is not at its end yet */
+    FcDict* skips;              /* those that leave a statement: what they do -> their number */
     FcBuf code;
     const char* lineDir;
     int dbgLv;
@@ -365,8 +364,10 @@ struct FgGen {
     bool lineFresh;
     FcDict* lineFiles;          /* int -> literal */
     bool kindsKept;
+    bool deadPasses;          /* ClassGuard: a destroyed object passes (the loop variable of `foreach`) */
     FcList* stepStubs;          /* (the instruction that is written: its FgStub*, NULL: none are made) */
     const struct FcResumeAt* stepPlace;   /* its ResumeAt, NULL: none */
+    const char* stepNever;      /* (it cannot throw, SkipNever: its name, else NULL) */
     const char* stepTo;         /* where its value goes on (NULL: at its end) */
     int stubCount;
     int selfAliveAfter;         /* bool?: -1 null, 0, 1 */

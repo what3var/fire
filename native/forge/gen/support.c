@@ -417,7 +417,12 @@ static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* r
     if (names) return names;
     was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
     names = rc->base ? fcListCopy(c, fgFlattenedFieldNames(c, cache, rc->base)) : fcListNew(c);
-    for (i = 0; i < rc->fieldNames->count; i++) fcListAdd(c, names, rc->fieldNames->items[i]);
+    /* (a field of a base class declared once more - with the same type, TC041 - is the same field: it keeps its place, which the code of the base class - perhaps in
+     * a library that knows nothing of this class - reads directly) */
+    for (i = 0; i < rc->fieldNames->count; i++) {
+        const char* name = (const char*)rc->fieldNames->items[i];
+        if (!(rc->base && fcListHasStr(names, name))) fcListAdd(c, names, (void*)name);
+    }
     fcDictPut(cache, rc, names);
     fcScratchResume(c, was);
     return names;

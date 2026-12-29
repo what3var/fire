@@ -1,0 +1,39 @@
+#import "Base"
+class Fancy : Base.Slider {
+    public defined float Step = 2.0      // (declared once more with the same type: the same field)
+    public string Extra = "x"
+    public Fancy other = undefined
+    private string secret = "own"
+    public string Mine() { this.secret = this.secret + "!"; return this.secret + this.Secret() }
+}
+class Special : Base.Item { public override string Name() { return "special " + this.id } }
+class Main {
+    public static undefined Go() {
+        Base.Slider s = new Fancy()
+        print(s.Move(3) + " " + s.Describe())
+        print((s!Fancy).Mine() + " " + s.Secret())
+        s.item = new Special(); s.next = new Base.Slider()
+        print(s.Describe())
+        probe s.Value changed (before, after) => print("probe " + before + " -> " + after)
+        probe s.Title changed (before, after) => print("probe " + before + " -> " + after)
+        print(s.Move(1))
+        try { Base.Work.Fill(s, 5) } catch (Exception e) { print(e.Message) }
+        try { print("broken " + s.Broken(true)) } catch (Exception e) { print(e.Message); e.resume() }
+        print(s.Describe())
+        delete s
+        try { print(s.Describe()) } catch (Exception e) { print(e.Message) }
+    }
+}
+Main.Go()
+Base.Slider shared = new Fancy()
+any done = 0
+fire {
+    sync global { shared.Title = "from " + "a thread"; shared.Move(4); shared.item = new Base.Item() }
+    for (int i = 0; i < 2000; i++) { string t = shared.Title; if (t.Length < 5) { print("wrong") } }
+    print(shared.item.Name() + " " + shared.Value)
+    sync global { done = 1 }
+}
+int k = 0
+while (done == 0) { k++; shared.Title = "title " + (k % 10); sync globals }
+sync globals
+print(shared.Title.Length > 5)

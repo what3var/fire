@@ -142,15 +142,17 @@ typedef struct FcRtClass FcRtClass;
 typedef struct FcProto FcProto;
 /* the value on top of the stack at the address `at` - once the code before it has run - is what `note` says */
 typedef struct FcTypeAt { int at; const FcTypeNote* note; } FcTypeAt;
-/* The place of an operation that may throw, in a program with a `resume` (SPEC 7.5): the operations that end at an address in (from, to]. When one of them threw and
- * was resumed, the program goes on behind it - or, kind:
- * RP_Value: `pops` operands are gone and the constant `index` is the value of the operation (RP_Undef: `undefined`, RP_None: it has none);
+/* The places a `resume` goes on at, in a program that has one (SPEC 7.5): the operations that end at an address in (from, to]. The first entry that fits counts, an
+ * operation without one goes on behind itself. kind:
+ * RP_Skip:  the statement is over - `pops` operands are left on the stack (those of the loops and `finally` blocks around it; counted from the frame, a catch block
+ *           is one), the constant `index` goes on top (RP_Undef: `undefined`, RP_None: nothing does), and the program goes on at the address `slot`;
+ * RP_Value: a `throw` as an expression, an element of a `foreach`, the check of a parameter - `pops` operands are gone and the constant `index` is the value;
  * RP_Local: the check of a parameter - the local `slot` gets the constant;
- * RP_Past:  a check of an assignment, or its store - nothing is stored, the program goes on at the address `slot`, behind the assignment; its value is the constant;
- * RP_Again: the place needs a value and its type has none - the same exception is thrown once more, that one cannot be resumed.
- * RP_Leave: a check of what a setter gets - it does not run, the assignment that called it has failed: its place is the one that counts, in the code around.
+ * RP_Again: the place needs a value and its type has none - the same exception is thrown once more, that one cannot be resumed;
+ * RP_Leave: a check of what a setter gets - it does not run, the assignment that called it has failed: its place is the one that counts, in the code around;
+ * RP_Past:  only in the program files of level 18 - a check of an assignment, or its store: the program went on at `slot`, behind the assignment.
  * In a program file they stand behind the code (ResumeAt): nothing runs them. */
-enum { RP_Value = 0, RP_Local = 1, RP_Past = 2, RP_Again = 3, RP_Leave = 4, RP_End = 0xFF };
+enum { RP_Value = 0, RP_Local = 1, RP_Past = 2, RP_Again = 3, RP_Leave = 4, RP_Skip = 5, RP_End = 0xFF };
 #define RP_None 0xFFFF
 #define RP_Undef 0xFFFE
 #define RP_Foreach 0xFE   /* the pops of a ForeachItem: the loop goes on with the next element */
@@ -261,14 +263,15 @@ static const FcTypeNote* fcChunkTypeAt(const FcChunk* k, int at) {
     return NULL;
 }
 static void fcChunkUseFeature(FcChunk* k, int level);
-static void fcChunkResumePlace(FcCtx* c, FcChunk* k, int from, int to, int kind, int pops, int index, int slot) {
+static FcResumeAt* fcChunkResumePlace(FcCtx* c, FcChunk* k, int from, int to, int kind, int pops, int index, int slot) {
     FcResumeAt* p;
-    if (from >= to || to > 0xFFFF) return;
+    if (from >= to || to > 0xFFFF) return NULL;
     if (!k->resumePlaces) k->resumePlaces = fcListNew(c);
     p = (FcResumeAt*)fcAlloc(c, sizeof *p);
     p->from = from; p->to = to; p->kind = kind; p->pops = pops; p->index = index; p->slot = slot;
     fcListAdd(c, k->resumePlaces, p);
-    fcChunkUseFeature(k, FC_LEVEL_Resumes);
+    fcChunkUseFeature(k, kind == RP_Skip ? FC_LEVEL_ResumeSkips : FC_LEVEL_Resumes);
+    return p;
 }
 /* (the places from the address on: a whole of which they are parts has one of its own) */
 static void fcChunkResumeDrop(FcChunk* k, int from) {
@@ -768,10 +771,8 @@ typedef struct FcCompiled {
     FcList* variances;        /* the interfaces with a declared variance or base interfaces (TYPING 3.2), in pairs: the name, one character per type
                                * parameter ('=' none, '+' `out T`, '-' `in T`), then for base interfaces '\x05' and their texts with '$k' for the k-th type
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
-    bool definedHolds;        /* `defined` in typeNotes of a text, a char, an enum or an object is a proof: no `trust x` makes one of a value that is not looked at
-                               * (of a number, a bool or a word it is a proof always: a trusted undefined is 0, SPEC 8.10b) */
-    bool typesHold;           /* the static types of its chunks (typeNotes) are proofs: they were made, and no `e.resume()` can leave `undefined` in the place of
-                               * an expression that threw (SPEC 7.5) */
+    bool typesHold;           /* the static types of its chunks (typeNotes) were made: they are proofs. An `e.resume()` leaves the statement that threw (SPEC 7.5): what
+                               * is read behind it has a value of its type; a field has one type in a class and those derived from it (TC041) */
     bool usesResume;          /* it has a `e.resume()` or a `e.CanResume`: its chunks have their places (ResumeAt, SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;

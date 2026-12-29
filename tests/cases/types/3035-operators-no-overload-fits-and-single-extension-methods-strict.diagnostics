@@ -1,3 +1,4 @@
+warning TC043: 'Plain' == 'int' is always false: an object and a number are never equal (line 53)
 warning TC037: A number ('int') is passed as text to parameter 'key' of 'operator[]' of 'Names', which is a 'string' - write '"" + x' (or 'x.ToString()') if the text is meant (line 57)
 error TC002: No operator '*' of 'Box' takes (Shade) - the candidates are operator*(int), operator*(Color) (line 35)
 error TC002: No operator '*' of 'Box' takes (string) - the candidates are operator*(int), operator*(Color) (line 36)

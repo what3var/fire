@@ -1,7 +1,7 @@
 namespace Circuits {
     /// <summary>A graphic display with the controller SSD1306, as the small OLED modules have it: `size` "128x64" or "128x32". `pins`: "i2c" - VCC and GND, at `address` on the simulated
-    /// I2C bus - or "4wire", its serial pins: SCK, SDA, RES, DC, CS. It understands the commands of the controller but for the scrolling by itself (they are taken in and
-    /// not done), and shows its memory when the program has switched on its charge pump and the display. Upright is the picture with columns and rows turned round
+    /// I2C bus - or "4wire", its serial pins: SCK, SDA, RES, DC, CS. It understands the commands of the controller, also those that let the picture move
+    /// by itself (0x26 to 0x2F, 0xA3), and shows its memory when the program has switched on its charge pump and the display. Upright is the picture with columns and rows turned round
     /// (0xA1, 0xC8), as the usual modules want it. It takes 0.4 mA, and up to 24 mA with all dots lit.</summary>
     class GraphicDisplay : BusChip {
         construct(string size = "128x64", string pins = "i2c", defined int address = 0x3C, Circuits.PinLink link = undefined)

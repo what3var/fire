@@ -1,4 +1,4 @@
-// `resume` in the middle of nested blocks: the place that threw is undefined, the variables beside it stay
+// `resume` in the middle of nested blocks: the statement that threw is left (its variable is undefined), the variables beside it stay
 class D { public string n; construct(string n) { this.n = n } destruct() { print("~" + this.n) } }
 class P {
     static int Take(int n, int m = 3) { return n * m }

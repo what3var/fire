@@ -1,0 +1,40 @@
+class A {
+    public defined int x = 1
+    public string t = "a"
+    public int n
+    public int[8] small
+    public int list[]
+    public float way = 1.0m
+    int hidden = 1
+    public int wide = 1
+    public byte b
+    public int[8] few[]
+}
+class Good : A {
+    public defined int x = 2
+    public string t = "g"
+    public int list[] = [1]
+    public float way = 2.0m
+    public int[64] wide = 2
+    public int[8] small
+    public byte b
+    public int[8] few[]
+}
+class Bad : A {
+    public defined float x = 2.5
+    public any t = 5
+    public defined int n = 3
+    public int[16] small = 300
+    public float list[]
+    public float way = 2.0s
+    string other = "h"
+    public int b
+    public int[16] few[]
+}
+class Far : Good { public string x = "far" }
+class Box<T> { public T value; public T all[] }
+class IntBox : Box<int> { public int value = 5 }
+class TextBox : Box<int> { public string value = "five" }
+class Again<T> : Box<T> { public T value }
+print(new Good().x)
+//# name: A field of a base class declared once more has its type (TC041), also one of a base class further up and one of a type parameter

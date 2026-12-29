@@ -12,6 +12,10 @@ class Box<T> {
   public T End(bool b) { if (b) { return this.v } }
   public T Loc() { T x; return x }
   public T Arr() { T a[] = new T[2]; return a[0] } }
+// an object has no first value: the constructor sets it first
+class Full<T> {
+  public T v; construct(T x) { this.v = x }
+  public T Loc() { T x; return x } }
 class P {
   public static undefined Try(string what, undefined lambda<> f) { try { f()
  print(what + " ok") } catch (e) { print(what + ": " + e.Message) } } }
@@ -45,7 +49,9 @@ Box<int> bi = new Box<int>()
 print(bi.v); print(bi.Bad()); print(bi.Arr()); print(bi.Loc())
 Box<defined string> bs = new Box<defined string>()
 print("[" + bs.v + "]")
-Box<defined Dog> bd = new Box<defined Dog>()
-print(bd.v.name); print(bd.Loc().name)
+Dog rex = new Dog()
+Full<defined Dog> bd = new Full<defined Dog>(rex)
+print(bd.v.name)
+P.Try("loc object", () => print(bd.Loc().name))
 print(bd)
 //# name: a List<defined int>: what goes in is checked, the first value of a T that is defined

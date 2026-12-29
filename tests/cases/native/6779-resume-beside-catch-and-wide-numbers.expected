@@ -19,9 +19,7 @@ undefined
   An element of an array of int[64] must be an int (or undefined), not String.
 1
   Array index 9 out of range (length 2).
-undefined
   300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
 4
 300
   Division by zero.
-0

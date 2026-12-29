@@ -1,0 +1,16 @@
+title: Typed fields of a class of a library, read and written directly in the library: objects of a class of the program, a probe, a fire thread, a `resume` of the program
+# (the library is built without the program: until 29.12.2026 it used neither the static types nor the places of the fields - docs/spec/TYPED_CODEGEN.md)
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge bytecode All.firesln -p App -o $OUT/app.fbc
+vm $OUT/app.fbc
+expect $CASE/app.expected
+env FIRE_TYPE_ASSERT=1
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc --linkage shared -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected

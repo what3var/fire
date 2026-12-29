@@ -78,6 +78,16 @@ namespace SparkApp {
 
         public defined int Count { get { return this.Titles.Count } }
 
+        // The surface it stands on has another colour (the look changed).
+        public undefined SetBack(defined int[32] back) {
+            this.back = back
+            foreach (list in this.Lists) {
+                UI.Theme.Paint(list.Background, back)
+                list.Pen.Color = back
+                list.FocusPen.Color = back
+            }
+        }
+
         // Adds the area `title` to `category` (made when it is new: its heading and its list); its index among all areas.
         public defined int AddArea(string category, string title) {
             var c = this.Categories.IndexOf(category)

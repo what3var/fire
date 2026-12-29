@@ -379,6 +379,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     free(vm->frames);
     g_enums = vm->savedEnums; g_enumCount = vm->savedEnumCount;
     g_resources = NULL; g_resourceCount = 0;
+    while (g_resourceSets) { const ResSet* s = g_resourceSets; g_resourceSets = s->next; free((void*)(uintptr_t)s); }
     free(res);
     free(vm);
     g_vmCur = NULL;

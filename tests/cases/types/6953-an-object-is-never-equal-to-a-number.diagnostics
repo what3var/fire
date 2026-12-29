@@ -1,0 +1,3 @@
+warning TC043: 'TimeSpan' == 'int : s' is always false: an object and a number are never equal (line 5)
+warning TC043: 'int : s' == 'TimeSpan' is always false: an object and a number are never equal - the operator of the left operand decides: write the object on the left (line 6)
+warning TC043: 'TimeSpan' != 'int : s' is always true: an object and a number are never equal (line 7)

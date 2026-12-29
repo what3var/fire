@@ -97,8 +97,8 @@ Gebaut: `"linkage": "source" | "static" | "shared" | "plugin"` ([Natives Backend
   * **Der Generator** (186 s von 428 s, ein Kern, 3 GB): er erzeugt alle Module zweimal, weil die Schalter des Programms erst nach dem ersten Durchgang feststehen. Sie vorher bestimmen; die Module
     nebeneinander erzeugen; die Compiler schon starten, während er läuft.
   * **Module mit eigenen Natives in C** (`circuits`: 44 s, 1,8 GB; mit -O2 5 min, 2,2 GB: die längste Kette) bleiben eine Datei: die Natives in eine eigene Einheit.
-  * **Das viele C** (`platform`: 6 MB für 261 KB fire): gcc -O2 braucht dafür gleichmäßig lange, keine einzelne Optimierung fällt auf. Die Stellen, an denen nach `resume` weitergerechnet wird (10 900, eine je
-    Aufruf), kosten 20 % der Zeit und 14 % der Größe; ebenso viel Zeit die eingebetteten `retainP`, `releaseP`, `leave`, `leaveT`, `adoptP`, `claimToListP`. Zuerst zu messen: was es zur Laufzeit kostet, sie zu rufen.
+  * **Das viele C** (`platform`: 6 MB für 261 KB fire): gcc -O2 braucht dafür gleichmäßig lange, keine einzelne Optimierung fällt auf. Die Stellen, an denen es nach `resume` weitergeht
+    (gemessen mit einer je Aufruf, heute eine je Anweisung: Punkt 30), kosteten 20 % der Zeit und 14 % der Größe; ebenso viel Zeit die eingebetteten `retainP`, `releaseP`, `leave`, `leaveT`, `adoptP`, `claimToListP`. Zuerst zu messen: was es zur Laufzeit kostet, sie zu rufen.
 * Ein Programm, das eine Klasse einer Library neu deklariert, wird mit `source` gebaut.
 
 ## 10. Clipboard, Drag & Drop
@@ -367,11 +367,9 @@ Lösung, kostet bei n gleichzeitig wartenden Threads aber n Weckrufe je endendem
 * **Zu evaluieren:** (1) Messung bei 200, 1.000 und 5.000 wartenden Threads (VM und nativ): Zeit des Endes aller Threads, CPU-Last durch Weckrufe; (2) ob gezieltes Wecken (je Thread eine Bedingung oder ein
   Warteobjekt) die Zeit senkt und wie groß der Eingriff in die Thread-Verwaltung (`fire_rt.h`, `vm_threads.c`) wäre; (3) ob das Risiko (verlorene Weckrufe, Deadlocks beim Programmende, `terminate`) den Nutzen aufwiegt.
 
-## 30. `resume` nach einem Fehler der Laufzeit überspringt die ganze Anweisung (beschlossen)
+## 30. Weniger Stellen für `resume` im erzeugten C
 
-Entscheidung des Besitzers vom 28.12.2026, die Regel je Anweisung steht in [DECISIONS](DECISIONS.md). Kommt nach dem Release; heute setzt die gescheiterte Operation `undefined` oder den Standardwert ein, und die Anweisung läuft weiter.
+Dass `resume` nach einem Fehler der Laufzeit die ganze Anweisung überspringt, ist umgesetzt (SPEC 7.5).
 
-* **Zu tun:** Compiler (die Tabelle `ResumeAt`: eine Stelle je Anweisung statt je Operation), VM, `gen/resumed.c`, SPEC 7.5, [BYTECODE](spec/BYTECODE.md) und die Testfälle zu `resume`, die mit `undefined` weiterrechnen.
-* **Noch festzulegen beim Einbau:** `do`/`while`, `for`, `foreach`, `switch` und ein Lambda mit nur einem Ausdruck, nach derselben Regel.
-* **Dazu, ohne Änderung der Sprache:** hinter dem direkten Aufruf einer fire-Funktion und dem Ende eines Blocks prüfen, wo die Stelle entfallen kann (`resume` macht schon in der gerufenen Funktion weiter; in `platform` rund 23 % der Stellen).
-* **Gemessen** (`platform` für Windows, eine Datei, gcc `-O2`): ohne 10.371 der 11.215 Stellen 128 s statt 148 s und 5,3 MB statt 6,1 MB Code; mehr als etwa 10 % Bauzeit ist also nicht zu erwarten.
+* **Gemessen** (ein Programm, das `platform` mit Quelltext einbindet und `resume` benutzt; eine Datei, gcc `-O2`, Linux): 13.206 statt 23.809 Stellen, 9,6 statt 11,7 MB C, 7,4 statt 8,0 MB Code, 196 statt 217 s.
+* **Noch möglich, ohne Änderung der Sprache:** hinter dem direkten Aufruf einer fire-Funktion und dem Ende eines Blocks prüfen, wo die Stelle entfallen kann (`resume` macht schon in der gerufenen Funktion weiter).

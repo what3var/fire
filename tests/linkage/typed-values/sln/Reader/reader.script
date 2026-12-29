@@ -17,7 +17,7 @@ class Asks {
     }
     public static string Values(int n) { var x = Asks.Two(n) == 2; var y = Asks.Text(n) == "abc"; return x + " " + y + " " + (Asks.Two(n) + 1) }
     // errors of the library that the program resumes: a parameter, a result, a store, a division, a place without a value
-    public static string Place(int n) { int before = 3; before = loose; int next = loose; return n + " " + before + " " + next + " " + (7 / (n - n)) + " " + (none.text ?? "none") }
+    public static string Place(int n) { int before = 3; before = loose; int next = loose; defined int div = 5; div = 7 / (n - n); string text = none.text; return n + " " + before + " " + next + " " + div + " " + (text ?? "none") }
     public static string Param(defined int n) { return "param " + n }
     public static defined Item Need(Item i) { return i }
     public static bool Can(Exception e) { return e.CanResume }

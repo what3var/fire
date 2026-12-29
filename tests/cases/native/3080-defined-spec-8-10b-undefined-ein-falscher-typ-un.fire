@@ -11,7 +11,7 @@ var m = new M()
 int u
 any text = "x"
 try { print(M.Twice(u)) } catch (ArgumentException e) { print(e.Message) }
-try { print(M.Twice(trust u)) } catch (ArgumentException e) { print(e.Message) }
+try { print(M.Twice(trust m.plain)) } catch (ArgumentException e) { print(e.Message) }
 try { print(M.Twice(text)) } catch (ArgumentException e) { print(e.Message) }
 try { print(M.Fail(5)) } catch (ArgumentException e) { print("caught " + e.Message) }
 print(M.Fail(2) + " " + M.NoReturn(4))

@@ -36,8 +36,9 @@ static bool fgCheckAccess(FgGen* g) { return g->program->mode != 2; }
 #define CheckAccess fgCheckAccess(g)
 #define ScalarsOn (!DebugBuild && (g->program->intWidth == 32 || g->program->intWidth == 64))
 #define NarrowFieldsOn (!g->usesThreads && !DebugBuild && !Modular && !g->openWorld && !g->separate && !g->dll)
-/* The static types of the type checker hold (FcCompiled.typesHold) - in a library or beside plugins they do not: the program it is built into may have a `resume` */
-#define TypesHold (g->program->program->typesHold && !LibraryRole && !g->openWorld && !g->plugin)
+/* The static types of the type checker hold (FcCompiled.typesHold): in a library as in a program. A `resume` of the program it is built into changes nothing of it - the
+ * statement that threw is left, and what a declaration or a result has then is a value of its type (SPEC 7.5). */
+#define TypesHold (g->program->program->typesHold)
 /* The program has a `resume`, or it is open for code that may have one (linkage shared, a plugin: FgOptions.openWorld): the code goes on behind a place that threw
  * (gen/resumed.c) */
 #define ResumeOn (g->program->program->usesResume && g->usesExceptions)
@@ -1180,12 +1181,13 @@ static bool AccessAllowed(const FcRtClass* caller, const FcRtClass* declaring, i
 static int NarrowKind(FgGen* g, const char* name);
 static void FieldPlace(FgGen* g, const FcRtClass* rc, int index, int* slot, int* half);
 enum { NARROW_ALL = 1, NARROW_NONE = 2, NARROW_SOME = 3 };
-/* The index of field `name` in every object an `rc` can be; -1 when a property, an access check or the threads need the field helpers, or the index differs. */
+/* The index of field `name` in every object an `rc` can be; -1 when an access check needs the field helpers, or the index differs. (A field has its place from the
+ * class that declares it, also in a class of another module that is derived from it. A property of the same name in another class does not matter: every object
+ * here has the field, which goes before a property. The threads: FIRE_DOM_TAKE of a read, DirectSetField.) */
 static int DirectFieldIndex(FgGen* g, const FcRtClass* rc, const char* name, FgFunc* from) {
     bool restricted;
     int index = -1, rawOff = INT32_MIN, place = -1, i;
     FcList* inst;
-    if (g->usesThreads || HasProperty(g, name)) return -1;
     restricted = RestrictedField(g, name);
     if (restricted && !from) return -1;
     inst = InstancesOf(g, rc);
@@ -1378,13 +1380,17 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         : fieldHalf >= 0 ? fcFmt(g->c, "nvSet(&objFields(objAt(%s))[%d], %d, x);", obj, fieldSlot, fieldHalf)
         : declaredKind != 0 && !fgDkIsString(declaredKind) ? fcFmt(g->c, "objFields(objAt(%s))[%d] = x;", obj, fieldSlot) : fcFmt(g->c, "setFieldAt(%s, %d, x);", obj, fieldSlot);
     checksThrow = onlyAlive || unit != NULL || kind != 0 || width != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
+    mayBeProbed = MayBeProbed(g, rc, name);
+    /* (threads, a library: the helper is called at the place as well, so the direct store is worth its code only where it is a plain number - ui: +2 % of code, +17 % of compile time otherwise) */
+    if ((g->usesThreads || LibraryRole) && (!rawPut || checksThrow || nullable)) return NULL;
     store = checksThrow && g->usesExceptions ? fcFmt(g->c, "if (FIRE_LIKELY(!g_unwind.active)) %s", put) : put;
     tail = FieldTail(g, name, from, "NULL");
-    mayBeProbed = MayBeProbed(g, rc, name);
-    probed = mayBeProbed ? fcFmt(g->c, "if (FIRE_UNLIKELY(objAt(%s)->h.flags & 2)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
+    /* (a fire thread: the store may need a section and may move the value to the main program - the helper does it) */
+    probed = mayBeProbed || g->usesThreads ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s)) %s(%s, x%s); else ", g->usesThreads ? "g_isThread" : "", mayBeProbed && g->usesThreads ? " || " : "",
+        mayBeProbed ? fcFmt(g->c, "(objAt(%s)->h.flags & 2)", obj) : "", FieldFn(g, "sf", name), obj, tail) : "";
     notObject = nullable ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Class)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
     dead = objAlive && !nullable ? "" : fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) %s; else ", obj, DeadHolder(g, obj));
-    g->lastSetMayThrow = checksThrow || nullable || *dead || mayBeProbed;
+    g->lastSetMayThrow = checksThrow || nullable || *dead || mayBeProbed || g->usesThreads;
     return fcFmt(g->c, "{ Value x = %s; %s%s%s{ %s%s%s } }", value, notObject, dead, probed, checks, g->setGives && *checks ? fcFmt(g->c, "%s = x; ", value) : "", store);
 }
 
@@ -1519,7 +1525,11 @@ static int BufferFieldOf(const FcRtClass* rc, const char* name) {
 static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
     FcList* list;
     int result = INT32_MIN, i;
-    if (LibraryRole || HasProperty(g, name) || (fgFieldAddressTaken(g, name) && !DefinedEverywhere(g, name)) || fgIsLengthName(name) || streq0(name, "littleEndian")) return TypeUnknown;
+    if (LibraryRole) {   /* (the module of a class derived from it may store through an address: only a number that is packed - what is there is one) */
+        int at = of ? fgFieldIndexOf(g, of, name) : -1;
+        if (at < 0 || RawTypeAt(g, of, at) == 0) return TypeUnknown;
+    }
+    if ((HasProperty(g, name) && !of) || (fgFieldAddressTaken(g, name) && !DefinedEverywhere(g, name)) || fgIsLengthName(name) || streq0(name, "littleEndian")) return TypeUnknown;
     list = of ? InstancesOf(g, of) : g->classList;
     for (i = 0; i < list->count; i++) {
         FgClassInfo* cls = (FgClassInfo*)list->items[i];
@@ -1750,8 +1760,9 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, con
             altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && (%s.kind != K_Class || leafAlive(%s)) && !(%s))) guardClassFailed(%s, %s, %s);",
                 value, value, value, fitsText, value, CString(g, parsed->display), CString(g, what));
         else
-            altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && !(%s%s))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else guardClassFailed(%s, %s, %s); }",
-                value, fitsText, kindOnly ? fcFmt(g->c, " && (%s.kind != K_Class || leafAlive(%s))", value, value) : "", value, value, value, value, CString(g, parsed->display), CString(g, what));
+            altCheck = fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Undefined && !(%s%s))) { if (%s.kind == K_Class && !leafAlive(%s)) %s; else guardClassFailed(%s, %s, %s); }",
+                value, fitsText, kindOnly ? fcFmt(g->c, " && (%s.kind != K_Class || leafAlive(%s))", value, value) : "", value, value,
+                g->deadPasses ? "(void)0" : fcFmt(g->c, "destroyedError(%s)", value), value, CString(g, parsed->display), CString(g, what));
     }
     altCheck = fcFmt(g->c, "%s%s", undefCheck, altCheck);
     /* (DECISIONS D10; the raw form - no type argument, `th_` NULL - is no `List<int>`: Nachtrag 19.12.2026, option 1. The check runs only for an object of the
@@ -2062,22 +2073,7 @@ static const char* TArgFirstFn(FgGen* g, const char* text, int id, FcBuf* sb) {
     else if (streq0(text, "word")) value = "WordV(0)";
     else if (streq0(text, "string")) value = Constant(g, fcMakeString(g->c, ""));
     else if (!strchr(text, '<') && ProgramEnumKnown(g, text, &et) && et->names->count > 0) value = Constant(g, fcMakeEnum(g->c, *(int64_t*)et->values->items[0], et));
-    if (!value) {
-        const char* head = NULL;
-        FcRtClass* rc = fgClassOf(g, TArgNestedParts(g, text, &head) ? head : text);
-        FcProto* ctor = rc ? fgFindConstructor(rc, 0) : NULL;
-        FgClassInfo* cls;
-        const char* dargs = "";
-        const char* dpre;
-        const char* make;
-        if (!ctor || (ctor->access >= 0 && ctor->access != ACC_Public)) return "NULL";
-        cls = RegisterClass(g, rc->name);
-        dpre = DefaultArgsPre(g, ctor, 0, "o", "list", &dargs);
-        make = NewObjectCall(g, cls, "list");
-        fcBufFmt(sb, "static Value %staf_%d(const TArg* self, OwnList* list) { Value o = %s; if (self->nargs) objSetTArgs(asObj(o), internTArgsN(self->args, self->nargs)); %s%s%s%s(o%s); %sctorEnd(o); return o; }\n",
-            Px, id, make, rc->isActor ? "markActor(o); " : "", dpre, RecInitEnter(cls), GetFunc(g, ctor, FK_Ctor, 0)->name, dargs, RecInitLeave(cls));
-        return fcFmt(g->c, "%staf_%d", Px, id);
-    }
+    if (!value) return "NULL";   /* (an object has none: fireNoFirstValue) */
     fcBufFmt(sb, "static Value %staf_%d(const TArg* self, OwnList* list) { (void)self; (void)list; return %s; }\n", Px, id, value);
     return fcFmt(g->c, "%staf_%d", Px, id);
 }
@@ -2572,7 +2568,7 @@ static bool FitsClassTypeCore(FgGen* g, int type, const char* spec) {
     FgSpec* s = FG_SPEC(spec);
     const char* iface;
     const FcRtClass* rc;
-    if (type == TypeUndefined) return true;
+    if (type == TypeUndefined) return s->typeParamIndex < 0;   /* (`T` may stand for `defined Dog`) */
     if (!(s->typeParamIndex < 0 && s->typeArgs == NULL && BaseKindOfType(type) == KindObj && (type & TypeNone) == 0)) return false;
     if ((iface = InterfaceOfType(g, type)) != NULL) return streq0(fgSpecSingleName(s), iface);
     return (rc = DeclaredClass(g, spec)) != NULL && ClassIs(ObjClass(g, type), rc->name);

@@ -68,7 +68,7 @@ typedef enum FcTokenType {
 const char* fcTokenTypeName(FcTokenType t);
 
 /* InterpolationSegment */
-typedef struct FcSegment { bool isExpression; const char* text; const char* format; } FcSegment;
+typedef struct FcSegment { bool isExpression; const char* text; const char* format; int column; /* where the text of an expression starts */ } FcSegment;
 
 typedef enum FcLiteralKind { FC_LIT_NONE, FC_LIT_INT, FC_LIT_FLOAT, FC_LIT_STRING, FC_LIT_CHAR, FC_LIT_SEGMENTS } FcLiteralKind;
 

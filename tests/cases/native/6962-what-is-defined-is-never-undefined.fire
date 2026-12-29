@@ -1,0 +1,56 @@
+class Dog { public int n = 3 }
+class Give {
+    public static Dog NoDog() { Dog d = undefined; return d }
+    public static int NoInt() { int i = undefined; return i }
+    public static string NoText() { string s = undefined; return s }
+    public static bool NoBool() { bool b; return b }
+    public static any Nothing() { any a = undefined; return a }
+}
+class Owner { public Dog pet; public Dog pets[] = [undefined]; public Dog Find(int k) { return undefined } }
+class Box<T> { public T v; construct(T x) { this.v = x } public undefined Clear() { this.v = undefined } public T Bad() { return undefined } }
+class M {
+    public static int steps = 0
+    public static undefined Take(defined Dog d, defined string s) { M.steps++ }
+    public static undefined Try(string what, undefined lambda f) { try { f(); print(what + " went on") } catch (ArgumentException e) { print(e.Message) } }
+    // the `trust` throws, nothing behind it runs
+    public static undefined Trusts(Owner o) {
+        M.Try("dog", () => { defined Dog d = trust Give.NoDog(); M.steps++ })
+        M.Try("int", () => { defined int i = trust Give.NoInt(); M.steps++ })
+        M.Try("text", () => { defined string s = trust Give.NoText(); M.steps++ })
+        M.Try("bool", () => { if (trust Give.NoBool()) { M.steps++ } else { M.steps++ } })
+        M.Try("any", () => { any a = trust Give.Nothing(); M.steps++ })
+        M.Try("field", func () on o => { M.Take(trust this.pet, "x") })
+        M.Try("element", func () on o => { M.Take(trust this.pets[0], "x") })
+        M.Try("call", func () on o => { M.Take(trust this.Find(1), "x") })
+        print(M.steps)
+        o.pet = new Dog()
+        defined Dog d = trust o.pet
+        print(d.n + trust o.pet.n)
+    }
+    // a field `T v` of a `Box<defined Dog>`
+    public static undefined Generic() {
+        Dog first = new Dog()
+        var b = new Box<defined Dog>(first)
+        b.v.n = 7
+        try { b.v = Give.NoDog() } catch (ArgumentException e) { print(e.Message) }
+        try { b.Clear() } catch (ArgumentException e) { print(e.Message) }
+        try { b.Bad() } catch (ArgumentException e) { print(e.Message) }
+        print(b.v.n)
+    }
+    static defined int Size(defined string s) { return s.Length }
+    // an array of arrays: as defined as its least defined row, wherever it stands
+    public static undefined Rows(bool second) {
+        var rows = [["Ada", "London"], ["Linus", undefined]]
+        foreach (var row in rows) { var city = row[1]; if (city == undefined) { print(row[0] + " nowhere") } else { print(row[0] + " " + M.Size(city)) } }
+        var deep = [[["a"]], [["b"], [undefined]]]
+        print(deep[1][1][0] == undefined)
+        var one = second ? [undefined, "x"] : ["y"]
+        print(one[0] == undefined)
+        var two = second ? ["y"] : [undefined, "x"]
+        print(two[0] == undefined)
+    }
+}
+M.Trusts(new Owner())
+M.Rows(true)
+M.Generic()
+//# name: What is `defined` is never undefined: `trust x` throws where it stands, of every type; a field of a type parameter

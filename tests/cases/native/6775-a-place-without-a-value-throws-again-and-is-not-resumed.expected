@@ -1,8 +1,7 @@
 defined Box
   1 no box can True
   2 Field access on a value of type Undefined which is not an object. can True
-  3 The return value of 'Need' is of type Box and never undefined. can True
-  4 The return value of 'Need' is of type Box and never undefined. can False
+  3 Field access on a value of type Undefined which is not an object. can False
   out: resume() cannot go on: the place that threw needs a value and its type has none - it threw the same exception again. can True
 Box
   1 no box can True
@@ -27,7 +26,7 @@ a loop
   1 Cannot coerce type String to Int. can True
   2 Cannot coerce type String to Int. can True
   3 Cannot coerce type String to Int. can True
-  got 3
+  got 0
 a throw in a loop
   1 round 1 can True
   2 round 2 can True

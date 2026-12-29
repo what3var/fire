@@ -25,7 +25,7 @@ var c = new C()
 c.Show()
 class Late {
     public defined Dog dog
-    construct() { Peek(); dog = new Dog(); Peek() }
+    construct() { dog = new Dog(); Peek() }
     public undefined Peek() { try { print(dog.age) } catch (Exception e) { print(e.Message) } }
 }
 new Late()

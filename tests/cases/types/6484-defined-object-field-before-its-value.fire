@@ -5,4 +5,4 @@ class F { public defined Dog dog; construct(bool b) { if (b) { dog = new Dog(); 
 class G { public defined Dog dog; construct(bool b) { if (b) { throw new Exception("x") } dog = new Dog(); print(dog.age) } }
 class H { public defined Dog dog; public defined Dog two; construct() { two = dog; dog = new Dog() } }
 class I { public defined Dog dog = new Dog(); construct(bool b) { if (b) { return } } }
-//# name: a defined object field read before the constructor sets it
+//# name: a defined object is set in the first statements of the constructor, without `this`

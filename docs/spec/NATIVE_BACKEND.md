@@ -114,7 +114,7 @@ Ein `defined`-Feld mit fester Einheit hat Art und Einheit seines Platzes ab dem 
 ### Parameter und Rückgaben als C-Typen
 
 Eine Methode mit `defined int`-, `defined float`- oder `defined word`-Parametern oder einer `defined`-Rückgabe bekommt einen C-Rumpf `fN_c` mit diesen Typen (`gen/cabi.c`). Ein direkter Aufruf geht dorthin; was die Zahl nicht beweist, prüft die Aufrufstelle. `fN` bleibt die Hülle mit Values für Weichen, Interfaces, Lambdas und Reflection.
-Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try`, Module und Debug-Builds. `trust x` lässt die Prüfung in Release weg.
+Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try`, Module und Debug-Builds. `trust x` prüft einmal an Ort und Stelle, dahinter entfällt die Prüfung.
 
 ### Kopien für Zahlen
 
@@ -149,7 +149,7 @@ Ein neues Array trägt das Bit `F_PLAIN` in `Owned.flags`: kein Element ist oder
 * Wer einen String oder ein Lambda speichert, nimmt das Bit weg (`FIRE_ARR_RETAIN`, `FIRE_ARR_COUNTED`). Es kommt nie zurück.
 * `arrItems` nimmt es auch weg, weil niemand weiß, was über die Adresse geschrieben wird: Natives, JSON, Debugger, `ref`. Wer nur liest, nimmt `arrValues`.
 * Ein Array der Globals verliert es, bevor ein Thread es sieht (`markArrayShared`).
-* Ohne das Bit ist nichts falsch, nur langsamer. Ein Plugin, das das Bit nicht kennt, würde es stehen lassen; deshalb ist `FIRE_PLUGIN_FORMAT` 9.
+* Ohne das Bit ist nichts falsch, nur langsamer. Ein Plugin, das das Bit nicht kennt, würde es stehen lassen; deshalb ist `FIRE_PLUGIN_FORMAT` seit damals 9.
 
 ### Kopien von Values
 
@@ -168,7 +168,7 @@ Ein `Value` zu kopieren kostet auf einem 8086 rund 14 Bytes Code je Stelle. Der 
   übersprungene `try` ein `finally`, läuft das zuerst: abgerollt wird bis dorthin, und `EndFinally` wirft von da aus weiter. Fängt niemand die Ausnahme, wird Schritt für Schritt abgerollt und dann gemeldet.
 * **`resume`** geht nur an die Wurfstelle selbst. Lief auf dem Weg ein `finally` (auch das am Ende eines `sync`-Abschnitts), ist sie abgerollt: `resume` wirft eine `ResumeException`, `e.CanResume` ist `false`. Nach einem
   `resume` sind alle Handler um die Wurfstelle wieder angemeldet, auch die übersprungenen, und ein `await ... until` hat seine Grenze wieder (`fire_untilOver`). Das gilt in der VM genauso.
-* **Hinter einer fortgesetzten Operation** steht am Ende der Funktion ein Stück Code (`U<n>`, `gen/resumed.c`): es legt `undefined` oder die Konstante der Stelle ab, überspringt eine Zuweisung, oder wirft noch einmal. Aus den Prüfungen eines Setters kehrt die Funktion mit gesetztem `UW_RESUMED` zurück: die Zuweisung am Aufruf ist gescheitert ([BYTECODE](BYTECODE.md#die-stellen-für-resume)).
+* **Hinter einer fortgesetzten Operation** steht am Ende der Funktion ein Stück Code (`U<n>`, `gen/resumed.c`): es geht hinter der ganzen Anweisung weiter (eines je Anweisung und Abräumcode: `StubSkip`), legt an einem `throw` als Ausdruck die Konstante der Stelle ab, oder wirft noch einmal. Für den Fluss der Typen ist das Ende der Anweisung ein weiteres Ziel jeder Operation in ihr (`SkipEdge`): was sie dazwischen gelernt hat, gilt dahinter nicht. Aus den Prüfungen eines Setters kehrt die Funktion mit gesetztem `UW_RESUMED` zurück: die Zuweisung am Aufruf ist gescheitert ([BYTECODE](BYTECODE.md#die-stellen-für-resume)).
   Es steht nur in Programmen, die `resume` oder `CanResume` an etwas benutzen, das eine Ausnahme sein kann (`any`, `Exception`, ein Interface, das eine Ausnahme implementiert; nicht an einer eigenen Klasse, die diese Namen hat: `SettleResumes`), und in allem, was mit `--linkage shared` oder als Plugin gebaut wird: dort setzt vielleicht fremder Code fort. Eine statische Library gibt es darum in zwei Fassungen, mit und ohne.
 * **Ein `catch`, den ein `resume` innerhalb seines eigenen `try` verlässt**, bekommt keine Landung: das Programm geht am fortgesetzten `throw` weiter. Die Laufzeit merkt sich solche Handler
   (`finallyOnly == 2`) und ruft, bevor der Wurf weitergeht, ihre `C_…` noch einmal mit `FIRE_CATCH_LEFT` auf: der Zweig räumt nur den Scope des `catch` ab. Er steht nur in Programmen, die
@@ -454,7 +454,7 @@ Felder mit Layout, Members, Exporte, Bedarf; dazu ihr Hash `Abi`). Sie wird zule
 Ein fire-Plugin ist ein Modul, das für sich gebaut (`--linkage plugin`) und von einem laufenden Programm geladen wird. Der Bau schreibt die Shared Library und daneben `<name>.fireplugin`, den Bytecode für die VM. Die Sicht des Benutzers: [Native code](../language/18-native-code.md); wem was gehört und das Entladen: [PLUGINS.md](PLUGINS.md); die VM: [VM_C.md](VM_C.md#plugins).
 
 * **Das Programm** muss mit `shared` gebaut sein. Es ist dann eine offene Welt: jede Klasse der Bibliotheken hat ihren Deskriptor, nichts wird ohne Prüfung direkt gerufen. Neben ihm liegt `<programm>.firehost` mit Schaltern und Schnittstellen; `--host <programm>` baut ein Plugin dafür.
-* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 9), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
+* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 10), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
   Initialisierer. Jeder Fehler ist ein Text in einer `LibraryException`.
 * **Einheiten** werden nach Namen und Faktor verglichen; eine neue Dimension braucht einen freien Platz (`FIRE_NDIMS` ist mit Modulen 16).
 * **`class extends`** in einem Plugin darf Methoden und Properties mit Rumpf hinzufügen, keine Felder: die Objekte legt das Programm an, ohne Platz dafür. Fügt ein zweites Plugin dieselbe Methode hinzu, lädt es nicht.

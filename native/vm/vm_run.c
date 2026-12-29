@@ -4134,7 +4134,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (v && v->kind == K_Class && !leafAlive(*v)) { destroyedError(*v); goto checked; }
                 break;
             }
-            if (spec && spec[0] == '\x06') {   /* (a `defined` field that may have no object yet - SPEC 8.10b) */
+            if (spec && spec[0] == '\x06') {   /* (`trust x`, a `defined` field that may have no object yet - SPEC 8.10b) */
                 if (v && v->kind == K_Undefined) { fireError("ArgumentException", what); goto checked; }
                 break;
             }
@@ -4295,38 +4295,12 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* param = KNAME(U16(ip));
             TArgs ta = vmTArgsOf(vm, fr, NULL, param);
             const char* targ = ta && ta[0] ? ta[0]->display : NULL;
-            VmClass* c = NULL;
-            VmProto* ctor;
             Value v;
             ip += 2;
             SYNC();
             if (!targ || targ[0] != '!') { PUSH(Undef()); break; }
             if (vmFirstPlain(vm, targ + 1, &v)) { PUSH(v); break; }
-            {
-                VmTText x;
-                vmTTextSplit(targ + 1, strlen(targ + 1), &x);
-                c = vmTTextClass(vm, &x);
-                ctor = c ? vmFindCtorEx(vm, c, 0, sp, NULL) : NULL;
-                if (!ctor || vmProtoAccess(ctor) != 0) { char shown[300]; vmTArgDisplay(targ, shown, sizeof shown); fireNoFirstValue(shown); RAISE(0, Undef()); }
-                v = newObject(c->id, c->nlayout, &fr->scope->temp);
-                if (FIRE_UNLIKELY(c->flags & VC_ACTOR)) markActor(v);
-                if (x.n) {
-                    const TArg* items[16];
-                    int k;
-                    for (k = 0; k < x.n; k++) items[k] = vmTTextIsAny(x.arg[k], x.argLen[k]) ? NULL : vmTArgNamed(vm, vmIntern(prog, x.arg[k], x.argLen[k]));
-                    objSetTArgs(asObj(v), internTArgsN(items, (uint32_t)x.n));
-                }
-            }
-            vmPushCall(vm, ctor, 0, 0, v, FR_CTOR);
-            if (c->flags & VC_RECORD) {
-                RecInit* ri = (RecInit*)fire_malloc(sizeof(RecInit));
-                if (!ri) outOfMemory();
-                ri->o = asObj(v); ri->next = g_recInit; g_recInit = ri;
-                vm->frames[vm->nframes - 1].recInit = ri;
-            }
-            if (g_unwind.active) goto unwind;
-            RELOAD();
-            break;
+            { char shown[300]; vmTArgDisplay(targ, shown, sizeof shown); fireNoFirstValue(shown); RAISE(0, Undef()); }   /* (an object has none) */
         }
         case OP_RecordCheck: { uint32_t m = *ip++; SYNC(); if (m == 1) recordRequire(sp[-1]); else (void)recordCheckV(sp[-1]); CHECK(); break; }
         case OP_InitNext: vm->initNext = true; break;
@@ -4896,17 +4870,11 @@ static void vmRun(Vm* vm, int32_t base) {
 /* ---- the place that threw, when the program goes on behind it (SPEC 7.5) ---- */
 /* The place of the operation the frame is at: ResumeAt behind the code of its chunk (forge: programfile.c), NULL: it has none */
 static const uint8_t* vmResumePlaceOf(const VmFrame* f) {
-    const VmChunk* ch = f->chunk;
-    const uint8_t* end = ch->code + ch->ncode - 11;
     uint32_t n, i, at;
-    if (ch->ncode < 22 || end[0] != OP_ResumeAt || end[5] != 0xFF || end[1] || end[2] || end[3] || end[4]) return NULL;
-    n = U16(end + 7);
-    if ((n + 1) * 11 >= ch->ncode || !f->ip || f->ip < ch->code) return NULL;
-    at = (uint32_t)(f->ip - ch->code);
-    for (i = 0; i < n; i++) {
-        const uint8_t* p = end - (n - i) * 11 + 1;
-        if (U16(p) < at && at <= U16(p + 2)) return p;
-    }
+    const uint8_t* p = vmResumeTable(f->chunk, &n);
+    if (!p || !f->ip || f->ip < f->chunk->code) return NULL;
+    at = (uint32_t)(f->ip - f->chunk->code);
+    for (i = 0; i < n; i++, p += 11) if (U16(p) < at && at <= U16(p + 2)) return p;
     return NULL;
 }
 static bool fire_resumeWanted(void) {
@@ -4945,7 +4913,12 @@ static bool vmResumedPlace(Vm* vm, bool called) {
         if (slot < f->scope->hi) { Value old = f->scope->slots[slot]; f->scope->slots[slot] = v; retain(v); release(old); }
         return true;
     }
-    if (p[4] == 2) f->ip = f->chunk->code + slot;
+    if (p[4] == 5) {   /* (the statement is over: what stands on the stack below it stays) */
+        vm->sp = f->spBase + p[5];
+        pops = 0;
+        f->ip = f->chunk->code + slot;
+    }
+    else if (p[4] == 2) f->ip = f->chunk->code + slot;
     else if (pops == 0xFE) {   /* (ForeachItem: the element, and the loop goes on with the next) */
         vm->stack[vm->sp - 1].i++;
         f->ip = f->chunk->code + U16(f->ip);

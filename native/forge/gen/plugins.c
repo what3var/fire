@@ -372,6 +372,7 @@ static const char* PluginTrailer(FgGen* g) {
     const char* exts = "0u, NULL, NULL";
     const char* debug;
     const char* arr;
+    const char* res;
     const char* link = "NULL";
     const char* dllx;
     const char* share = "NULL";
@@ -498,14 +499,15 @@ static const char* PluginTrailer(FgGen* g) {
     /* (its arrays of a class: the entries the runtime gives them in g_arrClasses - fire_arrc_<p>) */
     arr = fcFmt(g->c, "0u, NULL, fire_arrc_%s", id);
     if (fcDictCount(g->arrClasses) > 0) { fcBufStr(&sb, ArrClassTable(g)); arr = fcFmt(g->c, "%du, %skArrClasses, fire_arrc_%s", fcDictCount(g->arrClasses), Px, id); }
+    res = ResourceTable(g, &sb) ? fcFmt(g->c, "%du, kResources", g->program->program->resources->count) : "0u, NULL";
     if (g->dll) {
         link = fcFmt(g->c, "fire_link_%s", id);
         fcBufFmt(&sb, "__declspec(dllexport) const char* fire_link_%s(const void* (*find)(const char*));\n", id);
     }
     dllx = g->dll ? "__declspec(dllexport) " : "";
     fcBufFmt(&sb, "%sextern const FirePlugin fire_module_info;\n", dllx);
-    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, FIRE_FEATURE_LEVEL, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload};\n",
-        dllx, CString(g, g->self->name), FG_PLUGIN_HEAD_MARK, g->pluginDeps->count, depNames, depAbis, g->self->classes->count, id, g->enumList->count, enums, id, g->excTypes->count, id, rf, link, units, json, exts, debug, arr, share);
+    fcBufFmt(&sb, "%sconst FirePlugin fire_module_info = {FIRE_PLUGIN_FORMAT, FIRE_FEATURE_LEVEL, %s, \"%s\", %du, %s, %s, %du, kPlClasses, &fire_mb_%s, fire_pl_fill, %du, %s, fire_enums_%s, %du, kPlExc, fire_exct_%s, %s, fire_pl_init, %s, %s, %s, %s, %s, %s, %s, fire_pl_unload, %s};\n",
+        dllx, CString(g, g->self->name), FG_PLUGIN_HEAD_MARK, g->pluginDeps->count, depNames, depAbis, g->self->classes->count, id, g->enumList->count, enums, id, g->excTypes->count, id, rf, link, units, json, exts, debug, arr, share, res);
     return fcBufDone(g->c, &sb);
 }
 

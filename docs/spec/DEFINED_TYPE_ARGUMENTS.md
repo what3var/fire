@@ -67,18 +67,14 @@ defined int row[] = rows[1]
 ## 2. The first value of a `defined` value
 
 A `defined` value without an initializer starts like every other one: numbers at 0 (in their unit), `bool` at `False`, `char` at the character 0, a
-string at `""`, an enum at its first value - and an **object at `new K()`**.
+string at `""`, an enum at its first value. An **object has no first value** (owner, 29.12.2026; until then it was `new K()`): it needs one.
 
-- `defined K k` as a field, an auto property or a static field without an initializer starts with `new K()` when `K` has a public constructor
-  without parameters (or none at all, or one whose parameters all have defaults). When every constructor of the class sets the field anyway, no
-  object is made before it.
-- Without such a constructor, or when `K` is an interface: `E4000`, as before - give the field an initializer or set it in every constructor.
-- A class that would contain itself that way, directly (`class Node { defined Node next }`) or in a circle, is `E4000`: its construction would never end.
-- A field `T v` of a generic class starts the same way when `T` is `defined ...`: `Box<defined int>` at 0, `Box<defined Dog>` at `new Dog()`,
-  `Box<int>` at undefined. `Box<defined N>` where `N` has no such constructor is `E4000` at the type argument - unless `Box` sets the field in every
-  constructor or declares it `undefined T v`. The same holds for a local variable `T x` without a value.
-- A **local variable** `defined Dog d` still needs its value (`E4000`): the owner's rule speaks of fields and properties, and a variable has its
-  value one line further on. `defined int n`, `defined string s` start at 0 and `""`, as before.
+- `defined K k` as a field or an auto property has an initializer, or every constructor sets it in its first statements (`E4000` otherwise). Both run before
+  the constructor of the base class and cannot use `this` ([SPEC 8.10b](SPEC.md)). A static field needs an initializer.
+- A field `T v` of a generic class starts the same way when `T` is `defined ...`: `Box<defined int>` at 0, `Box<int>` at undefined. `Box<defined Dog>` is `E4000`
+  at the type argument - unless `Box` gives the field an initializer, sets it in the first statements of every constructor or declares it `undefined T v`.
+- A **local variable** `defined Dog d` needs its value (`E4000`). `defined int n`, `defined string s` start at 0 and `""`, as before. A local variable `T x`
+  without a value is an `ArgumentException` at run time where `T` is a `defined` object: give it a value or declare it `undefined T x`.
 - `Json.Deserialize` runs no constructor: a `defined` field that is not in the text starts at 0, `""`, ... - a `defined Dog` that is missing or `null`
   stays the `ArgumentException`. A `null` in a `List<defined int>` is a `JsonException` ("expected 'defined int', found null.").
 

@@ -1,0 +1,8 @@
+class Box { public int N }
+Box b = new Box()
+
+print($"value {b.Missing} end")
+print("x" +
+    $"a {b.N} {$"in {b.Other}"}")
+
+string s = $"{b.N.Foo()}"

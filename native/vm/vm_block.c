@@ -59,10 +59,27 @@ static int32_t vfPlace(VmFlow* f, int32_t node, uint32_t n, uint32_t depth, uint
     if (slot >= n) return -1;
     return node;
 }
+/* The places a `resume` goes on at, behind the code of the chunk (forge: programfile.c, ResumeAt): `n` entries of 11 bytes, their data from the byte behind the opcode on; NULL: none */
+static const uint8_t* vmResumeTable(const VmChunk* c, uint32_t* n) {
+    const uint8_t* end = c->code + c->ncode - 11;
+    *n = 0;
+    if (c->ncode < 22 || end[0] != OP_ResumeAt || end[5] != 0xFF || end[1] || end[2] || end[3] || end[4]) return NULL;
+    if (((uint32_t)VF_U16(end + 7) + 1) * 11 >= c->ncode) return NULL;
+    *n = VF_U16(end + 7);
+    return end - *n * 11 + 1;
+}
 /* Does the value that lies on the stack at `at` go to the block (ClaimToScope 0, perhaps behind a check of its type)? */
 static bool vfOwns(const VmChunk* c, uint32_t at) {
     while (at < c->ncode && (c->code[at] == OP_TypeArray || c->code[at] == OP_GuardTopType || c->code[at] == OP_CheckLambdaSignature || c->code[at] == OP_CheckLambdaTypes)) at += vmOpSize(c, at);
     return at + 4 <= c->ncode && c->code[at] == OP_ClaimToScope && VF_U16(c->code + at + 1) == 0 && (c->code[at + 3] & 1);
+}
+/* Where a statement is over that a `resume` left (ResumeAt, kind 5): the code behind it may be there for that alone. The state is the one its statement began with.
+ * false: nothing new. */
+static bool vfSkips(VmFlow* f) {
+    uint32_t n = 0, i, had = f->ntodo;
+    const uint8_t* p = vmResumeTable(f->c, &n);
+    for (i = 0; i < n; i++, p += 11) if (p[4] == 5 && VF_U16(p) < f->c->ncode && f->state[VF_U16(p)]) vfGo(f, VF_U16(p + 8), f->state[VF_U16(p)]);
+    return f->ntodo > had;
 }
 /* `nslots`: the variables of the function when its code begins (parameters, captures); `top`: it runs in the global scope. */
 static FIRE_NOINLINE void vmFlatten(VmProgram* prog, VmChunk* c, uint32_t nslots, bool top) {
@@ -84,7 +101,7 @@ static FIRE_NOINLINE void vmFlatten(VmProgram* prog, VmChunk* c, uint32_t nslots
     vfNode(&f, -1, 0);
     f.nodes[0].real = 1;
     vfGo(&f, 0, VF_STATE(0, nslots));
-    while (f.ntodo > 0 && !f.bad) {
+    while (!f.bad && (f.ntodo > 0 || vfSkips(&f))) {
         uint32_t st, n, op, len;
         int32_t node;
         const uint8_t* p;

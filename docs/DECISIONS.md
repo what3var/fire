@@ -165,7 +165,7 @@ Punkte gerne an."**
 - **8:** Vorgabewerte und Anfangswerte, die nie passen (auch eine falsche Einheit oder `undefined` für `defined`), sind Fehler beim Übersetzen.
 - **`any` in einen Parameter** ist der Fehler `TC001`, auch für `ref` und das `value` eines Setters. Weiß der Typprüfer nur, dass er den Typ nicht kennt, bleibt es bei Warnung und Prüfung zur Laufzeit.
 - **`defined`-Felder:** Zahlen, Strings und Enums haben ihren ersten Wert, bevor irgendein Konstruktor läuft. Bei Objekten ist das zu frühe Lesen oder ein `return` davor der Fehler `TC069`; ruft ein Konstruktor oder eine Basisklasse eine Methode,
-  die das Feld liest, oder gibt er `this` weiter, wirft das Lesen. Kosten nativ: etwa 10 Instruktionen je Lesen, nur bei Feldern, die so früh erreichbar sind; ein Merker je Objekt (gerade in Arbeit oder fertig) wäre nicht billiger als der Vergleich selbst.
+  die das Feld liest, oder gibt er `this` weiter, wirft das Lesen. Kosten nativ: etwa 10 Instruktionen je Lesen, nur bei Feldern, die so früh erreichbar sind; ein Merker je Objekt (gerade in Arbeit oder fertig) wäre nicht billiger als der Vergleich selbst. (Für Objekte ersetzt am 29.12.2026: sie haben ihren Wert, bevor der Konstruktor der Basisklasse läuft.)
 - **9:** Die Einheit im Parameter eines Lambda-Typs zählt zur Laufzeit: in `is of`, im Cast, als Typargument und beim Speichern. Ein Parameter ohne Einheit nimmt jede.
 - **Die seltenen Fälle:** `1V * 6dB` ist ein `float` (10). Eine Sicht `IReadOnlyList<int>` auf ein untypisiertes Array prüft beim Lesen (11). Ein Lambda, das über `any` in ein Feld kommt, wird beim Speichern geprüft (17). Ein Zeiger kennt den Typ
   seiner Variablen, `*p = x` wird geprüft und umgewandelt (18). `copy!defined int[]` wirft bei einem Element ohne Wert (22). Ein Enum-Wert, der über `any` in ein `T` kommt, das `int` ist, wird seine Zahl (23).
@@ -3428,7 +3428,7 @@ später `automation/`)? 3. `byte` rechnet bei Bitoperationen weiter in der Breit
 Stand: alle erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). Die Längen haben 64 Bit
 ([ARRAY_WIDTH 9.1](spec/ARRAY_WIDTH.md#91-längen-in-64-bit)): Ein Array geht auf einem 64-Bit-System bis 2^48-1 Elemente.
 
-**Umgesetzt** (27.12.2026), 5: `trust x` bleibt, wie es ist; wo `x` an der Stelle sicher `undefined` ist (nie ein Wert, zuletzt `undefined`, im Zweig von `x == undefined`), warnt `TC073` ([SPEC 8.10b](spec/SPEC.md)).
+**Umgesetzt** (27.12.2026), 5 (ersetzt am 29.12.2026: `trust` prüft und wirft, siehe unten): `trust x` bleibt, wie es ist; wo `x` an der Stelle sicher `undefined` ist (nie ein Wert, zuletzt `undefined`, im Zweig von `x == undefined`), warnt `TC073` ([SPEC 8.10b](spec/SPEC.md)).
 
 Zu 4, auf die Erklärung (eine Maske so breit wie die Zahl ergibt die Bits als Zahl ohne Vorzeichen, in einem breiteren `int`), 27.12.2026 (wörtlich): **"Das heißt, dass dann ein int größerer breite nötig ist? Wäre ja
 immerhin straight forward. Passiert das dann auch bei 0xFFFF und 0xFFFFFFFF?"** Stand: bleibt so; `0xFFFF` eines `int[16]` und `0xFFFFFFFF` eines `int[32]` verhalten sich genauso (auch in Programmen mit 16 und 32 Bit).
@@ -3525,4 +3525,48 @@ nicht die ganze anweisung überspringen."** Vorgeschlagene Regel:
 
 **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Wenn ein return-value wiederum in einer einfachen anweisung landen würde, könnten wir sie auch im ganzen überspringen. Aber der einfachheit wegen würde ich mich auch auf das
 beschriebene verhalten einlassen. Dann lass uns in zukunft die ganze anweisung überspringen"** Also: die Regel der Tabelle; die Anweisung des Aufrufers läuft mit dem `undefined` der Methode weiter. Ersetzt für Fehler der Laufzeit den Teil
-"setzen wir dann undefined oder Default wert" der Festlegung vom 27.12.2026; für `throw` ändert sich nichts. Stand: beschlossen, kommt nach dem Release ([ROADMAP 30](ROADMAP.md)).
+"setzen wir dann undefined oder Default wert" der Festlegung vom 27.12.2026; für `throw` ändert sich nichts. Stand: umgesetzt, in der VM und nativ (SPEC 7.5).
+Nach derselben Regel festgelegt: `do`/`while` und `for` enden, wenn ihre Bedingung scheitert, erster Teil und Schritt eines `for` sind eigene Anweisungen; `foreach` läuft nicht oder endet; bei `switch` (auch bei einem `case`-Wert) und
+`with` wird das Ganze übersprungen; ein Lambda aus einem Ausdruck verhält sich wie `return`; ein Argument von `: base(...)` bekommt `undefined` oder den Standardwert, denn der Konstruktor der Basisklasse muss laufen.
+
+**Frage** (28.12.2026): Sollen als Nächstes die gesammelten kleinen Lücken geschlossen werden?
+**Antwort des Besitzers, 28.12.2026** (wörtlich): **"Mache das gerne"** Stand: umgesetzt. (1) `DateTime - x == 1s` bleibt `false`, aber der Compiler warnt (`TC043`, ein Objekt gegen eine Zahl, einen `bool` oder einen Text).
+(2) Fehler in `$"{…}"` nennen ihre Zeile. (3) Ein Skript mit zu viel Code außerhalb seiner Klassen bekommt eine eigene Meldung; von selbst aufgeteilt wird es nicht. (4) Die Projekteigenschaften in spark zeigen Build- und
+Publish-Skript. (5) `new Resource(…)` in einem Plugin ist die Datei des Plugins ([PLUGINS](spec/PLUGINS.md)). (6) `FIRE_OBJECT_STORE` hat eine Größengrenze ([testing](tools/testing.md)). (7) Falstads 7-Segment-Anzeigen mit
+gemeinsamer Kathode oder Anode werden importiert, der SSD1306 bewegt sein Bild von selbst ([circuits](circuits/README.md)).
+
+**Frage** (29.12.2026): Soll der native Code die Typen der Prüfung auch in Libraries und in Programmen mit `resume` nutzen, und soll er die Felder einer bekannten Klasse auch neben Threads und in Libraries direkt lesen?
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"Beides einbauen"** Stand: umgesetzt, gemessen in [TYPED_CODEGEN](spec/TYPED_CODEGEN.md#was-gebaut-ist-paket-b). Direkt geschrieben werden dort nur Zahlen und `bool`, bei allem
+anderen wurde der Code größer. Dabei behoben: ein `defined`-Feld, dessen erster Wert beim Anlegen geworfen hat, war nach einem `resume` `undefined` statt des ersten Werts seines Typs (SPEC 7.5; Fall 6618); ein Literal als Ergebnis einer `word`-Methode war kein `word` (6957); `new X()` in einem Namespace nahm eine gleichnamige Klasse
+von außerhalb (6958). Zwei alte Lücken bei geliehenen Records (`ch.Send(r)`) hat der schnellere Code öfter getroffen, bis der Fall 2390 abstürzte: der Leser nahm einen Record in Besitz,
+den sein Eigentümer gerade zerstört, und ein `foreach` über den Kanal warf außerhalb des `try`. Beide sind geschlossen.
+
+**Frage** (29.12.2026): Soll es ein Buildfehler sein, wenn eine abgeleitete Klasse ein Feld ihrer Basisklasse mit einem anderen Typ noch einmal deklariert?
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"Die doppelte Deklaration war ja bspw ein Fehler und sollte werfen, statt den build zu verändern"** Stand: umgesetzt als `TC041`, wie bei einer Property (SPEC 5.4,
+Fall `types/6959`). Mit demselben Typ bleibt es erlaubt und ist dasselbe Feld (6955), so tun es auch `io`, `net`, `tls`, `usb` und `spi`; weniger zugänglich darf es nicht werden. In `ui` hatte `ViewPanel` so ein Feld (`Owner`, war ein `View` statt eines
+`UI.Element`); es heißt jetzt `MarkupView`, und in spark `ToolTreeBox` (`Owner`, war ein `string`; jetzt `Extension`).
+
+**Frage** (29.12.2026): Und private Felder, die so heißen wie ein privates Feld der Basisklasse?
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"So lange wir sie unterscheiden können sind die privaten Felder mit gleichem Namen wie in der Basis OK. Da sollten wir aber warnen, dass es zu Verwirrung führt"** Stand:
+umgesetzt. Es sind zwei Felder, jede Klasse benutzt ihr eigenes (bisher ein `AccessDeniedException` zur Laufzeit); der Compiler warnt mit `TC074` (SPEC 5.4, Fälle 6960 und `types/6961`). Ist nur das Feld der Basisklasse
+privat, sind sie über den Namen nicht zu unterscheiden: das bleibt `TC041`.
+
+**Frage** (29.12.2026): Soll `trust x` den Wert gleich prüfen und bei `undefined` werfen, damit `defined` danach wirklich gilt? Bis dahin war in `defined Dog k = trust d` ein `undefined` möglich.
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"ja aber das ist ja total inkohärent. defined sagt dass defined nie undefined ist. […] Können wir nicht einfach nur einmal beim trust checken und da werfen? […] es geht um die sicherheit,
+dass ab da an immer nur noch defined drin ist. man stelle sich vor, die funktion macht die dinge in einer gewissen reihenfolge und knallt dann mittendrin in einem halbfertigen zustand. obwohl die definition war, dass es nicht knallen
+kann, da defined."** Und dazu: **"Wenn es dinge gibt, die solche sachen aufweichen, lass uns gerne drüber reden. wie dürfen in der sprache auch gerne noch dinge ändern"** Stand: umgesetzt für jeden Typ, auch für Zahlen (nativ
+wurde ein `undefined` dort 0), in der VM und nativ gleich (SPEC 8.10b, Fälle 6545, 6962). Bei der Suche nach weiteren Lücken behoben: nativ fehlte die Prüfung, wenn ein sicheres `undefined` in ein Feld `T v` eines `Box<defined Dog>` ging;
+eine Klasse mit zwei `defined`-Objektfeldern, von denen der Konstruktor nur eines auf jedem Weg setzt, warf immer;
+und in `[["a", "b"], ["c", undefined]]` bestimmte die erste Zeile allein, dass die Elemente `defined` sind.
+
+**Frage** (29.12.2026): Während der Konstruktor der Basisklasse läuft, ist ein `defined Dog` noch leer. Wie schließen wir das?
+**Vorschlag des Besitzers, 29.12.2026** (wörtlich): **"Wie wäre die Vorgabe, dass Locals, Felder und Auto-Properties (falls wir die überhaupt schon haben), einen Initialisierer tragen müssen, wenn sie defined sind. Dann ist die Klasse ab beginn des konstruktors sicher"**
+Unsere Ergänzung: (1) Pflicht für Objekte, das automatische `new Dog()` entfällt; (2) diese Initialisierer laufen vor dem Konstruktor der Basisklasse und benutzen `this` nicht; (3) Zuweisungen ganz am
+Anfang des Konstruktors zählen als Initialisierer und laufen ebenfalls davor.
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"Zu 2: Es wäre schön, wenn Objekte initialisierte Werte nutzen könnten, aber das können wir auch später mal nachpflegen. wichtiger ist, dass die sprache da langsam sauber wird […] Der delete-Sonderfall ist hoffentlich nicht so relevant. Die zusage ist ja streng genommen erfüllt […] Bau es dann gerne so ein. Zahlen und strings können auch weiter implizit initialisiert werden."**
+Stand: umgesetzt (SPEC 8.10b, 5.8). Damit sind das `new K()` von selbst (Nachtrag 23.12.2026), die Prüfung beim Lesen und `TC069` (26.12.2026) ersetzt; verstößt eine Klasse dagegen, ist das `E4000`. Ein
+`T v` in `Box<defined Dog>` folgt derselben Regel. Nach `delete d` zeigt ein `defined Dog` weiter auf ein zerstörtes Objekt (jeder Zugriff wirft die `DestroyedException`): das bleibt so.
+**Offen für später:** Initialisierer von `defined`-Objekten dürfen Werte lesen, die schon gesetzt sind (`defined Dog b = new Dog(this.a.Name)`).
+
+**Frage** (29.12.2026): Soll `trust` auf etwas, das an der Stelle sicher `undefined` ist, ein Buildfehler statt einer Warnung sein (`TC073`)? Es kann nur werfen.
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"Als Fehler melden"** Stand: umgesetzt, in beiden Modi (SPEC 8.10b). Es bleibt bei dem, was sicher ist; `trust` auf etwas, das `undefined` sein kann, prüft zur Laufzeit.

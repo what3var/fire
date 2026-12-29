@@ -24,6 +24,8 @@ namespace SparkApp {
         // Open... and the recent ones (all that spark remembers) scroll together
         public UI.ScrollViewer Scroll
         Brush bandBack
+        // the link that closes it (it has the colour of what is under it)
+        UI.Button link
 
         // how many lines the pools have (welcome.day1 ..., welcome.night1 ... of the texts) and the one shown last (the next one is another)
         public static defined int DayLines = 7
@@ -39,8 +41,7 @@ namespace SparkApp {
             this.Tiles = new List<UI.Button>()
             this.Rows = new List<UI.Button>()
             this.Recent = new List<string>()
-            var dark = bench.UIRoot.Dark
-            this.bandBack = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? 0x332D39 : 0xE4DEE8))
+            this.bandBack = this.Follow(0x332D39, 0xE4DEE8)
             this.Band = new UI.Border(0, 0, -1, 74)
             this.Band.Background = this.bandBack
             this.Band.Thickness = 0
@@ -66,9 +67,9 @@ namespace SparkApp {
             go.Height = 32
             go.FontSize = 15
             // (a link: no face of its own)
-            var under = UI.Theme.ColorOf(this.Background, 0)
-            go.Background = new SolidBrush(under)
-            go.Pen = new Pen(under, 1)
+            go.Background = this.Follow(UI.SparkTheme.Panel(), 0xFFFFFF)
+            go.Pen = new Pen(UI.Theme.ColorOf(go.Background, 0), 1)
+            this.link = go
             go.Dock = UI.Dock.Right
             foot.Add(go)
             this.Restyle(this.Band, foot, true)
@@ -157,6 +158,11 @@ namespace SparkApp {
             SparkDialog.SetIcon(b, icon)
             this.Rows.Add(b)
             return b
+        }
+
+        public override undefined Themed(bool dark) {
+            base.Themed(dark)
+            this.link.Pen.Color = UI.Theme.ColorOf(this.link.Background, 0)
         }
 
         // The band shows the material of its window while there is one (it comes and goes with the transparency of the system).

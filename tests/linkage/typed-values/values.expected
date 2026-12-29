@@ -12,7 +12,7 @@ Variable 'before' is an int, not String.
 Variable 'next' is an int, not String.
 Division by zero.
 Field access on a value of type Undefined which is not an object.
-9 3 undefined 0 none
+9 3 undefined 5 none
 Parameter 'n' is an int, not String. True
 param 0
 The return value of 'Need' is of type Reader.Item and never undefined. True

@@ -340,15 +340,15 @@ static FcToken lxReadString(FcLexer* l, int line, int col, bool nl) {
     return t;
 }
 
-static FcSegment* lxSegment(FcCtx* c, bool isExpression, const char* text, const char* format) {
+static FcSegment* lxSegment(FcCtx* c, bool isExpression, const char* text, const char* format, int column) {
     FcSegment* s = (FcSegment*)fcAlloc(c, sizeof *s);
-    s->isExpression = isExpression; s->text = text; s->format = format;
+    s->isExpression = isExpression; s->text = text; s->format = format; s->column = column;
     return s;
 }
 
 static FcSegment* lxReadInterpolationExprSegment(FcLexer* l, int line, int col) {
     FcBuf expr = {0};
-    int depth = 0;
+    int depth = 0, start = l->col;
     fcBufStr(&expr, "");
     while (true) {
         uint16_t c;
@@ -375,7 +375,7 @@ static FcSegment* lxReadInterpolationExprSegment(FcLexer* l, int line, int col) 
         if (c == '}') {
             if (depth > 0) { depth--; fcBufUnit(&expr, c); lxAdvance(l); continue; }
             lxAdvance(l);
-            return lxSegment(l->ctx, true, fcBufDone(l->ctx, &expr), NULL);
+            return lxSegment(l->ctx, true, fcBufDone(l->ctx, &expr), NULL, start);
         }
         if (c == ':' && depth == 0) {
             FcBuf format = {0};
@@ -386,7 +386,7 @@ static FcSegment* lxReadInterpolationExprSegment(FcLexer* l, int line, int col) 
             lxAdvance(l);
             {
                 const char* e = fcBufDone(l->ctx, &expr);
-                return lxSegment(l->ctx, true, e, fcBufDone(l->ctx, &format));
+                return lxSegment(l->ctx, true, e, fcBufDone(l->ctx, &format), start);
             }
         }
         if (c == '\n') { fcBufFree(&expr); lxError(l, "Format strings must not span multiple lines", line, col); }
@@ -416,7 +416,7 @@ static FcToken lxReadInterpolatedString(FcLexer* l, int line, int col, bool nl) 
         if (c == '{' && lxPeekNext(l) == '{') { lxAdvance(l); lxAdvance(l); fcBufUnit(&text, '{'); continue; }
         if (c == '}' && lxPeekNext(l) == '}') { lxAdvance(l); lxAdvance(l); fcBufUnit(&text, '}'); continue; }
         if (c == '{') {
-            if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL));
+            if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL, 0));
             lxAdvance(l);
             fcListAdd(l->ctx, segments, lxReadInterpolationExprSegment(l, line, col));
             continue;
@@ -424,7 +424,7 @@ static FcToken lxReadInterpolatedString(FcLexer* l, int line, int col, bool nl) 
         fcBufUnit(&text, c);
         lxAdvance(l);
     }
-    if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL));
+    if (text.len > 0) fcListAdd(l->ctx, segments, lxSegment(l->ctx, false, fcBufDone(l->ctx, &text), NULL, 0));
     else fcBufFree(&text);
     t = lxTok(TT_InterpolatedStringLiteral, "$\"...\"", line, col, nl);
     t.literal = FC_LIT_SEGMENTS;

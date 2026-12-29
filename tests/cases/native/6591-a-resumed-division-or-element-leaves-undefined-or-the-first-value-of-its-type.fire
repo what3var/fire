@@ -1,4 +1,4 @@
-// what a resumed error of the runtime leaves in its place: undefined, or the first value of the type where the place is never undefined (SPEC 7.5): the same in the VM and natively
+// a resumed error of the runtime leaves its statement: a variable it declares is undefined, or has the first value of the type where it is never undefined (SPEC 7.5): the same in the VM and natively
 class G {
     public static int Div(int a, int b) { return a / b }
     public static int At(int a[], int i) { return a[i] }

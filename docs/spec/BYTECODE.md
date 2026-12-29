@@ -153,7 +153,7 @@ Instruktion nichts.
 | `Delete` | – | `delete x` |
 | `TryDelete` (180, Stufe 11) | – | `try delete x` (SPEC 2.5): gehört der Wert dem Aufrufer (den Scopes des laufenden Aufrufs oder `this`), wird er wie bei `delete` zerstört und das Ergebnis ist `True`; alles andere (`undefined`, kein Objekt, schon zerstört, fremder Besitz) ist `False` ohne Wirkung |
 | `ReplaceOld` | u8 statisch | das Ende von `x.f = replace y`: der alte Wert stirbt, wenn der Halter ihn besaß und er nicht der neue ist; nichts bleibt auf dem Stack (eine Anweisung) |
-| `Trust` | – | `trust x`: tut nichts; ein Hinweis an die Prüfung auf hängende Verweise |
+| `Trust` | – | tut nichts; steht nur in Programmdateien von vor dem 29.12.2026. `trust x` ist jetzt ein `GuardTopType`, das bei `undefined` wirft |
 | `CopyValueOwned`, `OwnValue`, `HoistValue` | u8 / – | forge erzeugt sie nicht (`ClaimTo...` tut dasselbe); die VM kennt sie |
 
 ### Prüfungen von Deklarationen
@@ -166,7 +166,7 @@ Instruktion nichts.
 | `CheckLambdaSignature` | u8 Parameter | oben liegt ein Lambda mit so vielen Parametern |
 | `CheckLambdaTypes` (Stufe 3) | u16 Text | dahinter: es nimmt die Typen, die seine Deklaration übergibt. Der Text nennt je Parameter (`;`) die Deskriptoren, die ihn nehmen (`,`; leer: nicht geprüft), siehe [Lambda-Typen](#lambda-typen). Ein Parameter ohne Typ, `any` oder ein Interface geht durch, eine Klasse auch als Basisklasse; `t:$k@Klasse` und `t:$k@` stehen für einen Typparameter, für den der laufende Code sein Typargument einsetzt |
 | `CheckWhere` (Stufe 8) | u16 Text | am Anfang einer Methode: eine Bedingung `where` eines Typparameters, die der Typprüfer nicht beweisen konnte, siehe unten |
-| `FirstValue` (Stufe 10) | u16 Text | der Anfangswert eines Typparameters (`$k@Klasse`): `defined int` 0 in der Einheit, `defined bool` False, `char` 0, `string` `""`, ein Enum sein erster Wert, eine Klasse `new K()` (die `ArgumentException`, wenn das nicht geht); ohne `defined` `undefined`. Steht vor dem Speichern eines `T v` ohne Anfangswert |
+| `FirstValue` (Stufe 10) | u16 Text | der Anfangswert eines Typparameters (`$k@Klasse`): `defined int` 0 in der Einheit, `defined bool` False, `char` 0, `string` `""`, ein Enum sein erster Wert, eine Klasse hat keinen (`ArgumentException`); ohne `defined` `undefined`. Steht vor dem Speichern eines `T v` ohne Anfangswert |
 | `RequireRefParam` | u16 Slot, u16 Name | der Parameter ist eine Adresse (`ref`) |
 
 **Der Text von `CheckWhere`** hat sechs Teile, durch `\x01` getrennt: Methode; Typparameter; die Bedingungen, wie geschrieben; das Token (`$k@` des Aufrufs, `$k@Klasse` des Empfängers); die Bedingungen (Alternativen `|` aus `&`; je ein Buchstabe und sein Text: `W` Zahl einer Art und Breite, `I` Einheit, `C` class, `L` lambda, `A` irgendein Array, `T` Typargument, hinter `T$k@\x02` die
@@ -194,7 +194,7 @@ Stelle, an der sich dieser Typparameter zeigt); und die Stellen, an denen sich d
 höchstens 1024 Werten (`ArrayLiteralPart`; Elemente ohne Besitzer gehören danach dem Array). Ein Stück aus Konstanten ist eine eigene Funktion: `CallProtoWithThis` mit dem Array als `this`,
 darin `LoadThis`, die Konstanten, `ArrayLiteralPart`, `Return`. So zählen sie weder zu den 65536 Konstanten der umgebenden Funktion noch zu ihrem Code; nativ wird aus einem Stück Zahlen eine Tabelle.
 
-**Grenzen.** Ein Operand mit 16 Bits fasst einen Sprung bis 65535 und einen Index bis 65535. Braucht eine Funktion mehr, ist das ein Fehler des Compilers (`E5000`, "This function is too long").
+**Grenzen.** Ein Operand mit 16 Bits fasst einen Sprung bis 65535 und einen Index bis 65535. Braucht eine Funktion mehr, ist das ein Fehler des Compilers (`E5000`, "This function is too long"; für den Code eines Skripts außerhalb der Klassen "The code of the script outside of its classes is too long"). forge teilt ihn nicht von selbst auf.
 
 **`TypeArray`.** `Element` ist die Art (1-4 `int` mit 8, 16, 32, 64 Bits, 5-8 `float` ebenso, 9 bool, 10 char, 11 `byte`, 12 `word`, 13 eine Klasse, 14 `any`, 15 `int[64]` in einem Programm, dessen `int` schmaler ist (Stufe 17; mit 64 Bits ist es die 4)), `0x40` dazu heißt `defined`; `Einheit` `0xFFFF` heißt keine. Ein Array hat seinen Elementtyp fürs Leben: eine Deklaration mit einem anderen ist die `ArgumentException` („An array of int cannot be stored where an array of int[8]
 is declared.“). Bei Rang über 1 (Stufe 4) gilt das für die inneren Arrays dieser Tiefe. Für `List<T> l[]` (Stufe 12) steht der ganze Typ der Elemente im Text, mit `$k@Klasse` oder `$k@` für den Typparameter und einem leeren Typargument, wo keines bekannt ist: dort passt jedes. Ein Array vom Rang über 1 mit einem Typparameter (`T a[][]`) ist ein `TypeArray` vom Rang 1 mit dem Kopf `.` und dem Typargument seiner Elemente (`[$0@Box`).
@@ -344,14 +344,18 @@ Tabelle **hinter** dem Code des Chunks, in Einträgen von der Form eines Befehls
 
 * **von, bis**: die Operationen, die an einer Adresse in (von, bis] enden. Es gilt der erste Eintrag, der passt.
 * **Index**: die Konstante, die die Stelle bekommt; 65534: `undefined`; 65535: kein Wert.
-* **Art 0, Wert**: die **Operanden** gehen vom Stapel (254: `ForeachItem`, die Schleife macht mit dem nächsten Element weiter), die Konstante tritt an ihre Stelle.
+* **Art 5, Anweisung** (Stufe 22): ein Fehler der Laufzeit verlässt seine ganze Anweisung. Auf dem Stapel bleiben die **Operanden**, die unter ihr liegen (die der Schleifen und `finally`-Blöcke um sie herum, gezählt ab dem Frame; ein
+  `catch`-Block hat einen eigenen), die Konstante kommt darauf, und es geht an der Adresse **Slot** weiter. Dort liegen dieselben Scopes wie am Anfang der Anweisung. Ein Teil, der sich selbst wieder abmelden muss (`catch Ausdruck`,
+  `await ... until`, `dedicated`), hat eine eigene Stelle: ein Stück Code dahinter meldet ihn ab und springt hinter die Anweisung.
+* **Art 0, Wert**: ein `throw` als Ausdruck, ein Element eines `foreach`, die Prüfung eines Parameters: die **Operanden** gehen vom Stapel (254: `ForeachItem`, die Schleife macht mit dem nächsten Element weiter), die Konstante
+  tritt an ihre Stelle.
 * **Art 1, Variable**: die Prüfung eines Parameters; die lokale Variable **Slot** bekommt die Konstante.
-* **Art 2, dahinter**: eine Prüfung einer Zuweisung oder ihr Speichern. Nichts wird gespeichert, es geht an der Adresse **Slot** weiter, hinter der Zuweisung; die Konstante ist ihr Wert.
+* **Art 2, dahinter**: nur in Dateien der Stufen 18 bis 21: eine Prüfung einer Zuweisung oder ihr Speichern, es ging an der Adresse **Slot** weiter. Die VM führt sie noch aus, `forge` übersetzt sie nicht mehr in C.
 * **Art 3, noch einmal**: die Stelle braucht einen Wert, und ihr Typ hat keinen. Dieselbe Ausnahme wird dort noch einmal geworfen; diese kann nicht fortgesetzt werden.
-* **Art 4, Setter**: die Prüfungen der Parameter eines Setters oder von `operator[](i, v)`. Der Setter läuft nicht, sein Aufruf endet, und es gilt die Stelle der Zuweisung, die ihn aufgerufen hat (Art 2).
+* **Art 4, Setter**: die Prüfungen der Parameter eines Setters oder von `operator[](i, v)`. Der Setter läuft nicht, sein Aufruf endet, und es gilt die Stelle der Anweisung, die ihn aufgerufen hat.
 
 Eine Operation ohne Eintrag macht hinter sich weiter. Die VM sucht die Stelle nur, wenn eine Ausnahme fortgesetzt wurde (`vmResumedPlace`): der Wurf kommt mit dem Zustand `UW_RESUMED` zurück, den die Abfrage
-hinter der Operation ohnehin sieht. Der Generator schreibt für jede Stelle ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt (`native/forge/gen/resumed.c`).
+hinter der Operation ohnehin sieht. Der Generator schreibt dafür ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt, eines je Anweisung (`native/forge/gen/resumed.c`).
 
 ## 9. Sichere Punkte
 
@@ -582,6 +586,7 @@ Die Datei trägt zwei Nummern:
 | 19 | `LongLiterals` | `ArrayLiteralPart`: Array-Literale mit mehr als 4096 Werten |
 | 20 | `WideArrays` | Bit 6 der Datei: Längen von Arrays, Puffern und Strings sind breiter als `int` ([SPEC 8.2.3](SPEC.md#823-width-of-arrays-arraywidth)); `__SbCall` 6: der Puffer eines `StringBuilder` in einem Programm mit 16-Bit-`int` |
 | 21 | `ResourceStreams` | `__ResourceCall` 5 (eine Ressource nach ihrem Namen) und 6 (ein Stück einer Ressource in einen Puffer): `Resource.Find`, `Resource.Open` |
+| 22 | `ResumeSkips` | `ResumeAt` der Art 5: nach einem Fehler der Laufzeit überspringt `resume` die ganze Anweisung (SPEC 7.5) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

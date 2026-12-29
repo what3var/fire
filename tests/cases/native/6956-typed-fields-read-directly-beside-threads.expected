@@ -1,0 +1,12 @@
+6 False 3 s3 s
+33
+property
+Field 'n' is an int and never undefined.
+Field 'n' is an int, not Float.
+6 False 3 1.5 s
+n 3 -> 8
+102
+s 2
+8 False 5 s5 of the thread
+Access to a destroyed object.
+Access to a destroyed object.

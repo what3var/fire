@@ -63,8 +63,8 @@ a throw: undefined
   thrown
 a throw behind ??: undefined
   Array index 7 out of range (length 2).
-a default behind it: 8
+a default behind it: 0
   Division by zero.
 division: 0
   Division by zero.
-in the middle: 3
+in the middle: 0

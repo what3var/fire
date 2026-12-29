@@ -101,7 +101,7 @@ davon ließen sich mit den Packages der Messung nicht übersetzen). Wo der Wert 
 | Der Typ gilt erst **nach** der Prüfung, die hinter dem Ausdruck steht: `l[5]` einer `List<defined int>` ist `undefined`; das Ergebnis eines `int lambda<any>` kann `3m` oder ein Text sein | 5708, 5709, 6146, 6163 | Eintrag erst nach den Prüfungen, und keiner, wenn eine steht (dann kennt der Generator deren Typ); ein Element nie als `defined` |
 | `true && five` mit `any five = 5` (lax) war 5, nicht `bool` | 0070 | seit 26.12.2026 ein Eintrag wie jeder andere ([Frage 2](#offene-fragen) umgesetzt: es wirft; nachgemessen: keine Meldung) |
 | `word ^ -1` war ein `float`, die Prüfung sagt `word` | 2700 | ebenso ([Frage 3](#offene-fragen) umgesetzt: ein `word`) |
-| `trust u` ist `undefined`, die Prüfung sagt `defined` | 3080 | kein Eintrag ([Frage 4](#offene-fragen)) |
+| `trust u` ist `undefined`, die Prüfung sagt `defined` | 3080 | `trust` wirft ([Frage 4](#offene-fragen)) |
 
 Ohne die erste Regel hat der Prototyp in drei Fällen (5708, 5709, 6146) eine Ausnahme verschluckt. Mit allen Regeln: 0 Meldungen, und die
 Ausgaben sind so wie ohne die Tabelle, bis auf einen Fall (4877), der eine zweite Regel zeigt:
@@ -194,12 +194,23 @@ Die Tabelle gibt es für jeden nativen Build, der kein Debug-Build ist, aus eine
 * `defined` nur, wenn der Typ es für immer sagt: nicht für ein `var`, das bisher `defined` ist, nicht für ein Element.
 * **`int` und `float` in einem Programm mit schmaleren Zahlen** (`#intwidth 32` oder 16, `#floatwidth 32`): der Typ von `big * 2` ist auch dort `int`, der Wert ein `int[64]`, wenn `big`
   eines ist. Der Prüfstand hat das gefunden (1580, 2940, 3110, 6481, 6519, 6520). Klassen, Texte, `bool` und `word` haben auch dort Einträge.
-* **Ein Programm mit `resume`**: hinter einer Operation, die geworfen hat, steht `undefined`, wo der Typ es nicht sagt (SPEC 7.5). Dann gilt keine Tabelle, im ganzen Programm
-  (`FcCompiled.typesHold`; Fall 6543). Der Code am Ende der Funktion legt ab, was die Stelle hat ([BYTECODE](BYTECODE.md#die-stellen-für-resume), Fälle 6600 bis 6609, 6773 bis 6775), und zwar so, wie der Code dahinter es kennt.
-* **`trust x` von etwas, das keine Zahl ist**: es kann trotzdem `undefined` sein. Dann ist im ganzen Programm kein `defined` eines Texts, `char`, Enums oder Objekts ein Beweis
-  (`FcCompiled.definedHolds`; Fall 6545). Eine Zahl wird dabei 0, wie die SPEC sagt (8.10b).
-* **Libraries und Programme mit Plugins**: das C einer Library gilt für viele Programme. Eine Library, die getrennt gebaut wird (`--linkage static`, `shared`), hat
-  darum keinen Gewinn, das Programm daneben schon.
+* **Ein Feld, das eine abgeleitete Klasse noch einmal deklariert** (zwei private Felder sind zwei Felder, `TC074`), ist dasselbe Feld an derselben Stelle im Objekt. Ein anderer Typ ist seit 29.12.2026 ein Buildfehler (`TC041`, auch in einem Package):
+  vorher las der native Code dort eine falsche Zahl. Das ganze Programm verliert seine Tabelle darum nirgends mehr; nur ein Debug-Build hat keine.
+* **Ein Programm mit `resume`** hat seine Tabelle (seit 29.12.2026): eine Anweisung, die geworfen hat, wird ganz verlassen, und was eine Deklaration, ein Feld oder ein Ergebnis dann hat, ist ein Wert
+  seines Typs (SPEC 7.5; Fälle 6543, 6618). Der Code am Ende der Funktion legt ab, was die Stelle hat ([BYTECODE](BYTECODE.md#die-stellen-für-resume), Fälle 6600 bis 6609, 6773 bis 6775), und zwar so, wie der Code dahinter es kennt.
+* **`trust x`** prüft seit 29.12.2026 selbst und wirft bei `undefined` (SPEC 8.10b, Fälle 6545 und 6962). Darum ist jedes `defined` der Tabelle ein Beweis; vorher galt es bei einem `trust` eines Texts oder Objekts im
+  ganzen Programm nicht.
+
+**Libraries und Programme mit Plugins** haben ihre Tabelle seit 29.12.2026 auch (vorher nicht, weil das Programm ein `resume` haben kann): Fall `linkage/typed-fields`.
+
+**Felder ohne ihre Hilfsfunktion** (`DirectFieldIndex`, `DirectSetField`): kennt der Generator die Klasse, liest und schreibt er das Feld an seiner Stelle, seit 29.12.2026 auch in einer Library, mit
+Threads (also in jedem Programm mit ui) und wenn eine andere Klasse eine Property desselben Namens hat. Die Stelle gilt für jede abgeleitete Klasse, auch in einem anderen Modul. Ein Text oder ein Lambda
+geht dabei durch `fieldTaken` (ein Thread, der es aus den Globalen liest, zählt es für sich). Geschrieben wird mit Threads und in einer Library nur eine Zahl oder ein `bool` direkt, deren Typ
+bewiesen ist: ein fire-Thread und ein Objekt mit einer `probe` brauchen dort trotzdem die Hilfsfunktion, und beide Wege samt Prüfung machten eine Einheit von ui um 2 % größer statt kleiner und
+ihr Übersetzen um 17 % langsamer.
+
+Gemessen am 29.12.2026 an der Einheit `UI_Separator` von ui (`--linkage shared`, gcc -O2): Maschinencode 2,07 -> 1,70 MB (**-18 %**), Übersetzen 60 -> 45 s (**-25 %**), Feldzugriffe über den Namen in
+ganz ui 12.173 -> etwa 5.600.
 
 **Der Prüfstand.** `FIRE_TYPE_ASSERT=1 forge build x.fire --engine native` schreibt an jede Adresse mit einem Eintrag dessen Prüfung in das C, auch wo der Generator den Typ selbst kannte. Ein Wert, der
 nicht passt, beendet das Programm: `FIRE_TYPE_ASSERT: 'M.F', address 235: the type is defined I, the value Int (0 0 64)` (Funktion, Adresse im Bytecode, Eintrag, Art und in Klammern
@@ -342,7 +353,7 @@ manchmal ab, aber auch ohne Tabelle und mit der heutigen Laufzeit (6 von 90 Läu
 | Schritt | Voraussetzung | Gilt sie? |
 |---|---|---|
 | Typ überlebt seine Prüfung | die Prüfung steht davor | ja |
-| Eintrag für `int`, `float`, `bool`, `word` ohne Einheit | der Wert passt nach den Prüfungen des Ausdrucks | ja; `&&`, `\|\|` und `word ^` dürfen seit dem 26.12.2026 einen Eintrag haben. `trust` und ein Element (`a[i]`) als `defined` weiter nicht |
+| Eintrag für `int`, `float`, `bool`, `word` ohne Einheit | der Wert passt nach den Prüfungen des Ausdrucks | ja; `&&`, `\|\|` und `word ^` dürfen seit dem 26.12.2026 einen Eintrag haben. ein Element (`a[i]`) als `defined` weiter nicht |
 | Eintrag für `string`, `char`, Enum | ebenso; ein Enum trägt seine Nummer | ja, keine Meldung |
 | Eintrag für eine Klasse | die Klasse stimmt, das Leben nicht | ja |
 | Typargument einer `List` | die Typargumente sind invariant und werden an jeder Zuweisung geprüft | ja: `List<defined int>`, `List<int : any>`, `List<any>` als `List<int>` werfen (VM und nativ) |
@@ -373,8 +384,8 @@ VM und nativ verhalten sich in den Programmen gleich; keines las falschen Speich
 | Ein Zeichen in einem Feld `int:cm` (**geschlossen**, 27.12.2026) | `a.f = x` mit `any x = 'a'` | das Feld hielt 97 ohne Einheit; jetzt die `UnitMismatchException` wie bei einer Variablen (`adaptUnit`; `native/6626`) |
 | `?:` mit zwei Einheiten, die nicht passen (**geschlossen**, 26.12.2026) | `var q = c ? 5m : 3s` | jetzt `TC006` (`types/6522`) |
 | Der statische Typ `int[]` und der Wert | `var r = 1..3`, ein Literal vor seiner Prüfung | der Wert ist noch ein Array ohne Elementtyp. Folgenlos, solange kein Eintrag daraus wird; mit Einträgen änderte sich die Ausgabe von 0880 und 5680 |
-| `trust u` ([Frage 4](#offene-fragen)) | `M.Twice(trust u)` | `undefined`, obwohl der Typ `defined int` sagt; die Tabelle rechnet damit ([oben](#was-gebaut-ist-paket-b)) |
-| `e.resume()` | `(a[9] == 2)` | der Wert ist `undefined`, der Typ sagt `int`: ein solches Programm hat keine Tabelle |
+| `trust u` ([Frage 4](#offene-fragen)) | `M.Twice(trust u)` | war `undefined`, obwohl der Typ `defined int` sagt; seit 29.12.2026 wirft das `trust` |
+| `e.resume()` | `(a[9] == 2)` | der Wert war `undefined`, der Typ sagt `int` (**erledigt**: seit 28.12.2026 wird die ganze Anweisung verlassen) |
 | Die Breite einer Rechnung im 32-Bit-Programm | `int[64] big = 3000000000` `(n ? big : i) * 2` | der Typ ist `int`, der Wert ein `int[64]`: dort haben Zahlen keinen Eintrag |
 
 Gesucht und **dicht** gefunden (je ein Programm, VM und nativ): Speichern falscher Klassen, Texte, Enums und Einheiten in Felder und Elemente über `any`; Zeiger; Lambdas aus `any`; Methoden
@@ -560,7 +571,7 @@ Vergleichssprünge fragen nach keiner Art (nur zum Messen, das wäre `AddInt`).
 
 ## Offene Fragen
 
-Offen ist nur noch Frage 4. Der Umbau selbst ändert nichts Sichtbares: Ausnahme, Ort und Stack-Trace bleiben ([zweiter Eingang](#entwurf)), Debug-Builds behalten ihren Code. Die Fragen
+Offen ist keine mehr. Der Umbau selbst ändert nichts Sichtbares: Ausnahme, Ort und Stack-Trace bleiben ([zweiter Eingang](#entwurf)), Debug-Builds behalten ihren Code. Die Fragen
 betreffen Stellen, an denen der Typ heute nicht stimmt.
 
 **1. Ein Native mit falsch erklärtem Ergebnis.** Ein Native sagt `string` und gibt eine Zahl. Heute geht sie weiter, bis etwas scheitert; mit typisiertem Code läse das Programm
@@ -601,4 +612,4 @@ int u
 print(M.Twice(trust u))    // heute: ArgumentException am Parameter
 ```
 
-*Empfehlung*: so lassen: ein `trust` bekommt keinen Eintrag, der Aufruf nimmt den geprüften Eingang.
+*Empfehlung*: so lassen: ein `trust` bekommt keinen Eintrag, der Aufruf nimmt den geprüften Eingang. **Anders entschieden am 29.12.2026:** `trust` prüft einmal und wirft.

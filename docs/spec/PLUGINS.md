@@ -25,6 +25,11 @@ und das Hauptprogramm bekäme die `DestroyedException`.
   `'Cur' is a static property - Reflect.Set only sets members of objects.` (`Reflect.Get`: `... only reads members of objects.`), wie `Reflect.Call` für eine
   statische Methode.
 
+* Die **eingebetteten Dateien** (`new Resource("pfad")`) eines Plugins sind seine eigenen. Der Compiler zählt sie ab `fireResourceBase(Name des Plugins)` (FNV-1a, (1 bis 32766) × 65536),
+  die des Programms ab 0; beim Laden trägt die Runtime die Tabelle des Plugins mit dieser Basis ein. So zeigt ein `Resource`-Objekt, das vom Plugin ins Programm wandert, immer auf dieselbe
+  Datei. `Resource.Find` sucht erst im Programm, dann in den Plugins. Haben zwei Plugins zufällig dieselbe Basis, verweigert das zweite das Laden und sagt es. Die Dateien bleiben wie der Code nach
+  `Unload()` da.
+
 ## (b) Entladen: `lib.Unload()`
 
 * Die Methode `Unload()` des `Library`-Objekts (`__LibCall(8, handle)`). Eine C-Bibliothek: die `LibraryException`

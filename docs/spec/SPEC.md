@@ -145,7 +145,10 @@ comparing them is not defined: **`undefined`** - for `==` and for `!=` alike (`"
 in the VM, in native code and in the debugger's expressions. Used as a condition (`if ("1" == 1)`, `while`, `?:`, `!`, `&&`/`||`) it is what
 every condition `undefined` is (5.10.1): no `then` - the `else`, or the `undefined` branch of the `if`. Not affected: `undefined` on either side
 (`x == undefined` is the test for undefined, `false` for a value), an object (its class's `operator==` decides - 5.11 -, otherwise its identity:
-`false` against a value of another kind, as before), a pointer, two values of one kind. Where the type checker knows the types of both operands
+`false` against a value of another kind, as before), a pointer, two values of one kind. An object against a number, a bool or a string is `TC043` as
+well where the types say that it cannot be equal: its class has no `operator==`, or one that takes only objects of a class (`return (o is of T) && ...`,
+as `TimeSpan`: `later - start == 1s` - write `TimeSpan.Of(1s)`), or the object is on the right (`1s == span`: the left operand decides). The result
+stays `false`, for `!=` `true`. Where the type checker knows the types of both operands
 such a comparison is the warning `TC043`, in lax and in strict mode (`'string' == 'int' is undefined at run time, not false: a string and a number
 are never equal - ...`); its type is then a `bool` that may be undefined (it goes into a `bool`, not into a `defined bool`). An equality the
 checker knows can meet no two such kinds (two operands of one kind, or an object or `undefined` on one side) is a `defined bool`. The **cases of a
@@ -1118,7 +1121,10 @@ stored, as at a property, a parameter or a variable: `Field 'F' is of type (int 
   virtual as before. **The result** of the overriding method fits the one of the method it replaces, by the rule of the implementation of an interface's
   method (8.5): `Dog First()` replaces `Animal First()`, not the other way round; `string F()` over `int F()` is the error `TC041` (in
   lax mode too), marked `override` or not. A method without a written return type gives `any`, so it replaces only one that
-  gives `any` or `undefined` (owner, 26.12.2026). A property follows the rule of a property
+  gives `any` or `undefined` (owner, 26.12.2026). A field that a base class declares, too, is the same field: its type is the same, with unit, width and
+  `defined`, and it is not less accessible - `TC041` otherwise, in lax mode and in a package too (owner, 29.12.2026). Two **private** fields of one name are two fields, of any types,
+  with the warning `TC074` (owner, 29.12.2026): the code of a class means the field of its own class. At run time the derived class's is called `Class_name`
+  (`Shop_Till_n`), so access by name (`any`) finds the base class's. A property follows the rule of a property
   an interface declares (8.5, `E4066` there): a value type is the same, with its unit; a class may be a derived one where the replaced property only has
   `get`. Not marked: the implementation of an interface method (only interfaces declare it: `override` there is `TC015`), a method with other
   parameter types (another overload, 5.4.3), static members (they belong to their class; `static override` is a syntax error), constructors and destructors
@@ -1960,7 +1966,8 @@ nothing about the type arguments is checked there.
 never undefined. It is a type of its own - it does not go into a `List<int>`, nor the other way; into an `IEnumerable<int>` or an `IReadOnlyList<int>` (`out T`) it
 goes, and `copy!List<defined int> l` converts (an undefined element throws). What goes into its `T` is checked like a `defined int` parameter (`TC022`, at
 run time the `ArgumentException`: "Parameter 'value' is of type T (defined int) and never undefined."), what comes out is defined. A field `T v` without a value
-starts then as a `defined` one does (8.10b): `Box<defined int>` at 0. **`undefined T`** in front of a return type, a property, a field, a parameter or a variable
+starts then as a `defined` one does (8.10b): `Box<defined int>` at 0. An object has no value to start with: `Box<defined Dog>` needs a `Box` that gives `v` an initializer, sets it in the first
+statements of every constructor or declares it `undefined T v` (`E4000` where the type is written); a local variable `T x` without a value throws then (`ArgumentException`). **`undefined T`** in front of a return type, a property, a field, a parameter or a variable
 (and as a type argument inside a generic class, `List<undefined T>`) says that the value may be undefined whatever `T` is: `public undefined T TryReceive()`.
 In front of an array it speaks of the elements, as in a return type: **`List<defined int[]>`** holds arrays whose elements are never undefined; what goes in follows the rules
 of a `defined int p[]` parameter (8.4.2: `TC057` for a plain array that someone holds). Only for one rank: `defined int[][]` as a type argument is `E3000`.
@@ -2508,12 +2515,28 @@ try { print(Port()) } catch (NoPort e) { e.Port = 8080; e.resume() }   // 8080
 - **Nothing is left before the handler ends.** The handler runs on top of the place that threw, also where a `try` with `catch` blocks of other types only (or a `catch OtherType F()`, 7.7) lies between, in the same or in a
   deeper function: the frames and scopes under it are whole while it runs. When it ends without a resume they are left, innermost first, with their destructors; after a `resume` the `catch` blocks that were stepped over are
   active again. This holds in every program, with or without a `resume`. A `finally` on the way runs first (7.6), and what lies inside it is gone then; the end of a `sync` section is such a `finally`.
-- **An error of the runtime** (7.1: arithmetic, an index, a member of `undefined`, a cast, a call ...) and **`throw` as an expression** (`x ?? throw e`) need a value to go on with: `undefined` where the place may be
-  undefined, else the value a `defined T x` has without a first value (8.10b: `0`, `""`, `false`, the first entry of an enum). The same holds for a declaration, a parameter and a result whose check failed.
-- **An assignment that failed stores nothing**: a variable, a field, an element keeps its old value - through a typed receiver as through an `any`, plain or static, also `x += y` and `x++`. The value of the assignment itself
-  (`a = b = x`) is `undefined`, or the default as above. A **property** is no exception, nor is `a[i] = v` through `operator[]`: where a value does not fit the parameter of the setter, the setter does not run. An exception that is thrown in the
-  body of a setter goes on behind its own `throw`.
-- **A place that is never undefined and whose type has no such value** (a class, an interface) cannot go on: the same exception is thrown again at the same place.
+- **An error of the runtime** (7.1: arithmetic, an index, a member of `undefined`, a cast, a call, a check of a value that goes into a variable ...) **leaves the whole statement it happened in.** What the statement has done
+  before stays done; its temporaries are released; the program goes on behind it:
+
+| Statement | After the `resume` |
+|---|---|
+| an expression: `print("x: " + b.N)` | is not run |
+| `x = a + b.N`, `x += b.N`, `x++`, `o.f = b.N`, `a[i] = b.N` | nothing is stored, the old value stays - plain or static, through a typed receiver as through an `any` |
+| `var x = b.N` | `x` is `undefined`; where it is `defined`, or a `var` whose value is never `undefined` (`var x = a / b`), the value a `defined T x` has without a first value (8.10b: `0`, `""`, `false`, the first entry of an enum) |
+| `return b.N`, a lambda of one expression `() => b.N` | gives `undefined`, or that value where the result is `defined` |
+| `if (b.N > 3) { ... } else { ... }` | no branch runs, also no `else if` and no `undefined` branch |
+| `while (b.N > 3)`, `do { ... } while (b.N > 3)`, the condition of a `for` | the loop ends |
+| the first part and the step of a `for` | each is a statement of its own: the loop goes on |
+| `foreach (x in b.List)` | no round runs; an error of the enumerator ends the loop; an element that does not fit the loop variable is `undefined` or the value above |
+| `switch (b.N)`, one of its `case` values; the object of a `with` | nothing of the `switch`, of the `with` runs |
+| the first value of a field, of a parameter | as for `var x` |
+
+- The rule ends with the method: the statement that called it goes on with the `undefined` that its `return` gave. A constructor always calls the constructor of its base class: an argument of `: base(...)` that failed is
+  `undefined` or the value above.
+- **`throw` as an expression** (`x ?? throw e`) is no error of the runtime: the program goes on directly behind it, in the statement, with `undefined` or the value above. The same holds for a **parameter** whose check failed: the method runs.
+- **A property** is no exception from the rule for assignments, nor is `a[i] = v` through `operator[]`: where a value does not fit the parameter of the setter, the setter does not run. An error in the body of a setter leaves its
+  statement there.
+- **A place that is never undefined and whose type has no such value** (a class, an interface) cannot go on - `defined Box b = f()`, the `return` of a `defined Box` -: the same exception is thrown again at the same place.
 - **No endless loop.** An exception that a place throws again directly after its `resume`, with no other code in between, cannot be resumed: `resume` throws a **`ResumeException`** out of the handler to the outside; the other
   `catch` blocks of the handler's `try` do not catch it, its `finally` runs. A `throw` statement goes on behind itself and is never such a place, also not in a loop.
 - **`e.CanResume`** is false exactly where `resume` would throw a `ResumeException`: the place above; an exception that is not being handled now (its handler is over, it was resumed already, it was never thrown); a `finally`
@@ -2523,7 +2546,7 @@ try { print(Port()) } catch (NoPort e) { e.Port = 8080; e.resume() }   // 8080
 static defined Box Need(Box b) { if (b == undefined) { throw new Exception("no box") }; return b.Inner }
 ```
 
-`Need(undefined)` with a handler that always resumes: "no box"; the error of `b.Inner`, which gives `undefined`; the error of the result, which may not be `undefined`; the same once more - now `CanResume` is false, and the
+`Need(undefined)` with a handler that always resumes: "no box"; the error of `b.Inner`, whose `return` has to give a `Box`; the same once more - now `CanResume` is false, and the
 `ResumeException` leaves the handler. With the result `Box` the method returns `undefined`.
 
 - `resume` can be called from deeper code to which the exception was passed on (7.6). On a value whose static type is known and is no exception it is the compile error `TC008` (in lax mode too), unless that class declares a method
@@ -3796,9 +3819,9 @@ int s = 0
 for (int i = 0; i < 10; i++) { s = Counter.Mix(s, i, 3) }   // quiet: s holds what it was given, a number
 int u                                                      // undefined
 Counter.Mix(u, 1, 2)        // TC022 (a warning): u may be undefined - at run time: ArgumentException
-Counter.Mix(trust u, 1, 2)  // TC073 (a warning): u certainly is undefined here
+Counter.Mix(trust u, 1, 2)  // TC073 (an error): u certainly is undefined here - the `trust` would always throw
 int list[] = [4, 5]
-Counter.Mix(trust list[0], 1, 2)   // no warning: the developer vouches for the element (the VM still checks)
+Counter.Mix(trust list[0], 1, 2)   // no warning: the developer vouches for the element; were it undefined, the `trust` would throw
 defined int d               // a variable: starts at 0, every value stored is checked
 ```
 
@@ -3814,10 +3837,36 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 * **While an object is made** (owner, 26.12.2026) every `defined` field of a value type (a number, a `bool`, a `char`, a `word`, a string, an enum) has its first value from
   the very beginning: before the constructor of a base class runs, also when that calls a method the class overrides, and also when the field has an initializer (which runs
   later). The VM and a native build do the same.
-  A `defined` **object** has none yet. Where the constructor (or an initializer) reads such a field before it has set it, or returns before it has, that is the
-  error `TC069`. Where the compiler cannot see it - a method the constructor or a base class calls reads the field, or `this` was handed on - the read throws: `The field 'dog' of 'C' is
-  read before it has its object: it is 'defined Dog', and the constructor (or its initializer) has not run that far` (an `ArgumentException`). Only the fields that can be
-  reached that early are checked where they are read (about 10 instructions natively); a field that is set before any method is called and `this` is handed on costs nothing.
+  A `defined` **object** has no first value, so it needs one before anybody can look (owner, 29.12.2026: "Dann ist die Klasse ab beginn des konstruktors sicher").
+  A field or an auto property `defined Dog dog` therefore has an **initializer** - or **every constructor sets it in its first statements**
+  (`this.dog = d`, `dog = try take d`, one after the other, nothing in between). Both run **before the constructor of the base class**, first the initializers in the
+  order of the fields, then the statements; the arguments of `: base(...)` are evaluated before that. So neither can use the object itself (`this`, `base`, a field, a
+  method that is not static). From there on the field always holds an object: a method the base class calls, `this` handed on, a destructor - nobody finds it empty, and no
+  read is checked. An auto property is set through its field here, not through a setter that overrides it. All of this is `E4000`:
+
+```fire
+class Dog { public string Name; construct(string n) { this.Name = n } }
+class Animal {
+    public string Name
+    construct(string name) { this.Name = name; this.Greet() }
+    public undefined Greet() { }
+}
+class Pet : Animal {
+    public defined Dog Friend = new Dog("Rex")      // runs before Animal's constructor
+    public defined Dog Mother
+    string note = "x"                               // runs after it, as ever: may use `this`
+    construct(Dog mother, string name) : base(name) {
+        this.Mother = try take mother               // the first statements: before Animal's constructor, too
+        this.note = "y"                             // from here on the ordinary body
+    }
+    public override undefined Greet() { print(this.Friend.Name + " " + this.Mother.Name) }
+}
+var mother = new Dog("Bella")
+var pet = new Pet(mother, "Max")                    // Rex Bella
+```
+
+  Statements behind the first other one are too late, also in a branch or a loop. What such a statement or initializer throws, `resume` cannot skip: it throws again (7.5).
+  In a generic class the same statements give a field `T v` its value (5.8).
 * **What can never fit is an error where it is written** (owner, 26.12.2026), in lax mode too: an initializer or a default value that is a constant of another type, out of
   the range, of another unit, or `undefined` where `defined` is declared (`byte b = 300`, `F(byte a = 300)`, `float:m f = 3s`, `defined int d = undefined`; `TC001`, `TC006`) -
   of a field, a parameter of a method, a constructor, an interface's method or a lambda.
@@ -3828,11 +3877,9 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
   initializers) and a `null` for it is an `ArgumentException` (`$.n is an int and never undefined.`); `Reflect.Set` checks like an assignment, the width of the field too (300 in a `byte`: `OverflowException`).
 * **Strings, enums and objects** (`defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record) are never undefined
   the same way, with the same messages ("Field 'pet' is of type Dog and never undefined."): at a parameter, a field, a property, a return value, a
-  variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An **object starts at `new
-  Dog()`**: a field, an auto property or a static field without an initializer, when `Dog` has a public constructor that needs no
-  argument. No object is made when **every constructor** of the class sets the field as one of its statements (`this.pet = d`, `pet = d`, `if (this.pet = try take
-  d)`; not inside a branch or a loop). Without such a constructor of `Dog`, and for an interface, it is the error `E4000`; so is a class that would contain
-  itself that way, directly or in a circle (`class Node { defined Node next }`). A local variable needs its value (`defined Dog d` alone is an error). `Json.Deserialize` has no constructor to run: a `defined Dog` field
+  variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An **object has none**: a field or an auto property needs an
+  initializer or is set in the first statements of every constructor (above), a static field and a local variable need their value (`defined Dog d` alone is
+  the error `E4000`). `Json.Deserialize` has no constructor to run: a `defined Dog` field
   the text does not give, or gives as `null`, is an `ArgumentException` (`$.pet is of type Dog and never undefined.`). `defined any`, `defined var`
   and a lambda are errors (they name no type). A string or an object that may be undefined going into one is TC022, like a number.
 * `defined` stands in front of the type and its width (`defined int[16] x`, `defined byte b`, `defined float : m len`); it is
@@ -3882,12 +3929,11 @@ and calls - each read may give another value -, a variable whose address is take
 Only the checks of the type checker see it; the run time still checks what goes into a `defined` declaration.
 
 **`trust x`** says the developer has checked that `x` is defined: no `TC022`. It is a word of its own only in front of an
-operand on the same line (`trust u`, `trust this.n`). In the VM (and a native debug build) the check still runs. A native
-release build takes a trusted value whose kind it knows (a parameter or field declared `int`, `float`, `bool`, `word`) as a defined number
-of it: it goes into a `defined` parameter without the check - an `undefined` that was trusted is then the number 0. A value of a kind it does
-not know (`any`) is still checked.
+operand on the same line (`trust u`, `trust this.n`). It is checked once, right there, in the VM and natively, for a value of every type: an `undefined`
+is the `ArgumentException` `'trust u': 'u' is undefined.` (owner, 29.12.2026). So what comes out of `trust` is never undefined, and nothing behind it has to
+be checked again.
 
-Whether the promise is true is up to the developer. Only where it certainly is not, the compiler warns (`TC073`, in both modes): `x` is a local variable, a
+Whether the promise is true is up to the developer. Where it certainly is not, it is an error (`TC073`, in both modes; owner, 29.12.2026): `x` is a local variable, a
 parameter or a global variable, and it was declared without a value, last given `undefined` (or another variable that is), or a test around it says
 `x == undefined`. That ends with any assignment to `x`, for the whole of a loop that has one; a variable whose address is taken and a global variable
 that a method, a lambda or a thread assigns are never certain, nor is a field or an element.

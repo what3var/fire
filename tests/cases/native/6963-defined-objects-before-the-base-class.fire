@@ -1,0 +1,60 @@
+// `defined` objects get their value before the constructor of the base class: initializers, then the first statements (SPEC 8.10b)
+class Dog { public string Name = "?"
+    construct() { }
+    construct(string n) { print("made " + n); this.Name = n }
+    destruct() { print("gone " + this.Name) }
+}
+class Base {
+    public string Title
+    construct(string t) { print("base " + t); this.Title = t; this.Hook() }
+    public undefined Hook() { }
+}
+class Kid : Base {
+    string note = "note"
+    public defined Dog A = Kid.Make("a")
+    public defined Dog B
+    public defined Dog P { get; set; } = Kid.Make("p")
+    public defined Dog Q { get; set; }
+    public defined int N = 5
+    construct(Dog b, Dog q) : base(b.Name + new Dog("arg").Name) {
+        this.B = try take b
+        Q = try take q
+        print("rest " + this.note)
+    }
+    static defined Dog Make(string n) { return new Dog(n) }
+    public override undefined Hook() { print($"{A.Name} {B.Name} {P.Name} {Q.Name} {N} {this.note == undefined}") }
+}
+undefined lambda run = () => {
+    Dog b = new Dog("b")
+    Dog q = new Dog("q")
+    var k = new Kid(b, q)
+    print(k.B.Name + k.Q.Name)
+}
+run()
+// an overridden auto property: the field has its object all the same
+class V { public defined Dog D { get; set; }
+    construct(string n) { this.D = new Dog(n) } public string Own() { return this.D.Name } }
+class W : V { construct() : base("w") { } }
+print(new W().Own())
+class Box<T> { public T v; construct(T x) { this.v = x } }
+class Sub : Box<defined Dog> { construct(Dog d) : base(d) { } }
+Dog keep = new Dog("keep")
+print(new Box<defined Dog>(keep).v.Name + new Sub(keep).v.Name)
+class Un<T> { public T v }
+print(new Un<defined int>().v)
+interface IPet { string Name { get; } }
+class Bad : Base {
+    public defined Dog D
+    construct(any d) : base("bad") { this.D = d; print("never") }
+    public override undefined Hook() { print("never either") }
+}
+try { new Bad(undefined) } catch (Exception e) { print(e.Message) }
+class M { public static T Last<T>(IEnumerable<T> l) { T x; foreach (y in l) { x = y } return x } }
+var l = new List<int>()
+l.Add(4)
+print(M.Last(l))
+var i = new List<defined int>()
+print(M.Last<defined int>(i))
+var d = new List<defined Dog>()
+d.Add(new Dog())
+try { print(M.Last<defined Dog>(d).Name) } catch (Exception e) { print(e.Message) }

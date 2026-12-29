@@ -6,15 +6,12 @@
 2 t
 2 end
 3: 'GetEnumerator' (0 argument(s)) is not a known built-in method on a value of type Int.
-3: 'MoveNext' (0 argument(s)) is not a known built-in method on a value of type Undefined.
 3 end
 4: Method 'GetEnumerator' not found on 'P'.
-4: 'MoveNext' (0 argument(s)) is not a known built-in method on a value of type Undefined.
 4 end
 5: Parameter 'x' is of type T (int), not String.
 5 undefined
 6: Method 'GetIndex' not found on 'NoIdx'.
-6 undefined
 7: Method 'SetIndex' not found on 'NoIdx'.
 7
 8: get 1
@@ -36,24 +33,18 @@
 16: Access to a destroyed object.
 16
 17: Access to a destroyed object.
-17 undefined
 18: Access to a destroyed object.
-18 0
 19: Access to a destroyed object.
-19: 'MoveNext' (0 argument(s)) is not a known built-in method on a value of type Undefined.
 19 0
 20: 'Me' (0 argument(s)) is not a known built-in method on a value of type Undefined.
 20 undefined
 21: co
 21 undefined
 22: Field access on a value of type Undefined which is not an object.
-22: Field assignment on a value of type Undefined which is not an object.
 22
 23: Field access on a value of type Undefined which is not an object.
-23: Field assignment on a value of type Undefined which is not an object.
 23
 24: Array index 9 out of range (length 3).
-24: Type Undefined is not numeric.
 24 2
 25: Array index 9 out of range (length 3).
 25 2
@@ -66,33 +57,24 @@
 29: Cannot coerce type String to Int.
 29 undefined
 30: Cannot coerce type String to Int.
-30: Type Undefined is not numeric.
-30 1
 31: String index 9 out of range (length 3).
 31 undefined
 32: Type String is not numeric.
-32 undefined
 33: Type String is not numeric.
-33 undefined
 34: Type String is not numeric.
-34 False
 35: Field access on a value of type Undefined which is not an object.
-35 False
+35 undefined
 36: An index must be an int, not String.
-36 undefined
 37: Index access ('[]') on a value of type Int is not possible (neither an array nor a class with a 'GetIndex' method).
-37 undefined
 38: Index assignment ('[]=') on a value of type Int is not possible (neither an array nor a class with a 'SetIndex' method).
 38
 39: 'x' is not a whole number.
-39: The return value of 'Parse' is an int and never undefined.
 39 0
 40: Invalid array size -1.
 40 True
 41: Parameter 'x' is of type U (int), not String.
 41 1
 42: Cannot convert a value of type 'String' to 'P'.
-42 False
 43: Invalid byte buffer size -1 (must be >= 0).
 43 True
 end

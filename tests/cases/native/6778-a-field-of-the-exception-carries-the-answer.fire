@@ -1,13 +1,13 @@
-// the ways of a program that asked with `resume(value)`: a field, `??`, a retry
+// the ways of a program that asked with `resume(value)`: a field, `catch` with `??`, a retry
 class NotFound : Exception { public string Name; public any Answer; construct(string n) : base("not found: " + n) { this.Name = n } }
 class Settings {
     static int asked = 0
-    public static int Port(string s) { int x = s!int ?? 80; return x + 0 }
+    public static int Port(string s) { int x = catch s!int ?? 80; return x + 0 }
     public static any Get(string name) { var e = new NotFound(name); throw e; asked++; return e.Answer }
     public static undefined Read() {
         print("host " + Settings.Get("host") + ", port " + (Settings.Get("port") ?? 8080) + ", user " + Settings.Get("user"))
         List<int> found = new List<int>()
-        foreach (n in ["1", "x", "3", "y"]) { int v = n!int ?? -1; found.Add(v) }
+        foreach (n in ["1", "x", "3", "y"]) { int v = catch int.Parse(n) ?? -1; found.Add(v) }
         print(found[0] + " " + found[1] + " " + found[2] + " " + found[3])
         print("port " + Settings.Port("text") + " asked " + asked)
         int sum = 0

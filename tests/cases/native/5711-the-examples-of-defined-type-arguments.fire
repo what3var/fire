@@ -17,10 +17,10 @@ defined int n = s.TryGet() ?? 0   // without the `?? 0`: TC022
 
 class K { public int z = 4
  construct(int q = 1) { this.z = q } }
-class U { public defined K k
- public defined List<int> l
- public static defined K st
- public defined K P { get; set; } }
+class U { public defined K k = new K()
+ public defined List<int> l = new List<int>()
+ public static defined K st = new K()
+ public defined K P { get; set; } = new K() }
 var uu = new U()
 print(uu.k.z + uu.P.z + U.st.z + uu.l.Count)
 var ld = new List<defined int>()
@@ -41,4 +41,4 @@ print(new CB<defined char>().v.ToInt())
 print(new CB<defined bool>().v)
 class A { public string P2() { return "" } }
 defined string sx = new A().P2()
-//# name: the examples of docs/spec/DEFINED_TYPE_ARGUMENTS.md; new K() as the first value of a field, a property and a static field; copy! both ways
+//# name: the examples of docs/spec/DEFINED_TYPE_ARGUMENTS.md; a field, a property and a static field with their objects; copy! both ways

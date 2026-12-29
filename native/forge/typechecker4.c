@@ -220,6 +220,8 @@ static bool ReturnsFresh(FcTC* t, FcMethodDecl* m) {
     return fresh;
 }
 
+/* (the class of the namespace goes before one of the same name outside) */
+static const char* BaseRefClass(FcTC* t, const FcTypeRef* b) { const char* n = NameOf(t, b); return n && fcDictHas(t->classes, n) ? n : PlainName(t, b->baseName); }
 static bool IsInstanceField(FcTC* t, const char* className, const char* name) {
     int guard, k;
     FcClassDecl* decl;
@@ -229,7 +231,7 @@ static bool IsInstanceField(FcTC* t, const char* className, const char* name) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
             if ((m->kind == SK_FieldDecl && !((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, name)) || (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, name))) return true;
         }
-        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName); if (fcDictHas(t->classes, n)) next = n; }
+        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = BaseRefClass(t, (FcTypeRef*)decl->baseRefs->items[k]); if (fcDictHas(t->classes, n)) next = n; }
         if (!next) return false;
         className = next;
     }
@@ -241,7 +243,7 @@ static const char* StaticFieldClass(FcTC* t, const char* className, const char* 
     for (guard = 0; guard < 64 && (decl = (FcClassDecl*)fcDictGet(t->classes, className)) != NULL; guard++) {
         const char* next = NULL;
         for (k = 0; k < decl->members->count; k++) { FcStmt* m = (FcStmt*)decl->members->items[k]; if (m->kind == SK_FieldDecl && ((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, name)) return className; }
-        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName); if (fcDictHas(t->classes, n)) next = n; }
+        if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !next; k++) { const char* n = BaseRefClass(t, (FcTypeRef*)decl->baseRefs->items[k]); if (fcDictHas(t->classes, n)) next = n; }
         if (!next) return NULL;
         className = next;
     }
@@ -431,7 +433,7 @@ static FcKeptAt* StoredField(FcTC* t, const char* className, FcList* parameters,
         if (fcIsName(a, name) || (a->kind == EK_UnaryExpr && ((FcUnaryExpr*)a)->op == UOP_Take && fcIsName(((FcUnaryExpr*)a)->operand, name))) { at = k; break; }
     }
     if (at < 0) return NULL;
-    if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !baseName; k++) { const char* n = PlainName(t, ((FcTypeRef*)decl->baseRefs->items[k])->baseName); if (fcDictHas(t->classes, n)) baseName = n; }
+    if (decl->baseRefs) for (k = 0; k < decl->baseRefs->count && !baseName; k++) { const char* n = BaseRefClass(t, (FcTypeRef*)decl->baseRefs->items[k]); if (fcDictHas(t->classes, n)) baseName = n; }
     if (baseName == NULL) return NULL;
     baseCtors = fcListNew(TC_);
     {
@@ -1143,7 +1145,6 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->pointedTypes) resolved->pointedTypes = fcDictNew(c, FC_KEY_PTR);
-    if (!resolved->lateReads) resolved->lateReads = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->earlyFields) resolved->earlyFields = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->foreachRaw) resolved->foreachRaw = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
@@ -1182,6 +1183,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     }
     CollectInterfaces(t, program);
     t->refs = resolved->references;
+    NoteTwins(t);
     Push(t);
     t->program = program;
     if (c->lastSourceOnly) SkipBodies(t, program);
@@ -1205,6 +1207,8 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     CheckBlockTakeLocals(t, program);
     SettleResumes(t, resolved);
     if (t->deriveDefined && !c->lastSourceOnly) Derive(t, resolved);   /* (for the code that is generated, it reports nothing) */
+    FC_DICT_EACH(&t->twins, twin) { fcListAdd(c, t->twinUses, (void*)&((FcFieldDecl*)twin->key)->name); fcListAdd(c, t->twinUses, twin->value); }
+    resolved->fieldRenames = t->twinUses;
     return t->diagnostics;
 }
 
@@ -1471,6 +1475,7 @@ static void fcTypeCheckRun(FcCtx* c, FcList* program, FcResolveResult* resolved,
         c->err.list = errors;
         fcRethrow(c);
     }
+    for (i = 0; i + 1 < resolved->fieldRenames->count; i += 2) *(const char**)resolved->fieldRenames->items[i] = (const char*)resolved->fieldRenames->items[i + 1];
 }
 
 /* ---- deriving `defined` for the parameters, returns and fields of the program (NoteCall, NoteReturn, DeriveReturns,
@@ -2423,7 +2428,7 @@ static void SettleResumes(FcTC* t, FcResolveResult* rr) {
     }
     if (any) return;
     rr->usesResume = false;
-    rr->resumeTypes = rr->resumeDefined = rr->resumeThrows = NULL;
+    rr->resumeTypes = rr->resumeThrows = NULL;
 }
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
     void* use;

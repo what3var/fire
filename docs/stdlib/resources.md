@@ -33,6 +33,13 @@ into the `.fpk`, next to the prelude (`imports[].resources` in the `package.json
 the prelude is read from its own folder: a program that `#import`s the package gets the files embedded like its own, in the virtual machine, a packed file and
 a native build. A file that does not exist is an error when the library is packed.
 
+## Resources of plugins
+
+A [plugin](../spec/PLUGINS.md) brings its own files: `new Resource("text.txt")` in it is the file of the plugin, also when the program has one of the same name, and the program can use a `Resource` object it
+gets from a plugin. The numbers (`Id`) of a plugin start far behind those of the program, at a place that comes from its name. `Resource.Find(name)` looks into the program first, then into the
+plugins that are loaded, the last one first. The files stay until the program ends, as the code of the plugin does.
+The numbers need an `int` of 32 bits: a plugin with `#intwidth 16` cannot have files of its own (the compiler refuses the number).
+
 ## Resources a build script adds
 
 A [build script](../tools/automation.md) can put files into the program that its source does not name: `options.Resources["payload"] = "out/payload.tar.gz"`. The program finds them with

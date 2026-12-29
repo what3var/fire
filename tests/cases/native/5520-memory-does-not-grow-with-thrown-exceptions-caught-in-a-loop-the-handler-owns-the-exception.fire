@@ -99,9 +99,9 @@ class Run {
     }
     public static undefined Measure(string what) {
         var sum = 0
-        for (var i = 0; i < 5000; i++) { sum = sum + Run.Step(what, i) }
+        for (var i = 0; i < 5000; i++) { sum = sum + (Run.Step(what, i) ?? 0) }
         var before = Run.Rss()
-        for (var i = 0; i < 50000; i++) { sum = sum + Run.Step(what, i) }
+        for (var i = 0; i < 50000; i++) { sum = sum + (Run.Step(what, i) ?? 0) }
         var after = Run.Rss()
         if (before < 0 || after - before < 3 * 1024 * 1024) { print(what + ": ok") }
         else { print(what + ": grew by " + ((after - before) / 1024) + " KB (" + sum + ")") }

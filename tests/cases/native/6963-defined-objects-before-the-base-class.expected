@@ -1,0 +1,26 @@
+made b
+made q
+made arg
+made a
+made p
+base barg
+a b p q 0 True
+rest note
+gone arg
+bq
+gone b
+gone q
+gone a
+gone p
+made w
+w
+gone w
+made keep
+keepkeep
+0
+Field 'D' is of type Dog and never undefined.
+4
+0
+A variable of a type parameter that is 'defined Dog' starts with a value, and an object has none to start with: give it one, or declare it 'undefined T'.
+gone keep
+gone ?

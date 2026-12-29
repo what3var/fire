@@ -46,7 +46,7 @@ namespace SparkApp {
     class ToolTreeBox : UI.Docking.ToolStripTreeComboBox {
         // (the workbench of the strip: referred to, not owned)
         public Workbench Bench
-        public string Owner = ""
+        public string Extension = ""
         public string Id = ""
         // the box is set from the item: no choice of the user
         public bool Syncing = false
@@ -54,7 +54,7 @@ namespace SparkApp {
 
         public undefined Chosen() {
             if (this.Syncing || this.Bench == undefined) { return }
-            this.Bench.TreeChosen(this.Owner, this.Id, this.SelectedIndex)
+            this.Bench.TreeChosen(this.Extension, this.Id, this.SelectedIndex)
         }
     }
 

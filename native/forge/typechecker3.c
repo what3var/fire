@@ -517,6 +517,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
             return InferMethodRef(t, (FcExpr*)m, m->name, m->target, m->h.line, refTarget, how, expected, builtin);
     }
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
+    if (!isStatic) NoteTwinUse(t, target, &m->name);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
     if (use == MU_Write && !isStatic) { CheckRecordWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
@@ -537,7 +538,6 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) {
-        if (use == MU_Read && !isStatic) NoteDefinedRead(t, (FcExpr*)m, target->cls, m->name);
         /* (the `Count` of an interface is an `int`, an array behind it can have more elements: it must fit) */
         if (use == MU_Read && TC_->arrayWide && t->programIntWidth == 16 && streq0(m->name, "Count") && streq0(PlainName(t, target->cls), "IReadOnlyList"))
             fcDictPut(t->rr->checkWidths, m, (void*)(intptr_t)(1 + (16 | (4 | 16) << 8)));
@@ -878,6 +878,7 @@ static int AccessOf(FcTC* t, const char* className, const char* name, FcMemberUs
         for (k = 0; k < decl->members->count; k++) {
             FcStmt* m = (FcStmt*)decl->members->items[k];
             if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name) && ((FcFieldDecl*)m)->isStatic == isStatic) {
+                if (!isStatic && t->cls != NULL && TwinHidden(t, decl, (FcFieldDecl*)m)) continue;   /* (the code of the base class means its own) */
                 if (AccessAllowedHere(t, decl->name, ((FcFieldDecl*)m)->access)) return 1;
                 *message = TF(t, "%s '%s' of '%s' is %s and cannot be accessed from here.", isStatic ? "Static field" : "Field", name, decl->name, AccessText(((FcFieldDecl*)m)->access));
                 return 2;
@@ -928,8 +929,13 @@ static void CheckAccess(FcTC* t, const FcST* receiver, const char* name, FcMembe
     }
     ReportError(t, TC_AccessCode, message, line);
 }
+static void NoteImplicitTwinUse(FcTC* t, FcIdentifierExpr* id) {   /* (`n` for `this.n` - in a bound lambda of the object it is bound to) */
+    FcResolvedRef* r = t->cls != NULL ? (FcResolvedRef*)fcDictGet(t->refs, id) : NULL;
+    if (r != NULL && r->kind == RR_ImplicitThisMember && !IsLocal(t, id->name)) NoteTwinUse(t, t->inBoundLambda ? t->thisType : ThisClass(t), &id->name);
+}
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use) {
     FcResolvedRef* r;
+    NoteImplicitTwinUse(t, id);
     if (t->cls != NULL && !t->inBoundLambda && (r = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && r->kind == RR_ImplicitThisMember && !IsLocal(t, id->name)) {
         CheckAccess(t, ThisClass(t), id->name, use, 0, id->h.line, false, false);
         if (use == MU_Write) { CheckRecordWrite(t, ThisClass(t), id->name, NULL, id->h.line); CheckReadonlyWrite(t, ThisClass(t), id->name, NULL, id->h.line); }
@@ -951,6 +957,7 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
         if (source->kind == STK_Class) {
             const FcST* member;
             CheckAccess(t, source, set->name, MU_Write, 0, set->line, false, false);
+            NoteTwinUse(t, source, &set->name);
             if ((member = FindMember(t, source, set->name)) != NULL) target = member;
             else if (FullyKnown(t, source)) { ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field or property '%s'", S_(t, source), set->name), set->line); LinkMiss(t, source->cls, LW_Write, set->name, 0, NULL, set->line); }
         }
@@ -1618,6 +1625,23 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
 }
 
 static const FcST* CommonBase(FcTC* t, FcList* types);
+/* Two arrays of one type: their elements are as defined as those of the less defined one, at every depth (`[["a"], [undefined]]`: stEq does not look at it) */
+static const FcST* MeetElements(FcTC* t, const FcST* a, const FcST* b) {
+    static const int sure[] = { 1, 3, 2, 0 };   /* (by FcNull: unknown, defined, inferred, may be undefined) */
+    const FcST* element;
+    FcST* r;
+    if (a == b || a->kind != STK_Array || b->kind != STK_Array || !a->element || !b->element) return a;
+    element = MeetElements(t, a->element, b->element);
+    if (sure[b->element->nul] < sure[element->nul]) {
+        FcST* e = stCopy(TC_, element);
+        e->nul = b->element->nul; e->pin = b->element->pin;
+        element = e;
+    }
+    if (element == a->element) return a;
+    r = stCopy(TC_, a);
+    r->element = element;
+    return r;
+}
 static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
     FcList* known = fcListNew(TC_);
     const FcST* first;
@@ -1637,6 +1661,7 @@ static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
             }
         }
     for (all = true, i = 0; i < known->count; i++) if (!stEq((const FcST*)known->items[i], first)) all = false;
+    if (all) for (i = 0; i < known->count; i++) first = MeetElements(t, first, (const FcST*)known->items[i]);
     if (all) return anyUnit && !first->anyUnit ? stWithAnyUnit(TC_, first) : first;
     for (all = true, i = 0; i < known->count; i++) { const FcST* k = (const FcST*)known->items[i]; if (!(stIsNumber(k) && k->kind == first->kind)) all = false; }
     if (all) return anyUnit ? stWithAnyUnit(TC_, first) : stWithUnit(TC_, first, NULL, false);
@@ -3262,7 +3287,7 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         if (m->target->kind == EK_BaseExpr && stIsDynamic(target) && (baseClass = BaseClassName(t)) != NULL) target = BaseClassType(t, baseClass);
         if (staticCall) CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, true, false);
         else if (m->target->kind == EK_BaseExpr && (baseClass = BaseClassName(t)) != NULL) CheckAccess(t, stClassOf(TC_, baseClass, NULL), m->name, MU_Call, c->args->count, m->h.line, false, true);
-        else CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, false, false);
+        else { CheckAccess(t, target, m->name, MU_Call, c->args->count, m->h.line, false, false); if (!HasMethodNamed(t, target, m->name)) NoteTwinUse(t, target, &m->name); }   /* (the lambda in a field) */
         receiverClass = target->cls;
         calleeTarget = target;
         if (!staticCall) NoteReceiverTypeArgs(t, (FcExpr*)c, target);
@@ -3340,7 +3365,10 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             FcResolvedRef* bare;
             candidates = FindMethods(t, ThisClass(t), id->name, c->args->count);
             receiverClass = ThisClass(t)->cls;
-            if ((bare = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && bare->kind == RR_ImplicitThisMember) CheckAccess(t, ThisClass(t), id->name, MU_Call, c->args->count, id->h.line, false, false);
+            if ((bare = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && bare->kind == RR_ImplicitThisMember) {
+                CheckAccess(t, ThisClass(t), id->name, MU_Call, c->args->count, id->h.line, false, false);
+                if (!HasMethodNamed(t, ThisClass(t), id->name)) NoteImplicitTwinUse(t, id);
+            }
             /* (`Run(1, 2)` in a class, of a method of this class (or of the class of the static method the resolver found): checked as `this.Run(1, 2)` for
              * its number of arguments - not in a lambda, where a name without `this.` may be a member of the object it is bound to (`func () on d => Run()`) */
             if (bare != NULL && bare->kind == RR_StaticMember && bare->className != NULL && HasMethodNamed(t, stClassOf(TC_, bare->className, NULL), id->name))
@@ -3508,7 +3536,7 @@ static const FcST* InferNewCore(FcTC* t, FcNewExpr* n) {
         for (i = 0; i < n->classRef->typeArgs->count; i++) fcListAdd(TC_, typeArgs, (void*)TypeArgOf(t, (FcTypeRef*)n->classRef->typeArgs->items[i], NULL));
     }
     plain = typeArgs ? GenericName(t, PlainName(t, n->classRef->baseName), typeArgs->count) : PlainName(t, n->classRef->baseName);
-    if (!fcDictHas(t->classes, plain) && n->classRef->namespaces && n->classRef->namespaces->count > 0) {
+    if (n->classRef->namespaces && n->classRef->namespaces->count > 0) {   /* (the class of the namespace goes before one of the same name outside) */
         const char* resolved = NameOf(t, n->classRef);
         if (fcDictHas(t->classes, resolved)) plain = resolved;
     }

@@ -66,4 +66,4 @@ class T {
 }
 T.Go()
 print("end")
-//# name: Exceptions: a member of a destroyed or undefined receiver that is resumed leaves undefined or the first value of the member's type, in this method and behind it
+//# name: Exceptions: a member of a destroyed or undefined receiver that is resumed leaves the whole statement: a variable it declares is undefined or has the first value of its type, in this method and behind it

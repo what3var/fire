@@ -812,7 +812,6 @@ static void CheckRawList(FcTC* t, FcClassDecl* decl) {
 /* ---- `[RawAdd]`: the run time appends an element without an owner itself (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (7)) ---- */
 #define TC_RawAddListCode "TC067"
 #define TC_RawAddTypeCode "TC068"
-#define TC_EarlyFieldCode "TC069"
 static FcAttributeDecl* fcRawAddOf(const FcMethodDecl* m) {
     int i;
     if (m->attributes) for (i = 0; i < m->attributes->count; i++) if (streq0(((FcAttributeDecl*)m->attributes->items[i])->name, "RawAdd")) return (FcAttributeDecl*)m->attributes->items[i];
@@ -1095,6 +1094,9 @@ static void Check(FcTC* t, FcStmt* stmt) {
                 if (t->returnType) {
                     t->lambdaResult = t->returnInLambda ? t->returnType : NULL;
                     CheckAssignable(t, type, t->returnType, r->h.line, "the return value", TC_ReturnCode, r->value);
+                    /* (`word F() { return 7 }`: the literal that fits is given back as the word it is declared as, like in `word x = 7`) */
+                    if (t->returnType != NULL && t->returnType->kind == STK_Word && type != NULL && type->kind == STK_Int) fcDictPut(t->rr->wordLiterals, r->value, (void*)1);
+                    else if (t->returnInLambda) fcDictRemove(t->rr->wordLiterals, r->value);   /* (looked at once more, for another type) */
                     t->lambdaResult = NULL;
                     NoteLambdaStore(t, r->value, type, t->returnType);
                     NoteDynamicWidthStore(t, t->returnType, 0, type, r->value);   /* (lax: a value of type any returned as a width is checked - the return converts nothing) */
@@ -1159,7 +1161,11 @@ static void Check(FcTC* t, FcStmt* stmt) {
             break;
         }
         case SK_ProcessStmt: Infer(t, ((FcProcessStmt*)stmt)->target); break;
-        case SK_SilenceStmt: Infer(t, ((FcSilenceStmt*)stmt)->target); break;
+        case SK_SilenceStmt: {
+            const FcST* silenced = Infer(t, ((FcSilenceStmt*)stmt)->target);
+            if (((FcSilenceStmt*)stmt)->member) NoteTwinUse(t, silenced, &((FcSilenceStmt*)stmt)->member);
+            break;
+        }
         case SK_DeleteStmt: Infer(t, ((FcDeleteStmt*)stmt)->target); break;
         case SK_TerminateStmt: if (((FcTerminateStmt*)stmt)->value) Infer(t, ((FcTerminateStmt*)stmt)->value); break;
         case SK_PostGlobalStmt: {
@@ -1586,13 +1592,55 @@ static const char* MarkupWithoutEvent(FcTC* t, const FcList* bases, const char* 
     }
     return "";
 }
+/* The type of a field a derived class declares once more: the same, with its unit, its width and `defined` - it is one place in the object, which the code of the
+ * base class reads and writes, too */
+static bool SameFieldType(FcTC* t, const FcST* a, const FcST* b) {
+    if (a == NULL || b == NULL) return a == b;
+    if (!stEq(a, b) || stArgWidth(TC_, a) != stArgWidth(TC_, b) || a->raw != b->raw || (a->nul == NUL_Defined) != (b->nul == NUL_Defined)) return false;
+    return a->kind != STK_Array || (a->elemBits == b->elemBits && a->da == b->da && a->closedArray == b->closedArray && SameFieldType(t, a->element, b->element));
+}
+static const char* FieldTypeText(FcTC* t, const FcFieldDecl* f, const FcST* s) {
+    const char* text = s->kind == STK_Array && s->elemBits && s->element && stIsNumber(s->element) ? TF(t, "%s[%d][]", S_(t, s->element), s->elemBits) : stArgTextOf(TC_, s);
+    return f->type != NULL && f->type->nonNull ? TF(t, "defined %s", text) : text;
+}
+static void CheckFieldOfBase(FcTC* t, const FcList* bases, const FcClassDecl* decl, FcFieldDecl* f) {
+    int b, k;
+    for (b = 0; b < bases->count; b++) {
+        FcClassDecl* bc = (FcClassDecl*)bases->items[b];
+        for (k = 0; k < bc->members->count; k++) {
+            FcFieldDecl* had = (FcFieldDecl*)bc->members->items[k];
+            const FcST* want;
+            const FcST* have;
+            if (had->h.kind != SK_FieldDecl || had->isStatic || !streq0(had->name, f->name)) continue;
+            if (fcDictHas(&t->twins, f) && had->access == ACC_Private) {
+                Report(t, TC_TwinFieldCode, TF(t, "The private field '%s' of '%s' has the name of a private field of its base class '%s': these are two fields, which is easily confused - give it another name",
+                    f->name, PlainName(t, decl->name), PlainName(t, bc->name)), f->h.line);
+                return;
+            }
+            if (had->access != f->access && !(had->access == ACC_Protected && f->access == ACC_Public)) {   /* (one field: the code of the base class would be refused its own) */
+                fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, f->h.line, TF(t, "The field '%s' of '%s' is %s, but its base class '%s' has a %s one of that name: give the field another name",
+                    f->name, PlainName(t, decl->name), AccessText(f->access), PlainName(t, bc->name), AccessText(had->access)), FC_SEV_ERROR, TC_ImplementationCode, NULL, 0));
+                return;
+            }
+            want = FieldType(t, had, MapOfBase(t, bc));
+            have = FieldType(t, f, NULL);
+            if (SameFieldType(t, want, have)) return;
+            /* (in a package, too: the code of the program that is made of it would read a value of another type) */
+            fcListAdd(TC_, t->diagnostics, fcDiagAt(TC_, t->source, f->h.line, TF(t, "The field '%s' of '%s' is the one of its base class '%s', but is '%s' where that one is '%s': it has the same type, or another name",
+                f->name, PlainName(t, decl->name), PlainName(t, bc->name), FieldTypeText(t, f, have), FieldTypeText(t, had, want)), FC_SEV_ERROR, TC_ImplementationCode, NULL, 0));
+            return;
+        }
+    }
+}
 static void CheckOverrides(FcTC* t, FcClassDecl* decl) {
     FcList* bases = BaseClassesOf(t, decl);
     const char* plain = PlainName(t, decl->name);
     int i, b, k;
     for (i = 0; i < decl->members->count; i++) {
         FcStmt* member = (FcStmt*)decl->members->items[i];
-        if (member->kind == SK_MethodDecl && !((FcMethodDecl*)member)->isStatic) {
+        if (member->kind == SK_FieldDecl && !((FcFieldDecl*)member)->isStatic && !fcStartsWith(((FcFieldDecl*)member)->name, "_Auto")) /* (the field of `T X { get; }`: the rule of the property) */
+            CheckFieldOfBase(t, bases, decl, (FcFieldDecl*)member);
+        else if (member->kind == SK_MethodDecl && !((FcMethodDecl*)member)->isStatic) {
             FcMethodDecl* m = (FcMethodDecl*)member;
             bool isOperator = fcStartsWith(m->name, "operator") || streq0(m->name, "GetIndex") || streq0(m->name, "SetIndex");
             const char* what = isOperator ? TF(t, "The operator '%s'", OperatorText(t, m->name)) : TF(t, "The method '%s'", m->name);
@@ -2438,7 +2486,6 @@ static const FcST* InferNew(FcTC* t, FcNewExpr* n);
 static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* access);
 static const FcST* InferWith(FcTC* t, FcWithExpr* with);
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use);
-static void NoteDefinedRead(FcTC* t, FcExpr* expr, const char* cls, const char* name);   /* (definedfields.c) */
 static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id);
 static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line);
 static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line);
@@ -2618,10 +2665,6 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (reference != NULL) return reference;
             fcSetAdd(&t->unseenNames, ((FcIdentifierExpr*)expr)->name);
             CheckImplicitThisAccess(t, (FcIdentifierExpr*)expr, MU_Read);
-            if (t->cls != NULL && !IsLocal(t, ((FcIdentifierExpr*)expr)->name)) {
-                FcResolvedRef* r = (FcResolvedRef*)fcDictGet(t->refs, expr);
-                if (r != NULL && r->kind == RR_ImplicitThisMember) NoteDefinedRead(t, expr, t->cls->name, ((FcIdentifierExpr*)expr)->name);
-            }
             return LookupRead(t, ((FcIdentifierExpr*)expr)->name, expr->line);
         }
         case EK_ThisExpr: return t->thisType ? t->thisType : (t->cls ? ThisClass(t) : ST_DYNAMIC);
@@ -2816,7 +2859,8 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
         case EK_ProbeExpr: {
             FcList* ps = fcListNew(TC_);
             fcListAdd(TC_, ps, (void*)ST_DYNAMIC); fcListAdd(TC_, ps, (void*)ST_DYNAMIC);
-            Infer(t, ((FcProbeExpr*)expr)->target);
+            const FcST* probed = Infer(t, ((FcProbeExpr*)expr)->target);
+            if (((FcProbeExpr*)expr)->member) NoteTwinUse(t, probed, &((FcProbeExpr*)expr)->member);
             {   /* (the values of the member: not known here, the handler's typed parameters check them when it is called - no declared `any`) */
                 bool previous = t->anyArgsLoose;
                 t->anyArgsLoose = true;
@@ -3091,8 +3135,8 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
         case UOP_Trust:
             if (KnownUndefined(t, u->operand))
                 ReportOnce(t, TC_TrustUndefinedCode, u->operand->kind == EK_IdentifierExpr
-                    ? TF(t, "'trust %s': '%s' is undefined here - it was given no value, or a test says so: 'trust' of it never holds, using the value fails at run time", ((FcIdentifierExpr*)u->operand)->name, ((FcIdentifierExpr*)u->operand)->name)
-                    : "'trust undefined' never holds: using the value fails at run time", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, false);
+                    ? TF(t, "'trust %s': '%s' is undefined here - it was given no value, or a test says so: 'trust' of it always throws", ((FcIdentifierExpr*)u->operand)->name, ((FcIdentifierExpr*)u->operand)->name)
+                    : "'trust undefined' always throws", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, true);
             return operand;
         case UOP_Take: case UOP_TryTake: return operand;
         case UOP_TryDelete: return stWithNull(TC_, ST_BOOL, NUL_Defined);
@@ -3225,6 +3269,8 @@ static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b) {
     return ST_BOOL;
 }
 static int EqualityKind(const FcST* s);
+static bool SubtypeDeclares(FcTC* t, const char* cls, const char* name);
+static bool FullyKnown(FcTC* t, const FcST* receiver);
 /* `a == b` is never undefined: both of the same kind (or undefined), or one an object or undefined - a kind that is never "never equal" */
 static bool EqualityIsDefined(const FcST* a, const FcST* b) {
     int l = EqualityKind(a), r = EqualityKind(b);
@@ -3259,6 +3305,53 @@ static bool CheckNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const Fc
         Report(t, TC_NeverEqualCode, TF(t, "'%s' %s '%s' is undefined at run time, not %s: %s and %s are never equal%s", S_(t, left), b->op == BOP_Eq ? "==" : "!=",
             S_(t, right), b->op == BOP_Eq ? "false" : "true", EqualityKindText(l), EqualityKindText(r), hint), b->h.line);
     return true;
+}
+/* The body of an `operator==(any o)` that takes nothing but objects of a class: `return (o is of T) && ...` or `if (!(o is of T)) { return false } ...` */
+static bool TakesOnlyObjects(FcTC* t, const FcMethodDecl* m) {
+    const FcLambdaParam* p = (const FcLambdaParam*)m->params->items[0];
+    const FcStmt* first;
+    const FcExpr* e;
+    bool negated = false;
+    if (m->body == NULL || m->body->statements->count == 0) return false;
+    first = (const FcStmt*)m->body->statements->items[0];
+    if (first->kind == SK_ReturnStmt) {
+        e = ((const FcReturnStmt*)first)->value;
+        while (e != NULL && e->kind == EK_BinaryExpr && ((const FcBinaryExpr*)e)->op == BOP_And) e = ((const FcBinaryExpr*)e)->left;
+    }
+    else if (first->kind == SK_IfStmt) {
+        const FcStmt* then = ((const FcIfStmt*)first)->then;
+        const FcExpr* no;
+        e = ((const FcIfStmt*)first)->condition;
+        if (then->kind == SK_BlockStmt && ((const FcBlockStmt*)then)->statements->count == 1) then = (const FcStmt*)((const FcBlockStmt*)then)->statements->items[0];
+        if (then->kind != SK_ReturnStmt || (no = ((const FcReturnStmt*)then)->value) == NULL || no->kind != EK_LiteralExpr || ((const FcLiteralExpr*)no)->value.kind != VK_Bool
+            || ((const FcLiteralExpr*)no)->value.b || e->kind != EK_UnaryExpr || ((const FcUnaryExpr*)e)->op != UOP_LogicalNot) return false;
+        e = ((const FcUnaryExpr*)e)->operand;
+        negated = true;
+    }
+    else return false;
+    if (e == NULL || e->kind != EK_IsOfExpr || (!negated && e == ((const FcReturnStmt*)first)->value)) return false;
+    {
+        const FcIsOfExpr* is = (const FcIsOfExpr*)e;
+        const FcST* of = Declared(t, is->typeRef, 0, NULL);
+        return is->operand->kind == EK_IdentifierExpr && streq0(((const FcIdentifierExpr*)is->operand)->name, p->name) && of != NULL && of->kind == STK_Class && of->typeParam == NULL;
+    }
+}
+/* `==`/`!=` of an object and a number, a bool or a string that is false (true for `!=`) whatever the values are - `DateTime.Now - x == 1s`: the plain value on
+ * the left (its built-in operator looks at no object), or an object whose class has no `operator==`, or one that takes only objects. TC043 too, in its own words */
+static void CheckObjectNeverEqual(FcTC* t, FcBinaryExpr* b, const FcST* left, const FcST* right) {
+    bool onRight = right->kind == STK_Class && right->cls != NULL && right->typeParam == NULL, onLeft = left->kind == STK_Class && left->cls != NULL && left->typeParam == NULL;
+    int k = EqualityKind(onRight ? left : right);
+    const char* hint = "";
+    if (b->caseTest || onRight == onLeft || k == 0 || k > 3) return;
+    if (onLeft) {
+        FcList* found;
+        if (IsInterface(t, left->cls) || !FullyKnown(t, left) || SubtypeDeclares(t, left->cls, "operator==")) return;
+        found = FindMethods(t, left, "operator==", 1);
+        if (found->count > 1 || (found->count == 1 && !TakesOnlyObjects(t, ((FcCand*)found->items[0])->method))) return;
+    }
+    else if (!IsInterface(t, right->cls) && FullyKnown(t, right) && FindMethods(t, right, "operator==", 1)->count > 0) hint = " - the operator of the left operand decides: write the object on the left";
+    Report(t, TC_NeverEqualCode, TF(t, "'%s' %s '%s' is always %s: an object and %s are never equal%s", S_(t, left), b->op == BOP_Eq ? "==" : "!=", S_(t, right),
+        b->op == BOP_Eq ? "false" : "true", EqualityKindText(k), hint), b->h.line);
 }
 /* `!=` that MAY meet two kinds that are never equal (DECISIONS Nachtrag 14.12.2026 (5) E; owner: "Da sollten wir allerdings warnen, wenn so eine
  * Situation moeglich ist", narrowed to `!=`): one side a value whose type is not known (`any`, wherever it comes from), the other of one of the five
@@ -3424,6 +3517,7 @@ static const FcST* InferBinary(FcTC* t, FcBinaryExpr* b) {
     if ((symbol = OverloadableSymbol(b->op)) != NULL) {
         const FcST* overloaded;
         if (left->kind == STK_Class && left->cls) CheckOperatorText(t, left, TF(t, "operator%s", symbol), 1, right, b->h.line);
+        if (b->op == BOP_Eq || b->op == BOP_NotEq) CheckObjectNeverEqual(t, b, left, right);
         if ((overloaded = InferClassOperator(t, b->op, symbol, left, right, b->right, b->h.line)) != NULL) return overloaded;
         CheckBuiltinOperands(t, b, left, right);
         if ((b->op == BOP_Eq || b->op == BOP_NotEq) && CheckNeverEqual(t, b, left, right))

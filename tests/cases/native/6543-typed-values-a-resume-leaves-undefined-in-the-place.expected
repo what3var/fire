@@ -3,8 +3,6 @@ call False
 str True abc
 cond False 2
 String index 9 out of range (length 3).
-String index 9 out of range (length 3).
-char False undefined
 f
 call False
 s
@@ -13,4 +11,3 @@ str False undefined
 c
 c
 Type Undefined is not numeric.
-cond False undefined

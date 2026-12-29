@@ -33,6 +33,9 @@ namespace SparkApp {
         public DialogHost WindowHost
         // where that window opens (Window.StartupPosition): centred on the main window
         public StartupPosition WindowStartup = StartupPosition.ParentCenter
+        // its own brushes (Follow) and the one of the band across its top (Restyle)
+        List<DialogTone> following
+        Brush band
 
         construct(Workbench bench, string title, defined int width, defined int height) : base(0, 0, width, height) {
             this.Bench = bench
@@ -40,7 +43,7 @@ namespace SparkApp {
             this.Thickness = 1
             this.Padding = new UI.Thickness(0)
             var dark = bench.UIRoot.Dark
-            this.Background = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Panel() : 0xFFFFFF))
+            this.Background = this.Follow(UI.SparkTheme.Panel(), 0xFFFFFF)
             this.Pen = new Pen(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA), 1)
             this.body = new UI.DockPanel(0, 0, -1, -1)
             // the title bar: as the window's (the colour of the shell), moves the dialog, close cancels
@@ -50,7 +53,7 @@ namespace SparkApp {
             this.TitleBar.CanMaximize = false
             this.TitleBar.MakeFrameless = false
             this.TitleBar.ResizeBorder = 0
-            this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Shell() : 0xEDE8EF))
+            this.TitleBar.Background = this.Follow(UI.SparkTheme.Shell(), 0xEDE8EF)
             this.TitleBar.Dock = UI.Dock.Top
             this.Caption = new UI.Label(title)
             this.Caption.Margin = new UI.Thickness(14, 0, 0, 0)
@@ -69,6 +72,32 @@ namespace SparkApp {
             this.inner.Add(this.content)
             this.body.Add(this.inner)
             this.SetChild(this.body)
+        }
+
+        // A brush of the dialog with a colour for the dark and one for the light look (0xRRGGBB): Themed paints it again.
+        protected SolidBrush Follow(defined int[32] dark, defined int[32] light) {
+            if (this.following == undefined) { this.following = new List<DialogTone>(Owns.Values) }
+            var tone = new DialogTone(dark, light)
+            tone.Paint(this.Bench.UIRoot.Dark ?? false)
+            this.following.Add(tone)
+            return tone.Brush
+        }
+
+        // The look of spark changed while the dialog is open (Workbench.ApplyTheme): its own colours follow, as those of the theme do.
+        public undefined Themed(bool dark) {
+            foreach (t in this.following) { t.Paint(dark ?? false) }
+            if (this.Pen != undefined) { this.Pen.Color = UI.Theme.FromRgb((dark ?? false) ? UI.SparkTheme.Border() : 0xD6CFDA) }
+            this.BandSymbols()
+            if (this.WindowHost != undefined) { this.WindowHost.Themed() }
+            this.Invalidate()
+        }
+
+        // White symbols of the title bar on a dark band (Restyle).
+        undefined BandSymbols() {
+            if (this.band == undefined) { return }
+            defined int[32] c = UI.Theme.RgbOf(UI.Theme.ColorOf(this.band, 0))
+            var white = ((c >> 16) & 255) * 299 + ((c >> 8) & 255) * 587 + (c & 255) * 114 < 140000
+            this.TitleBar.Foreground = white ? new SolidBrush(UI.Theme.FromRgb(0xFFFFFF)) : undefined
         }
 
         // the height of the title bar of every dialog (that of the window's: TitleBar.BarHeight)
@@ -100,14 +129,9 @@ namespace SparkApp {
             this.inner.Remove(this.content)
             this.body.Remove(this.inner)
             if (header.Background != undefined) {
-                // (0xRRGGBB of the band's colour - a colour of the renderer has its red in the low byte)
-                defined int[32] band = UI.Theme.RgbOf(UI.Theme.ColorOf(header.Background, 0))
-                this.TitleBar.Background = new SolidBrush(UI.Theme.FromRgb(band))
-                // (white symbols on a dark band)
-                var r = (band >> 16) & 255
-                var g = (band >> 8) & 255
-                var b = band & 255
-                if (r * 299 + g * 587 + b * 114 < 140000) { this.TitleBar.Foreground = new SolidBrush(UI.Theme.FromRgb(0xFFFFFF)) }
+                this.band = header.Background
+                this.TitleBar.Background = this.band
+                this.BandSymbols()
             }
             this.Caption.Visible = false
             header.Dock = UI.Dock.Top
@@ -117,7 +141,7 @@ namespace SparkApp {
                 lower = new UI.DockPanel(0, 0, -1, -1)
                 var face = new UI.Border(0, 0, -1, -1)
                 face.Thickness = 0
-                face.Background = new SolidBrush(UI.Theme.ColorOf(this.Background, 0))
+                face.Background = this.Follow(UI.SparkTheme.Panel(), 0xFFFFFF)
                 face.SetChild(lower)
                 this.body.Add(face)
                 this.Background = undefined
@@ -257,8 +281,7 @@ namespace SparkApp {
             var from = bench.UIRoot
             this.Root.Theme.Font = from.Theme.Font
             this.Root.Theme.FontSize = from.Theme.FontSize
-            if (d.WindowMaterial) { UI.SparkTheme.ApplyMaterial(this.Root, from.Dark, Workbench.BackdropOf(bench.BackdropChoice)) }
-            else { UI.SparkTheme.Apply(this.Root, from.Dark, true) }
+            this.Themed()
             this.Root.Transparency = from.Transparency
             this.Root.Add(d)
             this.Root.OnResize = func (int rw, int rh) on this => {
@@ -276,6 +299,15 @@ namespace SparkApp {
             this.Window.StartupPosition = d.WindowStartup
         }
 
+        // The colours of spark in this window, dark or light as the main window.
+        public undefined Themed() {
+            var dark = this.bench.UIRoot.Dark
+            if (!(dark ?? false)) { this.Root.Dark = false }
+            if (this.Dialog.WindowMaterial) { UI.SparkTheme.ApplyMaterial(this.Root, dark, Workbench.BackdropOf(this.bench.BackdropChoice)) }
+            else { UI.SparkTheme.Apply(this.Root, dark, true) }
+            this.Root.Invalidate()
+        }
+
         // Shows the window modal until the dialog is closed (a button) or the window (its frame: cancelled).
         public undefined Run() {
             this.Shown = true
@@ -291,6 +323,19 @@ namespace SparkApp {
 
         // The dialog was closed: the window closes (a modal loop that runs ends).
         public undefined Close() { this.Window.Close() }
+    }
+
+    // A brush of a dialog with its colours for the dark and the light look (SparkDialog.Follow).
+    class DialogTone {
+        public SolidBrush Brush
+        defined int[32] dark = 0
+        defined int[32] light = 0
+        construct(defined int[32] dark, defined int[32] light) {
+            this.dark = dark
+            this.light = light
+            this.Brush = new SolidBrush(UI.Theme.FromRgb(dark))
+        }
+        public undefined Paint(defined bool dark) { this.Brush.Color = UI.Theme.FromRgb(dark ? this.dark : this.light) }
     }
 
     // A button that closes its dialog with a result.
@@ -1099,6 +1144,11 @@ namespace SparkApp {
         public static List<string> Cultures() { return new List<string>(["", "en", "de", "fr", "es", "pl", "ru"]) }
         public static List<string> Themes() { return new List<string>(["system", "dark", "light"]) }
         public static List<string> Backdrops() { return new List<string>(["mica", "acrylic", "none"]) }
+
+        public override undefined Themed(bool dark) {
+            base.Themed(dark)
+            this.Areas.SetBack(UI.Theme.ColorOf(this.Background, 0))
+        }
 
         construct(Workbench bench) : base(bench, I18n.Text("spark", "settings.title"), 760, 460) {
             var s = bench.Settings

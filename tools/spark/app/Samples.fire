@@ -41,9 +41,8 @@ namespace SparkApp {
             this.CategoryNames = new List<string>()
             this.Shown = new List<Spark.Services.SampleInfo>()
             this.Tiles = new List<UI.Button>()
-            var dark = bench.UIRoot.Dark
             var band = new UI.Border(0, 0, -1, -1)
-            band.Background = new SolidBrush(UI.Theme.FromRgb((dark ?? false) ? 0x332D39 : 0xE4DEE8))
+            band.Background = this.Follow(0x332D39, 0xE4DEE8)
             band.Thickness = 0
             band.Padding = new UI.Thickness(20, 16, 20, 18)
             var head = new UI.StackPanel(0, 0, -1, -1, false, 6, 0)
@@ -159,13 +158,22 @@ namespace SparkApp {
             this.Select(this.Shown.Count > 0 ? 0 : -1)
         }
 
+        undefined PaintTiles() {
+            for (var j = 0; j < this.Tiles.Count; j = j + 1) {
+                var chosen = j == this.Selected
+                SparkDialog.Paint(this.Tiles[j], this.TileBack(chosen), chosen ? 0xFFFFFF : -1)
+            }
+        }
+
+        public override undefined Themed(bool dark) {
+            base.Themed(dark)
+            this.PaintTiles()
+        }
+
         // The tile `index` of the ones shown is chosen: its colour, its description, the folder proposed for its copy.
         public undefined Select(defined int index) {
             this.Selected = index
-            for (var j = 0; j < this.Tiles.Count; j = j + 1) {
-                var chosen = j == index
-                SparkDialog.Paint(this.Tiles[j], this.TileBack(chosen), chosen ? 0xFFFFFF : -1)
-            }
+            this.PaintTiles()
             this.Problem.Text = ""
             if (index < 0 || index >= this.Shown.Count) {
                 this.Description.Text = ""

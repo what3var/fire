@@ -1,0 +1,13 @@
+7.5 slider 7.5 False 3 item 7 -
+own!42 44
+slider 7.5 False 3 special 7 slider
+probe 7.5 -> 9.5
+9.5
+probe slider -> 5
+Cannot coerce type Bool to String: '!' does not make the text of a value (write "" + x or x.ToString()).
+Cannot coerce type Bool to Float.
+broken 1
+5 9.5 True 5 special 7 slider
+Access to a destroyed object.
+item 7 9.5
+True

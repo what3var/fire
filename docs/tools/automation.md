@@ -35,6 +35,9 @@ Nothing has to be written there while the files have these names. A project or a
 | `references` | libraries for the scripts alone |
 | `needs` | what goes [beyond the frame](#what-a-script-may-do) |
 
+In spark the two names are in *Project > Project Properties...*: the build script on the page *Build*, the publish script on *Publish*, those of the solution on *Solution*. Empty is the script of the usual
+name when it is there, `none` writes `""`.
+
 To the program of a script belong all fire sources and markup files with the build action [`automation`](projects.md#build-actions) and the references. Only the script itself has statements at the
 top level. The classes of the project are not in it - the project may be written for a microcontroller; what both need goes into a library. A script always runs on the machine that builds, in the
 VM, with 64-bit `int` and `float`; `#if AUTOMATION` is set.

@@ -104,7 +104,7 @@ namespace Circuits {
             l.Add("Display|LogicOutput|threshold:V=2.5")
             l.Add("Display|RgbLed|common:choice:cathode/anode=cathode;rated:A=20m;spacing:int=2")
             l.Add("Display|LedBar|count:int=10;color:choice:red/yellow/green/blue/white=red;rated:A=20m;spacing:int=2")
-            l.Add("Display|SevenSegment|point:bool=false;supply:V=5;mode:choice:logic/cathode/anode=logic;color:choice:red/yellow/green/blue/white=red;rated:A=10m;spacing:int=4")
+            l.Add("Display|SevenSegment|point:bool=false;supply:V=5;mode:choice:logic/cathode/anode=logic;color:choice:red/yellow/green/blue/white=red;rated:A=10m;layout:choice:fire/falstad=fire;spacing:int=4")
             l.Add("Display|AudioOutput|device:text=default;fullScale:V=1;resistance:Ohm=1M;muted:bool=false")
             // (an AudioOutput of 8 Ohm: Make)
             l.Add("Display|Speaker|resistance:Ohm=8")
@@ -810,7 +810,7 @@ namespace Circuits {
         /// for a pin without one).</summary>
         public static string FalstadLayout(Circuits.Element e) {
             var t = e.Type
-            if (t == "SevenSegment") { return Circuits.SevenSegment.DisplayLayout(e.Flag("point"), Circuits.Symbols.HasLeds(e)) }
+            if (t == "SevenSegment") { return Circuits.SevenSegment.DisplayLayout(e.Flag("point"), Circuits.Symbols.HasLeds(e), e.Get("layout") == "falstad") }
             if (Circuits.Symbols.IsKernelChip(t)) { return Circuits.Chip.Layout(t, Circuits.Symbols.ChipBits(e), Circuits.Symbols.ChipFlags(e)) }
             if (t == "DFlipFlop") {
                 var l = "2,3|W:0:D:0;E:0:Q:2;E:2:/Q:3;W:1:>:1"

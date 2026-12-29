@@ -1,0 +1,19 @@
+class A { public defined int x = 1; public string t = "a"; public string u = "u"
+    public int Get() { return this.x + 1 }
+    public string Text() { return this.t + this.u.Length }
+    public undefined Set(defined int v) { this.x = v } }
+class B : A { public string t = "b" }
+class Box<T> { public T value; public T Get() { return this.value }
+    public undefined Put(T v) { this.value = v } }
+class IntBox : Box<defined int> { public defined int value = 5
+    public int Twice() { return this.value * 2 } }
+class Same : A { public defined int x = 40; public string t; public string own = "own" }
+class M { public static undefined Go(A a) {
+    try { print(a.x); print(a.x + 1); print(a.t); a.Set(4); print(a.x); print(a.x / 3); print(a.Text()); print(a.Get()) } catch (Exception e) { print(e.Message) } } }
+M.Go(new A())
+M.Go(new B())
+M.Go(new Same())
+print(new Same().own)
+var box = new IntBox()
+print(box.Get()); print(box.Twice()); box.Put(7); print(box.value); print(box.Twice())
+//# name: A field of a base class declared once more is the same field, at the same place: the code of both classes reads and writes it

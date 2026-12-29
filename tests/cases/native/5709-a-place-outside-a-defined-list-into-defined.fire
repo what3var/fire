@@ -1,5 +1,5 @@
 class Dog { public string name = "x" }
-class H { public defined int f; public defined Dog g; public static defined int s
+class H { public defined int f; public defined Dog g = new Dog(); public static defined int s
  public defined int R(List<defined int> l) { return l[5] }
  public defined Dog RD(List<defined Dog> l) { return l[5] }
  public defined string RS(List<defined string> l) { return l[5] }
