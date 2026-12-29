@@ -538,7 +538,6 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) {
-        if (use == MU_Read && !isStatic) NoteDefinedRead(t, (FcExpr*)m, target->cls, m->name);
         /* (the `Count` of an interface is an `int`, an array behind it can have more elements: it must fit) */
         if (use == MU_Read && TC_->arrayWide && t->programIntWidth == 16 && streq0(m->name, "Count") && streq0(PlainName(t, target->cls), "IReadOnlyList"))
             fcDictPut(t->rr->checkWidths, m, (void*)(intptr_t)(1 + (16 | (4 | 16) << 8)));

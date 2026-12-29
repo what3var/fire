@@ -4853,7 +4853,6 @@ typedef struct FcCatchClause { int source; int line; FcTypeRef* typeRef; const c
 typedef struct { FcStmt h; FcBlockStmt* tryBlock; FcList* catches; FcBlockStmt* finallyBlock; bool isSyncSection; } FcTryStmt;
 typedef struct FcAttributeDecl { int line; int column; const char* name; FcList* args; FcList* argTexts; } FcAttributeDecl;
 typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; bool accessExplicit;
-    bool firstNew; /* the initializer is the first value of a `defined K k` without one: `new K()`, put in by the resolver */
     bool paramFirst; /* a `T v` of a type parameter that starts unset: with a `defined` type argument it has a first value (OpCode.FirstValue) */ } FcFieldDecl;
 /* name: the unit of `is in "m"`, the outer name of the type of `is of T` (`List` of `is of List<int>`; what the run time checks); type: that type as written;
  * namespaces: where it stands (`is of IB`) */
@@ -13329,7 +13328,9 @@ typedef struct FcResolveResult {
     FcDict* treeTypes;             /* ExpressionTrees.Types */
     FcDict* treeToCompiled;        /* ExpressionTrees.ToCompiled */
     FcDict* pointedTypes;          /* FcUnaryExpr* (`&x`) -> FC_VALI: what the variable or field is declared as (FC_POINTED_SPEC, typechecker2.c PointedCode) */
-    FcDict* lateReads;             /* Expr* -> text: a read of a `defined` object field that may have none yet (definedfields.c) */
+    FcDict* leadStmts;             /* FcConstructorDecl* -> FC_IVAL(n): its first n statements give the `defined` objects of the class their value - they run before the base class's
+                                    * constructor (SettleDefinedObjects) */
+    FcDict* leadInits;             /* FcFieldDecl*: a `defined` object with an initializer: it runs before the base class's constructor, too */
     FcDict* earlyFields;           /* FcFieldDecl*: `defined` fields of a value type whose first value the constructor stores before anything else */
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
     FcDict* typeNotes;             /* Expr* -> FcTypeNote*: the static types for the native generator; NULL: nobody wants them (the VM, a debug build, the checks of the editor) */
@@ -13407,7 +13408,7 @@ typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
 #define FC_POINTED_SPEC "\x10"   /* (`&x`: behind it the code of what the variable is declared as - typechecker2.c PointedCode) */
-#define FC_UNSET_SPEC "\x06"   /* (a `defined` object field read too early - definedfields.c -, `trust x`: the text is the whole message) */
+#define FC_UNSET_SPEC "\x06"   /* (`trust x`: the text is the whole message) */
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
 #define FC_PASS_DEAD_MARK "\x08"
 /* ... for the result of a native that its package declares as anything but a number or a bool (feature level 15): a string is not made of another value, `undefined`
@@ -13934,6 +13935,9 @@ typedef struct FcResolver {
     FcDict unitFacts;            /* FcCodeUnit* -> FcUnitFacts* */
     /* the rule of "Color Color" (SPEC 4.1.1): the root of `E.I` that is a variable/field/property of the type named E and is read as that type */
     FcDict colorColor;           /* IdentifierExpr* (set) */
+    FcDict* leadStmts;           /* (FcResolveResult) */
+    FcDict* leadInits;
+    FcList* definedArgs;         /* FcDefinedArg*: `Box<defined K>` - checked at the end, when it is known what the constructors of Box set (SettleDefinedArgs) */
     bool colorColorHit;          /* InNamespaces read the root of the chain as the type although it is a variable or member (ColorColorRoot) */
 } FcResolver;
 
@@ -14066,6 +14070,7 @@ static FcResolver* fcResolverNew(FcCtx* c, FcDict* nativeNames, int finalGlobalC
 static bool fcExprRecordEquals(const void* a, const void* b);
 static uint32_t fcExprRecordHash(const void* a);
 
+static void SettleDefinedObjects(FcResolver* r, FcList* program);
 static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames, int finalGlobalCount) {
     FcResolver* r = fcResolverNew(c, nativeNames, finalGlobalCount);
     int i;
@@ -14073,6 +14078,7 @@ static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames,
         FcDict* t = fcDictNewCustom(c, fcExprRecordEquals, fcExprRecordHash);
         r->takeAllowed = *t;
     }
+    r->leadStmts = fcDictNew(c, FC_KEY_PTR); r->leadInits = fcDictNew(c, FC_KEY_PTR); r->definedArgs = fcListNew(c);
     CollectClasses(r, program);
     CollectExterns(r, program);
     CollectEnums(r, program);
@@ -14082,6 +14088,7 @@ static FcResolver* fcResolverRun(FcCtx* c, FcList* program, FcDict* nativeNames,
         r->currentSource = stmt->source;
         ResolveStmt(r, stmt);
     }
+    SettleDefinedObjects(r, program);
     return r;
 }
 /* The program has a `resume` - or may meet one (linkage shared, a plugin): the compiler notes what the places have that threw */
@@ -14128,6 +14135,7 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     res->externs = fcDictCopy(c, &r->externs);
     res->noShadowGlobals = r->noShadowGlobals;
     res->staticInitDeps = fcDictCopy(c, &r->staticInitDeps);
+    res->leadStmts = r->leadStmts; res->leadInits = r->leadInits;
     res->colorColor = fcDictCopy(c, &r->colorColor);
     res->unitChecks = fcDictNew(c, FC_KEY_PTR);
     res->widenChars = fcDictNew(c, FC_KEY_PTR);
@@ -15242,7 +15250,6 @@ static void ValidateTypeRef(FcResolver* r, FcTypeRef* type, int line);
 static void ValidateTypeArgs(FcResolver* r, FcTypeRef* tr, FcList* typeArgs, int line);
 static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef* arg, int line);
 static bool HasNoZero(FcResolver* r, FcTypeRef* type, int arrayRanks);
-static const char* NoFirstValue(FcResolver* r, FcTypeRef* type);
 static FcFieldDecl* UnsetParamField(FcResolver* r, FcClassDecl* cd, int index, int depth);
 static const char* ShownField(const FcFieldDecl* fd) { return fcStartsWith(fd->name, "_Auto") ? fd->name + 5 : fd->name; }
 static void ValidateTypeName(FcResolver* r, FcTypeRef* tr, int line) {
@@ -15265,21 +15272,22 @@ static void ValidateTypeName(FcResolver* r, FcTypeRef* tr, int line) {
     if (!IsKnownClassName(r, ResolveTypeRef(r, tr)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, tr))) RERR(line, "Unknown type '%s'", tr->baseName);
     if (tr->typeArgs && tr->typeArgs->count > 0) ValidateTypeArgs(r, tr, tr->typeArgs, line);
 }
-/* `Box<defined N>`: `defined` needs a type that says what the value is; a class with a field `T v` that nothing sets gives it its first value - 0, "",
- * `new N()` -, which N has to have (DECISIONS Nachtrag 23.12.2026, `List<defined int>`) */
+/* `Box<defined N>`: `defined` needs a type that says what the value is; a field `T v` of the class that nothing sets has a first value where T is a number, a
+ * text, an enum - an object has none: every constructor of the class has to set it first (SettleDefinedArgs) */
+typedef struct FcDefinedArg { FcClassDecl* cd; int index; FcTypeRef* arg; int line, source; } FcDefinedArg;
 static void CheckDefinedArg(FcResolver* r, FcClassDecl* cd, int index, FcTypeRef* arg, int line) {
     const char* b = arg->baseName;
-    const char* why;
-    FcFieldDecl* field;
+    FcDefinedArg* later;
     if (!arg->nonNull) return;
     if (arg->arrayRank > 0 && fcArrayElemOf(R_, arg) == 0 && arg->lambdaSignature == NULL && (streq0(b, "any") || streq0(b, "class")))
         RERR(line, "'defined %s[]' is no type: an array of '%s' takes anything, also undefined - 'defined' needs elements of a type that says what they are (write 'defined int[]', 'defined Dog[]')", b, b);
     if (arg->pointerDepth > 0 || arg->lambdaSignature != NULL || streq0(b, "any") || streq0(b, "class") || streq0(b, "var") || streq0(b, "undefined") || streq0(b, "lambda"))
         RERR(line, "'defined' needs a type that says what the value is - '%s' takes anything (write 'defined int', 'defined string', a class, an interface or an enum)", b);
     if (arg->arrayRank > 0) return;   /* (`defined int[]`: of the elements - a field `T v` holds no array at first) */
-    if (cd == NULL || (field = UnsetParamField(r, cd, index, 0)) == NULL || !HasNoZero(r, arg, 0) || (why = NoFirstValue(r, arg)) == NULL) return;
-    RERR(line, "'%s<defined %s>': the field '%s %s' of '%s' starts with a value of 'defined %s', and %s - declare it 'undefined %s %s' or set it in every constructor of '%s'",
-        fcPlainName(R_, cd->name), b, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name), b, why, field->type->baseName, ShownField(field), fcPlainName(R_, cd->name));
+    if (cd == NULL || !HasNoZero(r, arg, 0)) return;
+    later = (FcDefinedArg*)fcAlloc(R_, sizeof *later);
+    later->cd = cd; later->index = index; later->arg = arg; later->line = line; later->source = r->currentSource;
+    fcListAdd(R_, r->definedArgs, later);
 }
 static void ValidateTypeArgs(FcResolver* r, FcTypeRef* tr, FcList* typeArgs, int line) {
     const char* name = ResolveTypeRef(r, tr);
@@ -15326,64 +15334,62 @@ static bool fcSetsField(FcExpr* e, const char* name) {
     if (a->target->kind == EK_IdentifierExpr && streq0(((FcIdentifierExpr*)a->target)->name, name)) return true;
     return a->target->kind == EK_MemberExpr && ((FcMemberExpr*)a->target)->target->kind == EK_ThisExpr && streq0(((FcMemberExpr*)a->target)->name, name);
 }
-/* the first constructor of the class that does not set the field as one of its statements; *count: how many constructors it has */
-static FcConstructorDecl* CtorWithout(FcClassDecl* cd, const FcFieldDecl* fd, int* count) {
-    const char* names[2];
-    int i, k, n;
-    names[0] = fd->name; names[1] = ShownField(fd);   /* (`this.P = x` of a property sets its field) */
-    *count = 0;
+/* ---- the `defined` objects of a class (SPEC 8.10b; DECISIONS 29.12.2026) ----
+ * An object has no first value, and nobody may see it missing: a field or an auto property `defined Dog d` has an initializer, or every constructor sets it in its
+ * first statements. Both run before the constructor of the base class - so they cannot use `this` -, and from then on nothing can read the field without its object. */
+static void kUsesThis(void* self, FcNodeTag tag, void* node) {
+    const FcExpr* e = (const FcExpr*)node;
+    struct { FcResolver* r; const char* what; }* u = self;
+    const FcResolvedRef* ref;
+    if (tag != FN_EXPR || u->what != NULL) return;
+    if (e->kind == EK_ThisExpr) u->what = "this";
+    else if (e->kind == EK_BaseExpr) u->what = "base";
+    else if (e->kind == EK_IdentifierExpr && (ref = (const FcResolvedRef*)fcDictGet(&u->r->refs, e)) != NULL && ref->kind == RR_ImplicitThisMember) u->what = ((const FcIdentifierExpr*)e)->name;
+}
+/* what of the object an expression uses: `this`, `base`, the name of a member; NULL: nothing */
+static const char* UsesThis(FcResolver* r, FcExpr* e) {
+    struct { FcResolver* r; const char* what; } u;
+    u.r = r; u.what = NULL;
+    fcWalkExpr(e, kUsesThis, &u);
+    return u.what;
+}
+/* a field that has to have its value before anything of the object runs: a `defined` object, a `T v` (its type argument may be one) */
+static bool IsLeadField(FcResolver* r, const FcClassDecl* cd, const FcFieldDecl* fd) {
+    if (fd->h.kind != SK_FieldDecl || fd->isStatic || fd->type == NULL || fd->arrayRanks->count > 0) return false;
+    if (HasNoZero(r, fd->type, 0)) return true;
+    return fd->initializer == NULL && !fd->type->mayUndef && !fd->type->nonNull && fd->type->arrayRank == 0 && fd->type->pointerDepth == 0 && fcHasTypeParam(cd->typeParams, fd->type->baseName);
+}
+static bool SetsField(const FcStmt* st, const FcFieldDecl* fd) {   /* (`this.P = x` of an auto property sets its field) */
+    return st->kind == SK_ExprStmt && !((const FcAssignExpr*)((const FcExprStmt*)st)->expression)->replace
+        && (fcSetsField(((const FcExprStmt*)st)->expression, fd->name) || fcSetsField(((const FcExprStmt*)st)->expression, ShownField(fd)));
+}
+/* the field a statement `this.dog = x` at the start of a constructor gives its value; NULL: it is no such statement */
+static FcFieldDecl* LeadFieldOf(FcResolver* r, const FcClassDecl* cd, const FcStmt* st) {
+    int i;
+    if (st->kind != SK_ExprStmt || ((const FcExprStmt*)st)->expression->kind != EK_AssignExpr) return NULL;
     for (i = 0; i < cd->members->count; i++) {
-        FcConstructorDecl* ctor = (FcConstructorDecl*)cd->members->items[i];
-        bool any = false;
+        FcFieldDecl* fd = (FcFieldDecl*)cd->members->items[i];
+        if (IsLeadField(r, cd, fd) && SetsField(st, fd)) return fd;
+    }
+    return NULL;
+}
+static int LeadCount(FcResolver* r, const FcConstructorDecl* ctor) { return FC_VALI(fcDictGet(r->leadStmts, ctor)); }
+static bool CtorLeads(FcResolver* r, const FcConstructorDecl* ctor, const FcFieldDecl* fd) {
+    int k, n = LeadCount(r, ctor);
+    for (k = 0; k < n; k++) if (SetsField((const FcStmt*)ctor->body->statements->items[k], fd)) return true;
+    return false;
+}
+/* a `T v` that not every constructor sets first: it starts with the first value of its type argument, where that has one */
+static bool ParamFieldUnset(FcResolver* r, FcClassDecl* cd, FcFieldDecl* fd) {
+    int i, count = 0;
+    if (!IsLeadField(r, cd, fd) || fd->type->nonNull) return false;
+    for (i = 0; i < cd->members->count; i++) {
+        const FcConstructorDecl* ctor = (const FcConstructorDecl*)cd->members->items[i];
         if (ctor->h.kind != SK_ConstructorDecl) continue;
-        (*count)++;
-        for (n = 0; n < 2; n++)
-            for (k = 0; k < ctor->body->statements->count && !any; k++) {
-                FcStmt* st = (FcStmt*)ctor->body->statements->items[k];
-                if (st->kind == SK_ExprStmt && fcSetsField(((FcExprStmt*)st)->expression, names[n])) any = true;
-                else if (st->kind == SK_IfStmt && fcSetsField(((FcIfStmt*)st)->condition, names[n])) any = true;
-            }
-        if (!any) return ctor;
+        count++;
+        if (!CtorLeads(r, ctor, fd)) return true;
     }
-    return NULL;
-}
-/* no constructor sets it, or not every one: the field needs a first value */
-static bool FieldStartsUnset(FcClassDecl* cd, FcFieldDecl* fd) {
-    int count;
-    return fd->initializer == NULL && fd->arrayRanks->count == 0 && (CtorWithout(cd, fd, &count) != NULL || count == 0);
-}
-/* a `T v` that starts with the first value of its type argument */
-static bool ParamFieldUnset(FcClassDecl* cd, FcFieldDecl* fd) {
-    return fd->type != NULL && !fd->type->mayUndef && !fd->type->nonNull && fd->type->arrayRank == 0 && fd->type->pointerDepth == 0 && fcHasTypeParam(cd->typeParams, fd->type->baseName) && FieldStartsUnset(cd, fd);
-}
-/* the class a type names (NULL: an interface, a type parameter, ...) */
-static FcClassDecl* ClassOfRef(FcResolver* r, const FcTypeRef* type) {
-    if (r->currentClass && fcHasTypeParam(r->currentClass->typeParams, type->baseName)) return NULL;
-    return (FcClassDecl*)fcDictGet(&r->classes, ResolveTypeRef(r, type));
-}
-/* What keeps `defined K k` from starting with `new K()`: K has no constructor without parameters (a class without one is made as its base class is), it is
- * an interface, a type parameter; NULL: nothing. The text goes on "..., and ". */
-static const char* NoFirstValue(FcResolver* r, FcTypeRef* type) {
-    FcClassDecl* cd = ClassOfRef(r, type);
-    FcClassDecl* c = cd;
-    int depth, i;
-    if (cd == NULL) return fcFmt(R_, "'%s' is %s", type->baseName, fcDictHas(&r->interfaces, ResolveBaseRef(r, type)) ? "an interface, nothing can be made of it" : "a type parameter, which class it stands for is not known here");
-    for (depth = 0; c != NULL && depth < 64; depth++) {
-        bool any = false;
-        const char* base;
-        for (i = 0; i < c->members->count; i++) {
-            FcConstructorDecl* ctor = (FcConstructorDecl*)c->members->items[i];
-            int k, required = 0;
-            if (ctor->h.kind != SK_ConstructorDecl) continue;
-            any = true;
-            for (k = 0; k < ctor->params->count; k++) if (((FcLambdaParam*)ctor->params->items[k])->defaultValue == NULL) required++;
-            if (required == 0 && (ctor->access == ACC_Public || c != cd || c == r->currentClass)) return NULL;
-        }
-        if (any) return fcFmt(R_, "'%s' has no%s constructor without parameters", fcPlainName(R_, cd->name), c == cd ? " public" : "");
-        base = GetBaseClassName(r, c);
-        c = base ? (FcClassDecl*)fcDictGet(&r->classes, base) : NULL;
-    }
-    return NULL;
+    return count == 0;
 }
 /* the field `T v` of the class (or of a base class it gives the type argument on) that starts unset, T its type parameter number `index`; NULL: none */
 static FcFieldDecl* UnsetParamField(FcResolver* r, FcClassDecl* cd, int index, int depth) {
@@ -15394,7 +15400,7 @@ static FcFieldDecl* UnsetParamField(FcResolver* r, FcClassDecl* cd, int index, i
     for (i = 0; i < cd->members->count; i++) {
         FcFieldDecl* fd = (FcFieldDecl*)cd->members->items[i];
         if (fd->h.kind != SK_FieldDecl || fd->isStatic || fd->type == NULL || !streq0(fd->type->baseName, param)) continue;
-        if (ParamFieldUnset(cd, fd)) return fd;
+        if (ParamFieldUnset(r, cd, fd)) return fd;
     }
     if (cd->baseRefs)
         for (i = 0; i < cd->baseRefs->count; i++) {
@@ -15409,67 +15415,74 @@ static FcFieldDecl* UnsetParamField(FcResolver* r, FcClassDecl* cd, int index, i
         }
     return NULL;
 }
-/* Does making an object of `cd` make one of `target`: the fields that start with `new K()` - its own, those of its base classes, a `T v` of a
- * `Box<defined K>` -, followed; the way for the message */
-static bool MakesItself(FcResolver* r, FcClassDecl* cd, FcClassDecl* target, FcDict* seen, FcBuf* way);
-static bool MakesByRef(FcResolver* r, FcTypeRef* type, FcClassDecl* target, FcDict* seen, FcBuf* way) {
-    FcClassDecl* k = ClassOfRef(r, type);
-    int i;
-    if (k == NULL) return false;
-    if (k == target || MakesItself(r, k, target, seen, way)) return true;
-    if (type->typeArgs)
-        for (i = 0; i < type->typeArgs->count; i++) {
-            FcTypeRef* a = (FcTypeRef*)type->typeArgs->items[i];
-            if (a->nonNull && a->arrayRank == 0 && HasNoZero(r, a, 0) && UnsetParamField(r, k, i, 0) != NULL && MakesByRef(r, a, target, seen, way)) return true;
-        }
-    return false;
-}
-static bool MakesItself(FcResolver* r, FcClassDecl* cd, FcClassDecl* target, FcDict* seen, FcBuf* way) {
-    const char* base;
-    int i;
-    if (!fcSetAdd(seen, cd->name)) return false;
+/* a `defined` object without an initializer: every constructor has to set it, in its first statements */
+static void CheckLeadField(FcResolver* r, FcClassDecl* cd, FcFieldDecl* fd) {
+    const char* name = ShownField(fd);
+    const char* written = fcFmt(R_, "'%sdefined %s %s'", fd->isStatic ? "static " : "", fcPlainName(R_, fd->type->baseName), name);
+    int i, k, count = 0;
+    if (fd->isStatic) { ADDERR(fd->h.line, "%s needs a value: an object has no zero to start with (write 'static defined %s %s = ...')", written, fd->type->baseName, name); return; }
     for (i = 0; i < cd->members->count; i++) {
-        FcFieldDecl* fd = (FcFieldDecl*)cd->members->items[i];
-        if (fd->h.kind != SK_FieldDecl || fd->isStatic || !HasNoZero(r, fd->type, fd->arrayRanks->count)) continue;
-        if (!(fd->firstNew || FieldStartsUnset(cd, fd)) || !MakesByRef(r, fd->type, target, seen, way)) continue;
-        {
-            const char* rest = way->len ? fcFmt(R_, ", %s", fcBufDone(R_, way)) : "";
-            FcBuf b = {0};
-            fcBufFmt(&b, "'%s.%s' is of type '%s'%s", fcPlainName(R_, cd->name), ShownField(fd), fcTrString(R_, fd->type), rest);
-            *way = b;
-        }
-        return true;
+        const FcConstructorDecl* ctor = (const FcConstructorDecl*)cd->members->items[i];
+        const FcStmt* at = NULL;
+        const char* uses;
+        if (ctor->h.kind != SK_ConstructorDecl) continue;
+        count++;
+        if (CtorLeads(r, ctor, fd)) continue;
+        for (k = 0; k < ctor->body->statements->count && at == NULL; k++) if (LeadFieldOf(r, cd, (const FcStmt*)ctor->body->statements->items[k]) == fd) at = (const FcStmt*)ctor->body->statements->items[k];
+        r->currentSource = ctor->h.source;
+        if (at == NULL)
+            ADDERR(ctor->h.line, "The constructor has to set %s in its first statements (this.%s = ...), or the field needs an initializer: an object has no zero to start with", written, name);
+        else if ((uses = UsesThis(r, ((const FcAssignExpr*)((const FcExprStmt*)at)->expression)->value)) != NULL)
+            ADDERR(at->line, "%s gets its value before the constructor of the base class runs, so that nobody sees it without one: the value cannot use the object itself ('%s')", written, uses);
+        else ADDERR(at->line, "%s is set too late: the first statements of a constructor give the 'defined' objects their values (they run before the constructor of the base class), everything else comes after them - move 'this.%s = ...' up", written, name);
     }
-    base = GetBaseClassName(r, cd);
-    return base != NULL && fcDictHas(&r->classes, base) && MakesItself(r, (FcClassDecl*)fcDictGet(&r->classes, base), target, seen, way);
+    if (count == 0) ADDERR(fd->h.line, "%s needs a value: an object has no zero to start with - give it an initializer (= ...) or set it in the first statements of a constructor", written);
 }
-static void CheckDefinedObjectField(FcResolver* r, FcClassDecl* cd, FcFieldDecl* fd) {
-    const char* written = fcFmt(R_, "'defined %s %s'", fd->type->baseName, ShownField(fd));
-    int count;
-    FcConstructorDecl* missing = fd->isStatic ? NULL : CtorWithout(cd, fd, &count);
-    const char* why;
-    if (ClassOfRef(r, fd->type) == NULL && !fcDictHas(&r->interfaces, ResolveBaseRef(r, fd->type)) && !fcHasTypeParam(cd->typeParams, fd->type->baseName)) return;   /* (`defined any`: said already) */
-    if (!fd->isStatic && count > 0 && missing == NULL) return;   /* (every constructor sets it: no object is made before) */
-    if ((why = NoFirstValue(r, fd->type)) != NULL) {
-        if (fd->isStatic) RERR(fd->h.line, "%s needs a value: %s (write 'static defined %s %s = ...')", written, why, fd->type->baseName, ShownField(fd));
-        if (count == 0) RERR(fd->h.line, "%s needs a value: %s - give it an initializer or set it in a constructor", written, why);
-        RERR(missing->h.line, "%s needs a value: %s - the constructor in line %d must set it (this.%s = ...), or the field needs an initializer", written, why, missing->h.line, ShownField(fd));
+static void SettleClass(FcResolver* r, FcClassDecl* cd, bool check) {
+    int i, k;
+    r->currentClass = cd;
+    for (i = 0; i < cd->members->count && !check; i++) {
+        FcConstructorDecl* ctor = (FcConstructorDecl*)cd->members->items[i];
+        if (ctor->h.kind != SK_ConstructorDecl) continue;
+        for (k = 0; k < ctor->body->statements->count; k++) {
+            const FcStmt* st = (const FcStmt*)ctor->body->statements->items[k];
+            if (LeadFieldOf(r, cd, st) == NULL || UsesThis(r, ((const FcAssignExpr*)((const FcExprStmt*)st)->expression)->value) != NULL) break;
+        }
+        if (k > 0) fcDictPut(r->leadStmts, ctor, FC_IVAL(k));
     }
-    if (!fd->isStatic) {
-        FcBuf way = {0};
-        if (MakesItself(r, cd, cd, fcDictNew(R_, FC_KEY_STR), &way))
-            RERR(fd->h.line, "%s starts with 'new %s()', and that would never end: %s - set it in every constructor, or declare it without 'defined'", written, fd->type->baseName, fcBufDone(R_, &way));
+    for (i = 0; i < cd->members->count && check; i++) {
+        FcFieldDecl* fd = (FcFieldDecl*)cd->members->items[i];
+        const char* uses;
+        if (fd->h.kind != SK_FieldDecl) continue;
+        r->currentSource = fd->h.source;
+        fd->paramFirst = ParamFieldUnset(r, cd, fd);
+        if (!HasNoZero(r, fd->type, fd->arrayRanks->count)) continue;
+        if (!fcDictHas(&r->classes, ResolveTypeRef(r, fd->type)) && !fcDictHas(&r->interfaces, ResolveBaseRef(r, fd->type)) && !fcHasTypeParam(cd->typeParams, fd->type->baseName)) continue;   /* (`defined any`: said already) */
+        if (fd->initializer == NULL) CheckLeadField(r, cd, fd);
+        else if (fd->isStatic) continue;
+        else if ((uses = UsesThis(r, fd->initializer)) != NULL)
+            ADDERR(fd->h.line, "'defined %s %s' gets its value before the constructor of the base class runs, so that nobody sees it without one: its initializer cannot use the object itself ('%s')",
+                fcPlainName(R_, fd->type->baseName), ShownField(fd), uses);
+        else fcSetAdd(r->leadInits, fd);
     }
-    {   /* (it starts with an object, as a `defined int` with 0) */
-        FcNewExpr* made = (FcNewExpr*)fcAlloc(R_, sizeof *made);
-        FcTypeRef* ref = fcTrCopy(R_, fd->type);
-        ref->nonNull = false;
-        made->h.kind = EK_NewExpr; made->h.line = fd->h.line;
-        made->classRef = ref; made->args = fcListNew(R_); made->typeArgs = fcListNew(R_); made->argNames = NULL;
-        if (ref->typeArgs) { int i; for (i = 0; i < ref->typeArgs->count; i++) fcListAdd(R_, made->typeArgs, (void*)((FcTypeRef*)ref->typeArgs->items[i])->baseName); }
-        fd->initializer = (FcExpr*)made;
-        fd->firstNew = true;
+}
+static void SettleDefinedObjects(FcResolver* r, FcList* program) {
+    FcClassDecl* outer = r->currentClass;
+    int source = r->currentSource, i, pass;
+    for (pass = 0; pass < 2; pass++)
+        for (i = 0; i < program->count; i++) if (((FcStmt*)program->items[i])->kind == SK_ClassDecl) SettleClass(r, (FcClassDecl*)program->items[i], pass == 1);
+    r->currentClass = outer;
+    for (i = 0; i < r->definedArgs->count; i++) {
+        const FcDefinedArg* a = (const FcDefinedArg*)r->definedArgs->items[i];
+        const FcFieldDecl* field = UnsetParamField(r, a->cd, a->index, 0);
+        const char* cls = fcPlainName(R_, a->cd->name);
+        const char* b = a->arg->baseName;
+        if (field == NULL) continue;
+        r->currentSource = a->source;
+        ADDERR(a->line, "'%s<defined %s>': the field '%s %s' of '%s' has no value to start with where '%s' is an object that is never undefined - declare it 'undefined %s %s', give it an initializer or set it in the first statements of every constructor of '%s'",
+            cls, b, field->type->baseName, ShownField(field), cls, field->type->baseName, field->type->baseName, ShownField(field), cls);
     }
+    r->currentSource = source;
 }
 static bool HasNoZero(FcResolver* r, FcTypeRef* type, int arrayRanks) {
     return type && type->nonNull && type->pointerDepth == 0 && type->arrayRank == 0 && type->lambdaSignature == NULL && arrayRanks == 0 && fcDeclaredKindOf(type) == 0
@@ -15846,7 +15859,6 @@ static void ResolveFieldInitializer(FcResolver* r, FcFieldDecl* fd);
 #define GUARD_BODY(code) FC_TRY(R_) { code; } FC_CATCH(R_) { if (R_->err.kind != FC_ERR_RESOLVE) fcRethrow(R_); AddError(r, fcRErrorOfCtx(r)); } FC_END_TRY
 static void gValidateTypeRef(FcResolver* r, FcTypeRef* type, int line) { GUARD_BODY(ValidateTypeRef(r, type, line)); }
 static void gValidateNonNull(FcResolver* r, FcTypeRef* type, int ranks, int line) { GUARD_BODY(ValidateNonNull(r, type, ranks, line)); }
-static void gCheckDefinedObjectField(FcResolver* r, FcClassDecl* cd, FcFieldDecl* fd) { GUARD_BODY(CheckDefinedObjectField(r, cd, fd)); }
 static void gValidateOptionalParamsAreTrailing(FcResolver* r, FcList* parms, int line);
 static void gDefine(FcResolver* r, const char* name, int line, const char* requiredUnit, bool isRef, int width, FcTypeRef* arrayElem, int arrayRank) {
     GUARD_BODY(Define(r, name, line, false, requiredUnit, isRef, width, arrayElem, arrayRank));
@@ -15882,8 +15894,6 @@ static void fcResolveMember(FcResolver* r, FcClassDecl* cd, FcStmt* member, FcLi
                 ADDERR(fd->h.line, "Field '%s' of class '%s' needs a type: a field is not declared with 'var' (use the type it holds, or 'any' if every type is allowed)", fd->name, cd->name);
             else gValidateTypeRef(r, fd->type, fd->h.line);
             gValidateNonNull(r, fd->type, fd->arrayRanks->count, fd->h.line);
-            if (fd->initializer == NULL && HasNoZero(r, fd->type, fd->arrayRanks->count)) gCheckDefinedObjectField(r, cd, fd);
-            fd->paramFirst = !fd->isStatic && ParamFieldUnset(cd, fd);
             ResolveArrayRanks(r, fd->arrayRanks);
             ResolveFieldInitializer(r, fd);
             break;
@@ -17678,7 +17688,6 @@ typedef struct FcTC {
     FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
     const char* relValueName;     /* the name of the value CheckClassAssignable asks TypeFitsAt about, for a hint (`copy!byte[] ints`) */
     const FcExpr* firstValueOf;   /* the initializer or default value being checked: what never fits is an error */
-    FcDict* definedObjects;       /* name -> FcList* of DfField (definedfields.c) */
     bool intoField;               /* ... into a field (GuardParamArray) */
     bool intoParam;               /* CheckDynamicAssignable: the value goes into a parameter in its own body (`p = a`) */
     bool paramsStrict;            /* ParamDiffers: a type parameter of the code around is no other type */
@@ -22669,7 +22678,6 @@ static void CheckRawList(FcTC* t, FcClassDecl* decl) {
 /* ---- `[RawAdd]`: the run time appends an element without an owner itself (SPEC 8.5, DECISIONS Nachtrag 25.12.2026 (7)) ---- */
 #define TC_RawAddListCode "TC067"
 #define TC_RawAddTypeCode "TC068"
-#define TC_EarlyFieldCode "TC069"
 static FcAttributeDecl* fcRawAddOf(const FcMethodDecl* m) {
     int i;
     if (m->attributes) for (i = 0; i < m->attributes->count; i++) if (streq0(((FcAttributeDecl*)m->attributes->items[i])->name, "RawAdd")) return (FcAttributeDecl*)m->attributes->items[i];
@@ -24344,7 +24352,6 @@ static const FcST* InferNew(FcTC* t, FcNewExpr* n);
 static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* access);
 static const FcST* InferWith(FcTC* t, FcWithExpr* with);
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use);
-static void NoteDefinedRead(FcTC* t, FcExpr* expr, const char* cls, const char* name);   /* (definedfields.c) */
 static const FcST* InferNameMethodRef(FcTC* t, FcIdentifierExpr* id);
 static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line);
 static void CheckSizeKind(FcTC* t, const FcST* size, const char* what, int line);
@@ -24524,10 +24531,6 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (reference != NULL) return reference;
             fcSetAdd(&t->unseenNames, ((FcIdentifierExpr*)expr)->name);
             CheckImplicitThisAccess(t, (FcIdentifierExpr*)expr, MU_Read);
-            if (t->cls != NULL && !IsLocal(t, ((FcIdentifierExpr*)expr)->name)) {
-                FcResolvedRef* r = (FcResolvedRef*)fcDictGet(t->refs, expr);
-                if (r != NULL && r->kind == RR_ImplicitThisMember) NoteDefinedRead(t, expr, t->cls->name, ((FcIdentifierExpr*)expr)->name);
-            }
             return LookupRead(t, ((FcIdentifierExpr*)expr)->name, expr->line);
         }
         case EK_ThisExpr: return t->thisType ? t->thisType : (t->cls ? ThisClass(t) : ST_DYNAMIC);
@@ -26403,7 +26406,6 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
         else ReportError(t, TC_UnknownMemberCode, TF(t, "'%s' has no field, property or method '%s'", S_(t, target), m->name), m->h.line);
     }
     if (target->kind == STK_Class && (member = FindMember(t, target, m->name)) != NULL) {
-        if (use == MU_Read && !isStatic) NoteDefinedRead(t, (FcExpr*)m, target->cls, m->name);
         /* (the `Count` of an interface is an `int`, an array behind it can have more elements: it must fit) */
         if (use == MU_Read && TC_->arrayWide && t->programIntWidth == 16 && streq0(m->name, "Count") && streq0(PlainName(t, target->cls), "IReadOnlyList"))
             fcDictPut(t->rr->checkWidths, m, (void*)(intptr_t)(1 + (16 | (4 | 16) << 8)));
@@ -31051,7 +31053,6 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->pointedTypes) resolved->pointedTypes = fcDictNew(c, FC_KEY_PTR);
-    if (!resolved->lateReads) resolved->lateReads = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->earlyFields) resolved->earlyFields = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->foreachRaw) resolved->foreachRaw = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
@@ -32381,20 +32382,11 @@ static int ParamArrayUse(FcTC* t, FcLambdaParam* p) {
 }
 
 /* ---- native/forge/definedfields.c ---- */
-/* native/forge/definedfields.c - the fields declared `defined` while their object is made (SPEC 8.10b; DECISIONS "Lücken der Typisierung", `defined` fields):
- *  - a value type (a number, bool, char, word, string, enum) has its first value from the very start (rr->earlyFields: the constructor stores it before
- *    the one of the base class runs) - only where something could look: the base classes or an initializer reach the object;
- *  - an object has none before its initializer or its constructor gave it one: a read or a `return` before that is the error TC069; where the checker does
- *    not see it (a method the constructor or a base class calls, `this` handed on), the read throws (rr->lateReads). A field nothing can reach before it is
- *    set is read without a check, everywhere (included by typechecker4.c). */
+/* native/forge/definedfields.c - the first values of the fields declared `defined` that are numbers, bools, chars, words, strings and enums (SPEC 8.10b): they are
+ * there from the very start (rr->earlyFields: the constructor stores them before the one of the base class runs) - only where something could look: the base
+ * classes or an initializer reach the object. (A `defined` object gets its value before the base class, too: SettleDefinedObjects in resolver.c.
+ * Included by typechecker4.c.) */
 
-static bool dfIsObject(FcTC* t, const FcFieldDecl* fd) {
-    const FcTypeRef* type = fd->type;
-    const FcST* s;
-    if (fd->isStatic || type == NULL || !type->nonNull || type->pointerDepth || type->arrayRank || type->lambdaSignature || fd->arrayRanks->count > 0) return false;
-    s = Declared(t, type, 0, NULL);
-    return s != NULL && s->kind == STK_Class;
-}
 static bool dfIsValue(FcTC* t, const FcFieldDecl* fd) {
     const FcTypeRef* type = fd->type;
     const FcST* s;
@@ -32443,69 +32435,6 @@ static bool dfReaches(FcTC* t, const FcClassDecl* decl, FcNodeTag tag, void* roo
     }
     return all > own;
 }
-/* can a `defined Dog dog` be read before it has its object? */
-static bool dfLate(FcTC* t, FcClassDecl* decl, FcFieldDecl* fd) {
-    int i, k;
-    if (!BaseConstructionSafe(t, decl, fd, true)) return true;
-    for (i = 0; i < decl->members->count; i++) {
-        FcFieldDecl* f = (FcFieldDecl*)decl->members->items[i];
-        if (f == fd && fd->initializer != NULL) return dfReaches(t, decl, FN_EXPR, fd->initializer);
-        if (f->h.kind == SK_FieldDecl && !f->isStatic && dfReaches(t, decl, FN_EXPR, f->initializer)) return true;
-    }
-    for (i = 0; i < decl->members->count; i++) {
-        FcConstructorDecl* ctor = (FcConstructorDecl*)decl->members->items[i];
-        if (ctor->h.kind != SK_ConstructorDecl) continue;
-        for (k = 0; k < ctor->body->statements->count; k++) {
-            FcStmt* s = (FcStmt*)ctor->body->statements->items[k];
-            if (dfReaches(t, decl, FN_STMT, s)) return true;
-            if ((s->kind == SK_ExprStmt && fcSetsField(((FcExprStmt*)s)->expression, fd->name)) || (s->kind == SK_IfStmt && fcSetsField(((FcIfStmt*)s)->condition, fd->name))) break;
-        }
-    }
-    return false;
-}
-
-/* ---- the reads ---- */
-typedef struct DfField { FcClassDecl* decl; FcFieldDecl* fd; int late; } DfField;   /* late: -1 not known yet */
-/* the fields of objects declared `defined`, by name (there are few: nothing is looked for in a program without one) */
-static FcDict* dfFields(FcTC* t) {
-    if (t->definedObjects == NULL) {
-        t->definedObjects = fcDictNew(TC_, FC_KEY_STR);
-        FC_DICT_EACH(t->classes, e) {
-            FcClassDecl* decl = (FcClassDecl*)e->value;
-            FcClassDecl* outer = t->cls;
-            int i;
-            t->cls = decl;
-            for (i = 0; i < decl->members->count; i++) {
-                FcFieldDecl* fd = (FcFieldDecl*)decl->members->items[i];
-                if (fd->h.kind == SK_FieldDecl && dfIsObject(t, fd)) {
-                    FcList* l = (FcList*)fcDictGet(t->definedObjects, fd->name);
-                    DfField* f = (DfField*)fcAlloc(TC_, sizeof *f);
-                    if (l == NULL) { l = fcListNew(TC_); fcDictPut(t->definedObjects, fd->name, l); }
-                    f->decl = decl; f->fd = fd; f->late = -1;
-                    fcListAdd(TC_, l, f);
-                }
-            }
-            t->cls = outer;
-        }
-    }
-    return t->definedObjects;
-}
-/* `expr` reads the field `name` of an object of the class `cls` (NULL: not known, `any`) */
-static void NoteDefinedRead(FcTC* t, FcExpr* expr, const char* cls, const char* name) {
-    FcList* l = (FcList*)fcDictGet(dfFields(t), name);
-    int i;
-    if (l == NULL || cls == NULL) return;
-    for (i = 0; i < l->count; i++) {
-        DfField* f = (DfField*)l->items[i];
-        if (!streq0(cls, f->decl->name) && !DerivesFrom(t, cls, f->decl->name)) continue;
-        if (f->late < 0) f->late = dfLate(t, f->decl, f->fd) ? 1 : 0;
-        if (f->late) fcDictPut(t->rr->lateReads, expr, (void*)TF(t, "The field '%s' of '%s' is read before it has its object: it is 'defined %s', and the constructor (or its initializer) has not run that far",
-            f->fd->name, PlainName(t, f->decl->name), fcTrString(TC_, f->fd->type)));
-        return;
-    }
-}
-
-/* ---- the first values of value types ---- */
 static void dfEarlyFields(FcTC* t, FcClassDecl* decl) {
     bool reached = false, base = false, known = false;
     int i;
@@ -32520,131 +32449,6 @@ static void dfEarlyFields(FcTC* t, FcClassDecl* decl) {
     }
 }
 
-/* ---- TC069: a read or a `return` in the constructor before the field is set ---- */
-typedef struct DfFlow { FcFieldDecl* fd; bool set, maybe, dead, said; } DfFlow;
-static void dfJoin(DfFlow* into, const DfFlow* a, const DfFlow* b) {
-    into->said = a->said || b->said;
-    if (a->dead && b->dead) { into->dead = true; into->set = a->set; into->maybe = a->maybe || b->maybe; return; }
-    into->dead = false;
-    into->set = (a->dead || a->set) && (b->dead || b->set);
-    into->maybe = (!a->dead && a->maybe) || (!b->dead && b->maybe);
-}
-static void dfNode(FcTC* t, DfFlow* f, FcNodeTag tag, void* node);
-static void dfKids(FcTC* t, DfFlow* f, FcNodeTag tag, void* node) {
-    FcList* kt = fcListNew(TC_);
-    FcList* kn = fcListNew(TC_);
-    int i;
-    fcKids(t, tag, node, false, kt, kn);
-    for (i = 0; i < kn->count; i++) dfNode(t, f, (FcNodeTag)FC_VALI(kt->items[i]), kn->items[i]);
-}
-static void dfBranch(FcTC* t, DfFlow* f, FcNodeTag tag, void* node) {   /* (what may run or not, once or often) */
-    DfFlow in = *f;
-    if (node == NULL) return;
-    dfNode(t, &in, tag, node);
-    f->said = in.said;
-    f->maybe = f->maybe || in.maybe;
-}
-static void dfExpr(FcTC* t, DfFlow* f, FcExpr* e) {
-    const char* own;
-    switch (e->kind) {
-        case EK_LambdaExpr: return;   /* (runs later: checked at run time) */
-        case EK_AssignExpr: {
-            FcAssignExpr* a = (FcAssignExpr*)e;
-            dfNode(t, f, FN_EXPR, a->value);
-            if ((own = dfOwnMember(t, a->target)) == NULL) dfKids(t, f, FN_EXPR, a->target);
-            else if (streq0(own, f->fd->name)) f->set = f->maybe = true;
-            return;
-        }
-        case EK_BinaryExpr: {
-            FcBinaryExpr* b = (FcBinaryExpr*)e;
-            dfNode(t, f, FN_EXPR, b->left);
-            if (b->op == BOP_And || b->op == BOP_Or || b->op == BOP_Coalesce) dfBranch(t, f, FN_EXPR, b->right);
-            else dfNode(t, f, FN_EXPR, b->right);
-            return;
-        }
-        case EK_ConditionalExpr: {
-            FcConditionalExpr* c = (FcConditionalExpr*)e;
-            DfFlow a, b;
-            dfNode(t, f, FN_EXPR, c->condition);
-            a = b = *f;
-            dfNode(t, &a, FN_EXPR, c->then);
-            b.said = a.said;
-            dfNode(t, &b, FN_EXPR, c->otherwise);
-            dfJoin(f, &a, &b);
-            return;
-        }
-        case EK_CatchExpr: dfBranch(t, f, FN_EXPR, ((FcCatchExpr*)e)->operand); return;   /* (it may have thrown before it set anything) */
-        default: break;
-    }
-    if (!f->maybe && !f->dead && !f->said && (own = dfOwnMember(t, e)) != NULL && streq0(own, f->fd->name)) {
-        f->said = true;
-        ReportError(t, TC_EarlyFieldCode, TF(t, "'%s' is read before the constructor has set it: it is 'defined %s' and has no object yet - set it first (this.%s = ...)",
-            f->fd->name, fcTrString(TC_, f->fd->type), f->fd->name), e->line);
-    }
-    dfKids(t, f, FN_EXPR, e);
-}
-static void dfNode(FcTC* t, DfFlow* f, FcNodeTag tag, void* node) {
-    FcStmt* s = (FcStmt*)node;
-    if (node == NULL) return;
-    if (tag == FN_EXPR) { dfExpr(t, f, (FcExpr*)node); return; }
-    if (tag != FN_STMT) return;
-    switch (s->kind) {
-        case SK_ReturnStmt:
-            dfKids(t, f, tag, node);
-            if (!f->set && !f->dead && !f->said) {
-                f->said = true;
-                ReportError(t, TC_EarlyFieldCode, TF(t, "The constructor returns before it has set '%s': it is 'defined %s' and would have no object for good - set it before the 'return', or give the field an initializer",
-                    f->fd->name, fcTrString(TC_, f->fd->type)), s->line);
-            }
-            f->dead = true;
-            return;
-        case SK_ThrowStmt: case SK_TerminateStmt: dfKids(t, f, tag, node); f->dead = true; return;
-        case SK_IfStmt: {
-            FcIfStmt* i = (FcIfStmt*)s;
-            DfFlow a, b;
-            dfNode(t, f, FN_EXPR, i->condition);
-            a = b = *f;
-            dfNode(t, &a, FN_STMT, i->then);
-            b.said = a.said;
-            dfNode(t, &b, FN_STMT, i->otherwise);
-            if (i->undefinedBranch != NULL) {
-                DfFlow u = *f;
-                u.said = b.said;
-                dfNode(t, &u, FN_STMT, i->undefinedBranch);
-                dfJoin(&b, &b, &u);
-            }
-            dfJoin(f, &a, &b);
-            return;
-        }
-        case SK_WhileStmt: dfNode(t, f, FN_EXPR, ((FcWhileStmt*)s)->condition); dfBranch(t, f, FN_STMT, ((FcWhileStmt*)s)->body); return;
-        case SK_DoWhileStmt: dfBranch(t, f, FN_STMT, ((FcDoWhileStmt*)s)->body); dfNode(t, f, FN_EXPR, ((FcDoWhileStmt*)s)->condition); return;
-        case SK_ForStmt:
-            dfNode(t, f, FN_STMT, ((FcForStmt*)s)->init);
-            dfNode(t, f, FN_EXPR, ((FcForStmt*)s)->condition);
-            dfBranch(t, f, FN_STMT, ((FcForStmt*)s)->body);
-            dfBranch(t, f, FN_EXPR, ((FcForStmt*)s)->increment);
-            return;
-        case SK_ForeachStmt: dfNode(t, f, FN_EXPR, ((FcForeachStmt*)s)->iterable); dfBranch(t, f, FN_STMT, ((FcForeachStmt*)s)->body); return;
-        case SK_TryStmt: {
-            FcTryStmt* ts = (FcTryStmt*)s;
-            DfFlow body = *f, all;
-            int i;
-            dfNode(t, &body, FN_STMT, ts->tryBlock);
-            all = body;
-            for (i = 0; i < ts->catches->count; i++) {
-                DfFlow c = *f;
-                c.maybe = f->maybe || body.maybe; c.said = all.said;
-                dfNode(t, &c, FN_STMT, ((FcCatchClause*)ts->catches->items[i])->body);
-                dfJoin(&all, &all, &c);
-            }
-            *f = all;
-            dfNode(t, f, FN_STMT, ts->finallyBlock);
-            return;
-        }
-        case SK_FireStmt: return;   /* (runs in parallel or later) */
-        default: dfKids(t, f, tag, node); return;
-    }
-}
 /* (FcCtx.lastSourceOnly) nothing of the class lies in the source that is reported: earlyFields is for the code alone */
 static bool dfOther(FcTC* t, FcClassDecl* decl) {
     int i;
@@ -32654,30 +32458,14 @@ static bool dfOther(FcTC* t, FcClassDecl* decl) {
 }
 static void CheckDefinedFields(FcTC* t, FcList* program) {
     FcClassDecl* outer = t->cls;
-    int source = t->source;
     (void)program;
     FC_DICT_EACH(t->classes, e) {
         FcClassDecl* decl = (FcClassDecl*)e->value;
-        int i, k;
         if (dfOther(t, decl)) continue;
         t->cls = decl;
         dfEarlyFields(t, decl);
-        for (i = 0; i < decl->members->count; i++) {
-            FcFieldDecl* fd = (FcFieldDecl*)decl->members->items[i];
-            if (fd->h.kind != SK_FieldDecl || fd->initializer != NULL || !dfIsObject(t, fd)) continue;
-            for (k = 0; k < decl->members->count; k++) {
-                FcConstructorDecl* ctor = (FcConstructorDecl*)decl->members->items[k];
-                DfFlow f;
-                if (ctor->h.kind != SK_ConstructorDecl) continue;
-                memset(&f, 0, sizeof f);
-                f.fd = fd;
-                t->source = ctor->h.source;
-                dfNode(t, &f, FN_STMT, ctor->body);
-            }
-        }
     }
     t->cls = outer;
-    t->source = source;
 }
 /* ---- (native/forge/definedfields.c ends: native/forge/typechecker4.c) ---- */
 /* ---- (native/forge/typechecker4.c ends: native/forge/typechecker3.c) ---- */
@@ -36639,8 +36427,8 @@ static void CompileArrayAlloc(FcComp* cm, FcList* ranks, int rankIndex, bool byt
 static bool IsByteBuffer(const FcCtx* c, const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(c, type, rank) : 0) & 0x100FF) == (0x10000 | AE_U8); }
 static bool IsWordBuffer(const FcCtx* c, const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(c, type, rank) : 0) & 0x100FF) == (0x10000 | AE_Word); }
 
-/* What a `T x` without a value starts with (OpCode.FirstValue): undefined - and with a `defined` type argument its first value, 0, "", `new Dog()`; the
- * run time makes it, it knows the type argument. Not a `T`: undefined. owned: the object belongs to `this`. */
+/* What a `T x` without a value starts with (OpCode.FirstValue): undefined - and with a `defined` type argument its first value, 0, "" (an object has none: the
+ * run time throws); it knows the type argument. Not a `T`: undefined. owned: the value belongs to `this`. */
 static void EmitFirstValue(FcComp* cm, const FcTypeRef* type, bool owned) {
     const char* text = type && !type->mayUndef && !type->nonNull && type->arrayRank == 0 && type->pointerDepth == 0 ? BareTypeArgText(cm, type, cm->enclosingClass, NULL, 0) : "";
     if (text[0] != '$') { EmitLoadConst(cm, fcMakeUndefined(CC_)); return; }
@@ -37493,12 +37281,94 @@ static bool FieldNeverUndefined(FcComp* cm, const FcRtClass* rc, const char* nam
     }
     return false;
 }
+static void CompileDiscardedExpr(FcComp* cm, FcExpr* expr);
+static void EmitReleaseTemps(FcComp* cm, FcExpr* e);
+/* the first value of the field number `at`: a constant, what its initializer gives */
+static void EmitFieldInit(FcComp* cm, FcComp* inner, FcRtClass* rc, int at, bool* touched) {
+    SkipCtx* skip;
+    const char* fieldName = (const char*)rc->fieldNames->items[at];
+    FcProto* initProto = (FcProto*)rc->fieldInits->items[at];
+    FcConst* constant;
+    int protoIdx;
+    if (TryGetConstantInitializer(initProto, &constant)) {
+        if (!*touched && constant->kind == CK_Undefined) return;
+        {   /* (a `defined` object: EmitLead gave it its value. An undefined is never stored in it) */
+            const FcConst* first;
+            if (constant->kind == CK_Undefined && FieldNeverUndefined(inner, rc, fieldName, &first) && first == NULL) return;
+        }
+        EmitLoadConst(inner, constant);
+        EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+        E_op(inner, OP_SetFieldOnThis);
+        E_u16(inner, E_str(inner, fieldName));
+        return;
+    }
+    protoIdx = fcChunkAddProto(CC_, inner->chunk, initProto);
+    {   /* (a first value that does not fit and is resumed, SPEC 7.5: a field that is never undefined has the first value of its type - stored before; where there is none, it throws again) */
+        const FcConst* first = NULL;
+        bool needs = cm->sh->rr->resumeTypes && FieldNeverUndefined(inner, rc, fieldName, &first);
+        if (first != NULL) {
+            EmitLoadConst(inner, (FcConst*)first);
+            EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+            E_op(inner, OP_SetFieldOnThis);
+            E_u16(inner, E_str(inner, fieldName));
+        }
+        skip = SkipBegin(inner, needs && first == NULL ? -1 : RP_None, 0);
+    }
+    E_op(inner, OP_LoadThis);
+    E_op(inner, OP_CallProtoWithThis);
+    E_u16(inner, protoIdx);
+    E_u8(inner, 0);
+    (void)E_here(inner);
+    EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+    E_op(inner, OP_SetFieldOnThis);
+    E_u16(inner, E_str(inner, fieldName));
+    SkipStop(inner, skip); SkipTo(inner, skip);
+    *touched = true;
+}
+static FcFieldDecl* FieldDeclOf(const FcRtClass* rc, const char* name) {
+    int i;
+    for (i = 0; rc->decl != NULL && i < rc->decl->members->count; i++) {
+        FcFieldDecl* fd = (FcFieldDecl*)rc->decl->members->items[i];
+        if (fd->h.kind == SK_FieldDecl && !fd->isStatic && (streq0(fd->name, name) || (fcStartsWith(fd->name, "_Auto") && streq0(fd->name + 5, name)))) return fd;
+    }
+    return NULL;
+}
+/* What gives the `defined` objects of the class their values (SPEC 8.10b, SettleDefinedObjects): their initializers, the first statements of the constructor. It
+ * runs before the constructor of the base class, behind its `operands` arguments; `led`: the fields the statements set. */
+static int EmitLead(FcComp* cm, FcComp* inner, FcRtClass* rc, FcConstructorDecl* ctor, int operands, FcDict* led) {
+    const FcResolveResult* rr = cm->sh->rr;
+    int count = ctor && rr->leadStmts ? FC_VALI(fcDictGet(rr->leadStmts, ctor)) : 0, i;
+    bool touched = true;
+    if (operands > 0) fcListAdd(CC_, inner->residents, FC_IVAL(operands));
+    for (i = 0; i < rc->fieldNames->count; i++) {
+        const FcFieldDecl* fd = FieldDeclOf(rc, (const char*)rc->fieldNames->items[i]);
+        if (fd != NULL && rr->leadInits && fcDictHas(rr->leadInits, fd)) EmitFieldInit(cm, inner, rc, i, &touched);
+    }
+    for (i = 0; i < count; i++) {
+        FcExprStmt* st = (FcExprStmt*)ctor->body->statements->items[i];
+        FcExpr* target = ((FcAssignExpr*)st->expression)->target;
+        const char** name = target->kind == EK_MemberExpr ? &((FcMemberExpr*)target)->name : &((FcIdentifierExpr*)target)->name;
+        const char* written = *name;
+        const FcFieldDecl* fd = FieldDeclOf(rc, written);
+        SkipCtx* skip;
+        fcChunkMarkLine(CC_, inner->chunk, CurrentSourceIndex(inner), st->h.line);
+        skip = SkipBegin(inner, -1, 0);   /* (there is no value to go on with: one that failed throws again) */
+        if (fd) { *name = fd->name; fcSetAdd(led, fd->name); }   /* (an auto property: its field - a setter that overrides it has nothing to do with it yet) */
+        CompileDiscardedExpr(inner, st->expression);
+        *name = written;
+        SkipStop(inner, skip); SkipTo(inner, skip);
+        if (operands == 0) EmitReleaseTemps(inner, st->expression);   /* (else what the arguments made has to live on: it goes with the constructor) */
+    }
+    if (operands > 0) inner->residents->count--;
+    return count;
+}
 static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructorDecl* ctor, int access) {
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
     int headerLine = ctor ? ctor->h.line : (rc->decl ? rc->decl->h.line : 0);
     bool fieldsMayBeTouched;
-    int i;
+    FcDict* led = fcDictNew(c, FC_KEY_STR);
+    int i, lead = 0;
     FcProto* proto;
     SkipCtx* skip;
     inner->chunk->ownerClass = rc;
@@ -37526,6 +37396,8 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         inner->baseArgs = true;   /* (the base constructor always runs: an argument that failed is a value of its type) */
         baseCopyMask = baseArgs ? CompileArgs(inner, baseArgs, true, fcRpForConstructor(cm, rc->base->name, baseArgs->count)) : 0;
         inner->baseArgs = false;
+        lead = EmitLead(cm, inner, rc, ctor, baseArgs ? baseArgs->count : 0, led);
+        if (headerLine > 0) fcChunkMarkLine(c, inner->chunk, CurrentSourceIndex(inner), headerLine);
         skip = SkipBegin(inner, RP_None, 0);
         EmitCopyArgsPrefix(inner, baseCopyMask);
         E_op(inner, OP_ConstructBase);
@@ -37533,49 +37405,14 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         E_u8(inner, baseArgs ? baseArgs->count : 0);
         E_op(inner, OP_Pop);
         SkipStop(inner, skip); SkipTo(inner, skip);
-    }
+    } else lead = EmitLead(cm, inner, rc, ctor, 0, led);
     fieldsMayBeTouched = rc->base != NULL;
     for (i = 0; i < rc->fieldNames->count; i++) {
-        const char* fieldName = (const char*)rc->fieldNames->items[i];
-        FcProto* initProto = (FcProto*)rc->fieldInits->items[i];
-        FcConst* constant;
-        int protoIdx;
-        if (TryGetConstantInitializer(initProto, &constant)) {
-            if (!fieldsMayBeTouched && constant->kind == CK_Undefined) continue;
-            {   /* (a `defined` object field without a first value: the constructor sets it - definedfields.c. An undefined is never stored in it) */
-                const FcConst* first;
-                if (constant->kind == CK_Undefined && FieldNeverUndefined(inner, rc, fieldName, &first) && first == NULL) continue;
-            }
-            EmitLoadConst(inner, constant);
-            EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
-            E_op(inner, OP_SetFieldOnThis);
-            E_u16(inner, E_str(inner, fieldName));
-            continue;
-        }
-        protoIdx = fcChunkAddProto(c, inner->chunk, initProto);
-        {   /* (a first value that does not fit and is resumed, SPEC 7.5: a field that is never undefined has the first value of its type - stored before; where there is none, it throws again) */
-            const FcConst* first = NULL;
-            bool needs = cm->sh->rr->resumeTypes && FieldNeverUndefined(inner, rc, fieldName, &first);
-            if (first != NULL) {
-                EmitLoadConst(inner, (FcConst*)first);
-                EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
-                E_op(inner, OP_SetFieldOnThis);
-                E_u16(inner, E_str(inner, fieldName));
-            }
-            skip = SkipBegin(inner, needs && first == NULL ? -1 : RP_None, 0);
-        }
-        E_op(inner, OP_LoadThis);
-        E_op(inner, OP_CallProtoWithThis);
-        E_u16(inner, protoIdx);
-        E_u8(inner, 0);
-        (void)E_here(inner);
-        EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
-        E_op(inner, OP_SetFieldOnThis);
-        E_u16(inner, E_str(inner, fieldName));
-        SkipStop(inner, skip); SkipTo(inner, skip);
-        fieldsMayBeTouched = true;
+        const FcFieldDecl* fd = FieldDeclOf(rc, (const char*)rc->fieldNames->items[i]);
+        if (fd != NULL && ((cm->sh->rr->leadInits && fcDictHas(cm->sh->rr->leadInits, fd)) || (fd->initializer == NULL && fcDictHas(led, fd->name)))) continue;   /* (EmitLead) */
+        EmitFieldInit(cm, inner, rc, i, &fieldsMayBeTouched);
     }
-    if (ctor) for (i = 0; i < ctor->body->statements->count; i++) CompileStmt(inner, (FcStmt*)ctor->body->statements->items[i]);
+    if (ctor) for (i = lead; i < ctor->body->statements->count; i++) CompileStmt(inner, (FcStmt*)ctor->body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, ctor ? ctor->params->count : 0, access, ctor ? CompileParamDefaults(cm, rc, ctor->params) : fcListNew(c), false);
@@ -38815,12 +38652,6 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         }
         else CompileExprCore(cm, expr);
         made = CH_->len;
-        if (rr->lateReads && fcDictTry(rr->lateReads, expr, &demand)) {   /* (a `defined` object field that may be read too early: definedfields.c) */
-            fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
-            E_op(cm, OP_GuardTopType);
-            E_u16(cm, E_str(cm, FC_UNSET_SPEC));
-            E_u16(cm, E_str(cm, (const char*)demand));
-        }
         if (rr->widenChars && fcDictHas(rr->widenChars, expr)) EmitCoerceTypeStatic(cm, TAG_Int);   /* (a char into an int: its code) */
         if (rr->wordLiterals && fcDictHas(rr->wordLiterals, expr)) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }   /* (`word h = 2^63`: the word of the bits) */
         if (rr->checkWidths && fcDictTry(rr->checkWidths, expr, &demand)) {   /* (a value of type any into an element of a width: it must fit) */
@@ -48127,22 +47958,7 @@ static const char* TArgFirstFn(FgGen* g, const char* text, int id, FcBuf* sb) {
     else if (streq0(text, "word")) value = "WordV(0)";
     else if (streq0(text, "string")) value = Constant(g, fcMakeString(g->c, ""));
     else if (!strchr(text, '<') && ProgramEnumKnown(g, text, &et) && et->names->count > 0) value = Constant(g, fcMakeEnum(g->c, *(int64_t*)et->values->items[0], et));
-    if (!value) {
-        const char* head = NULL;
-        FcRtClass* rc = fgClassOf(g, TArgNestedParts(g, text, &head) ? head : text);
-        FcProto* ctor = rc ? fgFindConstructor(rc, 0) : NULL;
-        FgClassInfo* cls;
-        const char* dargs = "";
-        const char* dpre;
-        const char* make;
-        if (!ctor || (ctor->access >= 0 && ctor->access != ACC_Public)) return "NULL";
-        cls = RegisterClass(g, rc->name);
-        dpre = DefaultArgsPre(g, ctor, 0, "o", "list", &dargs);
-        make = NewObjectCall(g, cls, "list");
-        fcBufFmt(sb, "static Value %staf_%d(const TArg* self, OwnList* list) { Value o = %s; if (self->nargs) objSetTArgs(asObj(o), internTArgsN(self->args, self->nargs)); %s%s%s%s(o%s); %sctorEnd(o); return o; }\n",
-            Px, id, make, rc->isActor ? "markActor(o); " : "", dpre, RecInitEnter(cls), GetFunc(g, ctor, FK_Ctor, 0)->name, dargs, RecInitLeave(cls));
-        return fcFmt(g->c, "%staf_%d", Px, id);
-    }
+    if (!value) return "NULL";   /* (an object has none: fireNoFirstValue) */
     fcBufFmt(sb, "static Value %staf_%d(const TArg* self, OwnList* list) { (void)self; (void)list; return %s; }\n", Px, id, value);
     return fcFmt(g->c, "%staf_%d", Px, id);
 }

@@ -7,8 +7,7 @@ class Give {
     public static any Nothing() { any a = undefined; return a }
 }
 class Owner { public Dog pet; public Dog pets[] = [undefined]; public Dog Find(int k) { return undefined } }
-class Box<T> { public T v; public undefined Clear() { this.v = undefined } public T Bad() { return undefined } }
-class Two { public defined Dog a; public defined Dog b; construct(bool first) { if (first) { this.a = new Dog() } this.b = new Dog() } }
+class Box<T> { public T v; construct(T x) { this.v = x } public undefined Clear() { this.v = undefined } public T Bad() { return undefined } }
 class M {
     public static int steps = 0
     public static undefined Take(defined Dog d, defined string s) { M.steps++ }
@@ -30,7 +29,8 @@ class M {
     }
     // a field `T v` of a `Box<defined Dog>`
     public static undefined Generic() {
-        var b = new Box<defined Dog>()
+        Dog first = new Dog()
+        var b = new Box<defined Dog>(first)
         b.v.n = 7
         try { b.v = Give.NoDog() } catch (ArgumentException e) { print(e.Message) }
         try { b.Clear() } catch (ArgumentException e) { print(e.Message) }
@@ -53,5 +53,4 @@ class M {
 M.Trusts(new Owner())
 M.Rows(true)
 M.Generic()
-print(new Two(false).a.n + new Two(true).b.n)
-//# name: What is `defined` is never undefined: `trust x` throws where it stands, of every type; a field of a type parameter; a class with two `defined` fields of objects of which the constructor sets one on every way
+//# name: What is `defined` is never undefined: `trust x` throws where it stands, of every type; a field of a type parameter

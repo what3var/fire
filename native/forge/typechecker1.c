@@ -193,7 +193,6 @@ typedef struct FcTC {
     FcDict* paramBodies;          /* LambdaParam* -> the body of its method (FcStmt*), NULL until made (ParamArrayUse) */
     const char* relValueName;     /* the name of the value CheckClassAssignable asks TypeFitsAt about, for a hint (`copy!byte[] ints`) */
     const FcExpr* firstValueOf;   /* the initializer or default value being checked: what never fits is an error */
-    FcDict* definedObjects;       /* name -> FcList* of DfField (definedfields.c) */
     bool intoField;               /* ... into a field (GuardParamArray) */
     bool intoParam;               /* CheckDynamicAssignable: the value goes into a parameter in its own body (`p = a`) */
     bool paramsStrict;            /* ParamDiffers: a type parameter of the code around is no other type */

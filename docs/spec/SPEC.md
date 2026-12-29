@@ -1966,7 +1966,8 @@ nothing about the type arguments is checked there.
 never undefined. It is a type of its own - it does not go into a `List<int>`, nor the other way; into an `IEnumerable<int>` or an `IReadOnlyList<int>` (`out T`) it
 goes, and `copy!List<defined int> l` converts (an undefined element throws). What goes into its `T` is checked like a `defined int` parameter (`TC022`, at
 run time the `ArgumentException`: "Parameter 'value' is of type T (defined int) and never undefined."), what comes out is defined. A field `T v` without a value
-starts then as a `defined` one does (8.10b): `Box<defined int>` at 0. **`undefined T`** in front of a return type, a property, a field, a parameter or a variable
+starts then as a `defined` one does (8.10b): `Box<defined int>` at 0. An object has no value to start with: `Box<defined Dog>` needs a `Box` that gives `v` an initializer, sets it in the first
+statements of every constructor or declares it `undefined T v` (`E4000` where the type is written); a local variable `T x` without a value throws then (`ArgumentException`). **`undefined T`** in front of a return type, a property, a field, a parameter or a variable
 (and as a type argument inside a generic class, `List<undefined T>`) says that the value may be undefined whatever `T` is: `public undefined T TryReceive()`.
 In front of an array it speaks of the elements, as in a return type: **`List<defined int[]>`** holds arrays whose elements are never undefined; what goes in follows the rules
 of a `defined int p[]` parameter (8.4.2: `TC057` for a plain array that someone holds). Only for one rank: `defined int[][]` as a type argument is `E3000`.
@@ -3836,10 +3837,36 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
 * **While an object is made** (owner, 26.12.2026) every `defined` field of a value type (a number, a `bool`, a `char`, a `word`, a string, an enum) has its first value from
   the very beginning: before the constructor of a base class runs, also when that calls a method the class overrides, and also when the field has an initializer (which runs
   later). The VM and a native build do the same.
-  A `defined` **object** has none yet. Where the constructor (or an initializer) reads such a field before it has set it, or returns before it has, that is the
-  error `TC069`. Where the compiler cannot see it - a method the constructor or a base class calls reads the field, or `this` was handed on - the read throws: `The field 'dog' of 'C' is
-  read before it has its object: it is 'defined Dog', and the constructor (or its initializer) has not run that far` (an `ArgumentException`). Only the fields that can be
-  reached that early are checked where they are read (about 10 instructions natively); a field that is set before any method is called and `this` is handed on costs nothing.
+  A `defined` **object** has no first value, so it needs one before anybody can look (owner, 29.12.2026: "Dann ist die Klasse ab beginn des konstruktors sicher").
+  A field or an auto property `defined Dog dog` therefore has an **initializer** - or **every constructor sets it in its first statements**
+  (`this.dog = d`, `dog = try take d`, one after the other, nothing in between). Both run **before the constructor of the base class**, first the initializers in the
+  order of the fields, then the statements; the arguments of `: base(...)` are evaluated before that. So neither can use the object itself (`this`, `base`, a field, a
+  method that is not static). From there on the field always holds an object: a method the base class calls, `this` handed on, a destructor - nobody finds it empty, and no
+  read is checked. An auto property is set through its field here, not through a setter that overrides it. All of this is `E4000`:
+
+```fire
+class Dog { public string Name; construct(string n) { this.Name = n } }
+class Animal {
+    public string Name
+    construct(string name) { this.Name = name; this.Greet() }
+    public undefined Greet() { }
+}
+class Pet : Animal {
+    public defined Dog Friend = new Dog("Rex")      // runs before Animal's constructor
+    public defined Dog Mother
+    string note = "x"                               // runs after it, as ever: may use `this`
+    construct(Dog mother, string name) : base(name) {
+        this.Mother = try take mother               // the first statements: before Animal's constructor, too
+        this.note = "y"                             // from here on the ordinary body
+    }
+    public override undefined Greet() { print(this.Friend.Name + " " + this.Mother.Name) }
+}
+var mother = new Dog("Bella")
+var pet = new Pet(mother, "Max")                    // Rex Bella
+```
+
+  Statements behind the first other one are too late, also in a branch or a loop. What such a statement or initializer throws, `resume` cannot skip: it throws again (7.5).
+  In a generic class the same statements give a field `T v` its value (5.8).
 * **What can never fit is an error where it is written** (owner, 26.12.2026), in lax mode too: an initializer or a default value that is a constant of another type, out of
   the range, of another unit, or `undefined` where `defined` is declared (`byte b = 300`, `F(byte a = 300)`, `float:m f = 3s`, `defined int d = undefined`; `TC001`, `TC006`) -
   of a field, a parameter of a method, a constructor, an interface's method or a lambda.
@@ -3850,11 +3877,9 @@ front of the type it **never holds `undefined`**: a parameter, a field, a proper
   initializers) and a `null` for it is an `ArgumentException` (`$.n is an int and never undefined.`); `Reflect.Set` checks like an assignment, the width of the field too (300 in a `byte`: `OverflowException`).
 * **Strings, enums and objects** (`defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record) are never undefined
   the same way, with the same messages ("Field 'pet' is of type Dog and never undefined."): at a parameter, a field, a property, a return value, a
-  variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An **object starts at `new
-  Dog()`**: a field, an auto property or a static field without an initializer, when `Dog` has a public constructor that needs no
-  argument. No object is made when **every constructor** of the class sets the field as one of its statements (`this.pet = d`, `pet = d`, `if (this.pet = try take
-  d)`; not inside a branch or a loop). Without such a constructor of `Dog`, and for an interface, it is the error `E4000`; so is a class that would contain
-  itself that way, directly or in a circle (`class Node { defined Node next }`). A local variable needs its value (`defined Dog d` alone is an error). `Json.Deserialize` has no constructor to run: a `defined Dog` field
+  variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An **object has none**: a field or an auto property needs an
+  initializer or is set in the first statements of every constructor (above), a static field and a local variable need their value (`defined Dog d` alone is
+  the error `E4000`). `Json.Deserialize` has no constructor to run: a `defined Dog` field
   the text does not give, or gives as `null`, is an `ArgumentException` (`$.pet is of type Dog and never undefined.`). `defined any`, `defined var`
   and a lambda are errors (they name no type). A string or an object that may be undefined going into one is TC022, like a number.
 * `defined` stands in front of the type and its width (`defined int[16] x`, `defined byte b`, `defined float : m len`); it is

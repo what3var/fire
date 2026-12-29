@@ -2073,22 +2073,7 @@ static const char* TArgFirstFn(FgGen* g, const char* text, int id, FcBuf* sb) {
     else if (streq0(text, "word")) value = "WordV(0)";
     else if (streq0(text, "string")) value = Constant(g, fcMakeString(g->c, ""));
     else if (!strchr(text, '<') && ProgramEnumKnown(g, text, &et) && et->names->count > 0) value = Constant(g, fcMakeEnum(g->c, *(int64_t*)et->values->items[0], et));
-    if (!value) {
-        const char* head = NULL;
-        FcRtClass* rc = fgClassOf(g, TArgNestedParts(g, text, &head) ? head : text);
-        FcProto* ctor = rc ? fgFindConstructor(rc, 0) : NULL;
-        FgClassInfo* cls;
-        const char* dargs = "";
-        const char* dpre;
-        const char* make;
-        if (!ctor || (ctor->access >= 0 && ctor->access != ACC_Public)) return "NULL";
-        cls = RegisterClass(g, rc->name);
-        dpre = DefaultArgsPre(g, ctor, 0, "o", "list", &dargs);
-        make = NewObjectCall(g, cls, "list");
-        fcBufFmt(sb, "static Value %staf_%d(const TArg* self, OwnList* list) { Value o = %s; if (self->nargs) objSetTArgs(asObj(o), internTArgsN(self->args, self->nargs)); %s%s%s%s(o%s); %sctorEnd(o); return o; }\n",
-            Px, id, make, rc->isActor ? "markActor(o); " : "", dpre, RecInitEnter(cls), GetFunc(g, ctor, FK_Ctor, 0)->name, dargs, RecInitLeave(cls));
-        return fcFmt(g->c, "%staf_%d", Px, id);
-    }
+    if (!value) return "NULL";   /* (an object has none: fireNoFirstValue) */
     fcBufFmt(sb, "static Value %staf_%d(const TArg* self, OwnList* list) { (void)self; (void)list; return %s; }\n", Px, id, value);
     return fcFmt(g->c, "%staf_%d", Px, id);
 }

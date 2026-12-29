@@ -1,0 +1,1 @@
+error E4000: The constructor has to set 'defined Dog d' in its first statements (this.d = ...), or the field needs an initializer: an object has no zero to start with (line 3)

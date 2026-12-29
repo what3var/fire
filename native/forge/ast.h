@@ -159,7 +159,6 @@ typedef struct FcCatchClause { int source; int line; FcTypeRef* typeRef; const c
 typedef struct { FcStmt h; FcBlockStmt* tryBlock; FcList* catches; FcBlockStmt* finallyBlock; bool isSyncSection; } FcTryStmt;
 typedef struct FcAttributeDecl { int line; int column; const char* name; FcList* args; FcList* argTexts; } FcAttributeDecl;
 typedef struct { FcStmt h; FcTypeRef* type; FcList* arrayRanks; const char* name; FcExpr* initializer; bool isReadonly; FcAccess access; bool isStatic; FcList* attributes; bool accessExplicit;
-    bool firstNew; /* the initializer is the first value of a `defined K k` without one: `new K()`, put in by the resolver */
     bool paramFirst; /* a `T v` of a type parameter that starts unset: with a `defined` type argument it has a first value (OpCode.FirstValue) */ } FcFieldDecl;
 /* name: the unit of `is in "m"`, the outer name of the type of `is of T` (`List` of `is of List<int>`; what the run time checks); type: that type as written;
  * namespaces: where it stands (`is of IB`) */

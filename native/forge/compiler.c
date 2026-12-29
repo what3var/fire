@@ -2199,8 +2199,8 @@ static void CompileArrayAlloc(FcComp* cm, FcList* ranks, int rankIndex, bool byt
 static bool IsByteBuffer(const FcCtx* c, const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(c, type, rank) : 0) & 0x100FF) == (0x10000 | AE_U8); }
 static bool IsWordBuffer(const FcCtx* c, const FcTypeRef* type, int rank) { return ((type ? fcTrArrayWidthCode(c, type, rank) : 0) & 0x100FF) == (0x10000 | AE_Word); }
 
-/* What a `T x` without a value starts with (OpCode.FirstValue): undefined - and with a `defined` type argument its first value, 0, "", `new Dog()`; the
- * run time makes it, it knows the type argument. Not a `T`: undefined. owned: the object belongs to `this`. */
+/* What a `T x` without a value starts with (OpCode.FirstValue): undefined - and with a `defined` type argument its first value, 0, "" (an object has none: the
+ * run time throws); it knows the type argument. Not a `T`: undefined. owned: the value belongs to `this`. */
 static void EmitFirstValue(FcComp* cm, const FcTypeRef* type, bool owned) {
     const char* text = type && !type->mayUndef && !type->nonNull && type->arrayRank == 0 && type->pointerDepth == 0 ? BareTypeArgText(cm, type, cm->enclosingClass, NULL, 0) : "";
     if (text[0] != '$') { EmitLoadConst(cm, fcMakeUndefined(CC_)); return; }
@@ -3053,12 +3053,94 @@ static bool FieldNeverUndefined(FcComp* cm, const FcRtClass* rc, const char* nam
     }
     return false;
 }
+static void CompileDiscardedExpr(FcComp* cm, FcExpr* expr);
+static void EmitReleaseTemps(FcComp* cm, FcExpr* e);
+/* the first value of the field number `at`: a constant, what its initializer gives */
+static void EmitFieldInit(FcComp* cm, FcComp* inner, FcRtClass* rc, int at, bool* touched) {
+    SkipCtx* skip;
+    const char* fieldName = (const char*)rc->fieldNames->items[at];
+    FcProto* initProto = (FcProto*)rc->fieldInits->items[at];
+    FcConst* constant;
+    int protoIdx;
+    if (TryGetConstantInitializer(initProto, &constant)) {
+        if (!*touched && constant->kind == CK_Undefined) return;
+        {   /* (a `defined` object: EmitLead gave it its value. An undefined is never stored in it) */
+            const FcConst* first;
+            if (constant->kind == CK_Undefined && FieldNeverUndefined(inner, rc, fieldName, &first) && first == NULL) return;
+        }
+        EmitLoadConst(inner, constant);
+        EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+        E_op(inner, OP_SetFieldOnThis);
+        E_u16(inner, E_str(inner, fieldName));
+        return;
+    }
+    protoIdx = fcChunkAddProto(CC_, inner->chunk, initProto);
+    {   /* (a first value that does not fit and is resumed, SPEC 7.5: a field that is never undefined has the first value of its type - stored before; where there is none, it throws again) */
+        const FcConst* first = NULL;
+        bool needs = cm->sh->rr->resumeTypes && FieldNeverUndefined(inner, rc, fieldName, &first);
+        if (first != NULL) {
+            EmitLoadConst(inner, (FcConst*)first);
+            EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+            E_op(inner, OP_SetFieldOnThis);
+            E_u16(inner, E_str(inner, fieldName));
+        }
+        skip = SkipBegin(inner, needs && first == NULL ? -1 : RP_None, 0);
+    }
+    E_op(inner, OP_LoadThis);
+    E_op(inner, OP_CallProtoWithThis);
+    E_u16(inner, protoIdx);
+    E_u8(inner, 0);
+    (void)E_here(inner);
+    EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
+    E_op(inner, OP_SetFieldOnThis);
+    E_u16(inner, E_str(inner, fieldName));
+    SkipStop(inner, skip); SkipTo(inner, skip);
+    *touched = true;
+}
+static FcFieldDecl* FieldDeclOf(const FcRtClass* rc, const char* name) {
+    int i;
+    for (i = 0; rc->decl != NULL && i < rc->decl->members->count; i++) {
+        FcFieldDecl* fd = (FcFieldDecl*)rc->decl->members->items[i];
+        if (fd->h.kind == SK_FieldDecl && !fd->isStatic && (streq0(fd->name, name) || (fcStartsWith(fd->name, "_Auto") && streq0(fd->name + 5, name)))) return fd;
+    }
+    return NULL;
+}
+/* What gives the `defined` objects of the class their values (SPEC 8.10b, SettleDefinedObjects): their initializers, the first statements of the constructor. It
+ * runs before the constructor of the base class, behind its `operands` arguments; `led`: the fields the statements set. */
+static int EmitLead(FcComp* cm, FcComp* inner, FcRtClass* rc, FcConstructorDecl* ctor, int operands, FcDict* led) {
+    const FcResolveResult* rr = cm->sh->rr;
+    int count = ctor && rr->leadStmts ? FC_VALI(fcDictGet(rr->leadStmts, ctor)) : 0, i;
+    bool touched = true;
+    if (operands > 0) fcListAdd(CC_, inner->residents, FC_IVAL(operands));
+    for (i = 0; i < rc->fieldNames->count; i++) {
+        const FcFieldDecl* fd = FieldDeclOf(rc, (const char*)rc->fieldNames->items[i]);
+        if (fd != NULL && rr->leadInits && fcDictHas(rr->leadInits, fd)) EmitFieldInit(cm, inner, rc, i, &touched);
+    }
+    for (i = 0; i < count; i++) {
+        FcExprStmt* st = (FcExprStmt*)ctor->body->statements->items[i];
+        FcExpr* target = ((FcAssignExpr*)st->expression)->target;
+        const char** name = target->kind == EK_MemberExpr ? &((FcMemberExpr*)target)->name : &((FcIdentifierExpr*)target)->name;
+        const char* written = *name;
+        const FcFieldDecl* fd = FieldDeclOf(rc, written);
+        SkipCtx* skip;
+        fcChunkMarkLine(CC_, inner->chunk, CurrentSourceIndex(inner), st->h.line);
+        skip = SkipBegin(inner, -1, 0);   /* (there is no value to go on with: one that failed throws again) */
+        if (fd) { *name = fd->name; fcSetAdd(led, fd->name); }   /* (an auto property: its field - a setter that overrides it has nothing to do with it yet) */
+        CompileDiscardedExpr(inner, st->expression);
+        *name = written;
+        SkipStop(inner, skip); SkipTo(inner, skip);
+        if (operands == 0) EmitReleaseTemps(inner, st->expression);   /* (else what the arguments made has to live on: it goes with the constructor) */
+    }
+    if (operands > 0) inner->residents->count--;
+    return count;
+}
 static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructorDecl* ctor, int access) {
     FcCtx* c = CC_;
     FcComp* inner = fcCompInner(cm, rc);
     int headerLine = ctor ? ctor->h.line : (rc->decl ? rc->decl->h.line : 0);
     bool fieldsMayBeTouched;
-    int i;
+    FcDict* led = fcDictNew(c, FC_KEY_STR);
+    int i, lead = 0;
     FcProto* proto;
     SkipCtx* skip;
     inner->chunk->ownerClass = rc;
@@ -3086,6 +3168,8 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         inner->baseArgs = true;   /* (the base constructor always runs: an argument that failed is a value of its type) */
         baseCopyMask = baseArgs ? CompileArgs(inner, baseArgs, true, fcRpForConstructor(cm, rc->base->name, baseArgs->count)) : 0;
         inner->baseArgs = false;
+        lead = EmitLead(cm, inner, rc, ctor, baseArgs ? baseArgs->count : 0, led);
+        if (headerLine > 0) fcChunkMarkLine(c, inner->chunk, CurrentSourceIndex(inner), headerLine);
         skip = SkipBegin(inner, RP_None, 0);
         EmitCopyArgsPrefix(inner, baseCopyMask);
         E_op(inner, OP_ConstructBase);
@@ -3093,49 +3177,14 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         E_u8(inner, baseArgs ? baseArgs->count : 0);
         E_op(inner, OP_Pop);
         SkipStop(inner, skip); SkipTo(inner, skip);
-    }
+    } else lead = EmitLead(cm, inner, rc, ctor, 0, led);
     fieldsMayBeTouched = rc->base != NULL;
     for (i = 0; i < rc->fieldNames->count; i++) {
-        const char* fieldName = (const char*)rc->fieldNames->items[i];
-        FcProto* initProto = (FcProto*)rc->fieldInits->items[i];
-        FcConst* constant;
-        int protoIdx;
-        if (TryGetConstantInitializer(initProto, &constant)) {
-            if (!fieldsMayBeTouched && constant->kind == CK_Undefined) continue;
-            {   /* (a `defined` object field without a first value: the constructor sets it - definedfields.c. An undefined is never stored in it) */
-                const FcConst* first;
-                if (constant->kind == CK_Undefined && FieldNeverUndefined(inner, rc, fieldName, &first) && first == NULL) continue;
-            }
-            EmitLoadConst(inner, constant);
-            EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
-            E_op(inner, OP_SetFieldOnThis);
-            E_u16(inner, E_str(inner, fieldName));
-            continue;
-        }
-        protoIdx = fcChunkAddProto(c, inner->chunk, initProto);
-        {   /* (a first value that does not fit and is resumed, SPEC 7.5: a field that is never undefined has the first value of its type - stored before; where there is none, it throws again) */
-            const FcConst* first = NULL;
-            bool needs = cm->sh->rr->resumeTypes && FieldNeverUndefined(inner, rc, fieldName, &first);
-            if (first != NULL) {
-                EmitLoadConst(inner, (FcConst*)first);
-                EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
-                E_op(inner, OP_SetFieldOnThis);
-                E_u16(inner, E_str(inner, fieldName));
-            }
-            skip = SkipBegin(inner, needs && first == NULL ? -1 : RP_None, 0);
-        }
-        E_op(inner, OP_LoadThis);
-        E_op(inner, OP_CallProtoWithThis);
-        E_u16(inner, protoIdx);
-        E_u8(inner, 0);
-        (void)E_here(inner);
-        EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
-        E_op(inner, OP_SetFieldOnThis);
-        E_u16(inner, E_str(inner, fieldName));
-        SkipStop(inner, skip); SkipTo(inner, skip);
-        fieldsMayBeTouched = true;
+        const FcFieldDecl* fd = FieldDeclOf(rc, (const char*)rc->fieldNames->items[i]);
+        if (fd != NULL && ((cm->sh->rr->leadInits && fcDictHas(cm->sh->rr->leadInits, fd)) || (fd->initializer == NULL && fcDictHas(led, fd->name)))) continue;   /* (EmitLead) */
+        EmitFieldInit(cm, inner, rc, i, &fieldsMayBeTouched);
     }
-    if (ctor) for (i = 0; i < ctor->body->statements->count; i++) CompileStmt(inner, (FcStmt*)ctor->body->statements->items[i]);
+    if (ctor) for (i = lead; i < ctor->body->statements->count; i++) CompileStmt(inner, (FcStmt*)ctor->body->statements->items[i]);
     EmitLoadConst(inner, fcMakeUndefined(c));
     E_op(inner, OP_Return);
     proto = fcProtoNew(c, inner->chunk, ctor ? ctor->params->count : 0, access, ctor ? CompileParamDefaults(cm, rc, ctor->params) : fcListNew(c), false);

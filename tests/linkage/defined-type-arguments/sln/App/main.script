@@ -6,8 +6,16 @@ print(b.Try())
 print(Type.Of(b).Name)
 int u
 try { b.Put(u) } catch (e) { print(e.Message) }
-var d = new Reader.Box<defined Reader.Dog>()
+class Kennel : Reader.Full<defined Reader.Dog> {
+    public defined Reader.Dog other = new Reader.Dog()
+    public defined Reader.Dog given
+    construct(Reader.Dog a, Reader.Dog b) : base(a) { this.given = b }
+    public override undefined Seen() { print(this.v.name + " " + this.other.name + " " + this.given.name) }
+}
+var rex = new Reader.Dog()
+var d = new Reader.Full<defined Reader.Dog>(rex)
 print(d.Get().name)
+new Kennel(rex, rex)
 print(d.Try())
 var p = new Reader.Box<int>()
 print(p.v)

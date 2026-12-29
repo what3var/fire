@@ -7994,10 +7994,10 @@ FIRE_COLD FIRE_FN void guardNativeFailed(Value v, const char* declared, const ch
 /* `any[]`: an array without an element type, and no other (an `int[]` is no `any[]`) */
 FIRE_FN bool arrIsAny(Value v) { return v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed; }
 
-/* A `T v` without a value whose type argument is `defined N`, and N has no first value (no constructor without parameters, an interface) */
+/* A `T v` without a value whose type argument is `defined N`: an object has no first value */
 FIRE_COLD FIRE_FN void fireNoFirstValue(const char* targ) {
     char text[400];
-    snprintf(text, sizeof text, "A variable of a type parameter that is '%s' starts with a value, and there is none to start with (no constructor without parameters): give it one, or declare it 'undefined T'.", targ);
+    snprintf(text, sizeof text, "A variable of a type parameter that is '%s' starts with a value, and an object has none to start with: give it one, or declare it 'undefined T'.", targ);
     fireError("ArgumentException", text);
 }
 

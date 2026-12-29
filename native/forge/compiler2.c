@@ -364,12 +364,6 @@ static void CompileExprIn(FcComp* cm, FcExpr* expr) {
         }
         else CompileExprCore(cm, expr);
         made = CH_->len;
-        if (rr->lateReads && fcDictTry(rr->lateReads, expr, &demand)) {   /* (a `defined` object field that may be read too early: definedfields.c) */
-            fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
-            E_op(cm, OP_GuardTopType);
-            E_u16(cm, E_str(cm, FC_UNSET_SPEC));
-            E_u16(cm, E_str(cm, (const char*)demand));
-        }
         if (rr->widenChars && fcDictHas(rr->widenChars, expr)) EmitCoerceTypeStatic(cm, TAG_Int);   /* (a char into an int: its code) */
         if (rr->wordLiterals && fcDictHas(rr->wordLiterals, expr)) { E_op(cm, OP_ConvertWidth); E_u8(cm, 0); E_u8(cm, 8); }   /* (`word h = 2^63`: the word of the bits) */
         if (rr->checkWidths && fcDictTry(rr->checkWidths, expr, &demand)) {   /* (a value of type any into an element of a width: it must fit) */

@@ -13,6 +13,8 @@ class Shelf<T> {
   public undefined T Opt(int i) { if (i < this.o.Count) { return this.o[i] }
  return undefined }
   public T prop { get; set; } }
+class Held<T> { public T prop { get; set; }
+  construct(T x) { this.prop = x } }
 class Sp<T> {
   public string Put(T x) { return "generic " + x }
   public string Put<int>(int x) { return "int " + x } }
@@ -43,7 +45,8 @@ Shelf<defined Col> tc = new Shelf<defined Col>()
 print(tc.prop)
 Shelf<defined float:m> tm = new Shelf<defined float:m>()
 print(tm.prop)
-Shelf<defined Pair<int, defined string>> tp = new Shelf<defined Pair<int, defined string>>()
+Pair<int, defined string> pair = new Pair<int, defined string>()
+Held<defined Pair<int, defined string>> tp = new Held<defined Pair<int, defined string>>(pair)
 print(tp.prop.Show())
 any tpp = tp.prop
 print(tpp is of Pair<int, defined string>)

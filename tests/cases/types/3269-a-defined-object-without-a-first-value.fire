@@ -12,4 +12,4 @@ class Dog { }
 interface I { }
 class Im { public defined I i }
 class V { public defined any x }
-//# name: a defined object without a first value: no constructor without parameters, an interface, a class that contains itself
+//# name: a defined object needs a value: a field, a property, a static field, a `T v` of a type argument

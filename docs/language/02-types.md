@@ -118,8 +118,7 @@ try { Stats.Mix(missing, 1) } catch (ArgumentException e) { print(e.Message) }  
 
 - `undefined` going in is an `ArgumentException`, everything else is checked as above (a value of an enum becomes its number, as in every `int`).
 - A field or variable declared `defined` without an initializer starts at zero (in its unit), `false`, the word 0 or the char 0.
-- A class or an interface (`defined Dog pet`) has no zero: `new Dog()`, or what the constructor sets. The constructor must set the field before it reads it or returns - else it
-  is the error `TC069`. If a method it calls reads the field too early, that is an `ArgumentException`. Numbers, strings and enums have their first value from the start.
+- A class or an interface (`defined Dog pet`) has no zero. A field needs an initializer, or every constructor sets it in its first statements, see below.
 - `undefined` as an initializer or a default value is an error, and so is a constant that never fits (`byte b = 300`, `F(byte a = 300)`).
 - `defined int x = u ? 1 : 2` is an error where `u` may be `undefined`: write `(u ?? false) ? 1 : 2`.
 - A method declared `defined int` must return a number on every path: the end of its body (which would return `undefined`) is the exception.
@@ -156,7 +155,7 @@ class Dog {
 class Owner {
     public defined string Label                   // starts at ""
     public defined Color Favourite                // starts at the first value: Red
-    public defined Dog Pet                        // no zero: every constructor sets it
+    public defined Dog Pet                        // no zero: every constructor sets it first
     construct(Dog d) { this.Pet = take d }
 }
 var o = new Owner(new Dog("Rex"))
@@ -166,10 +165,10 @@ try { o.Pet = nothing } catch (ArgumentException e) { print(e.Message) }   // Fi
 ```
 
 - A `defined string` starts at `""`, a `defined` enum at its first value.
-- An object starts at `new Dog()`: a field (also a static one) or an auto property without an initializer, when the class has a constructor without
-  parameters. When it has none, as `Dog` above, the field needs an initializer, or **every constructor** of its class sets it as one of its statements
-  (`this.pet = d`, `if (this.pet = try take d)`) - not inside a branch or a loop. Otherwise the program does not compile; neither does a class that
-  would contain itself that way (`class Node { defined Node next }`). A local variable always needs its value (`defined Dog d` alone is an error).
+- An object has no first value. A field or an auto property needs an initializer, or **every constructor** sets it in its first statements (`this.pet = d`, `pet = try take d`);
+  a static field and a local variable need their value. Otherwise the program does not compile.
+- The initializers of these fields and those first statements run **before the constructor of the base class**. From then on the field always holds an object, whoever
+  looks: also a method that the base class calls. In return they cannot use the object itself (`this`, a field, a method that is not static).
 - In front of a type argument it says it of what the object holds: a `List<defined int>` has no undefined elements
   ([Generics](09-interfaces-and-generics.md#defined-and-undefined-with-type-arguments)).
 - `defined any`, `defined var` and a lambda are errors (they name no type). Overloads do not
@@ -246,7 +245,6 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC019` / `TC020` | a `var` whose type is not known / was found late or is `any` (see [Basics](01-basics.md#variables)) |
 | `TC021` | a compound assignment of an `int[64]` value cut into a narrower program `int` (`#intwidth 32`) |
 | `TC022` | a value that may be `undefined` goes where `defined` is declared |
-| `TC069` | a `defined Dog` field is read before the constructor has set it, or the constructor returns before (an error) |
 | `TC074` | a private field has the name of a private field of a base class: these are two fields (always a warning; see [Classes](08-classes.md)) |
 | `TC023` / `TC024` | a lambda or a `fire` block copies a local without `taking`/`handover` / `take` into such a copy (see [Lambdas](12-lambdas.md#captured-values)) |
 | `TC025` | `x??.name` where the type proves the member is never there (an error) |

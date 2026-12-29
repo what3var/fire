@@ -1,4 +1,4 @@
-title: Defined type arguments over the boundary of modules - a Box<defined int>, a Box<defined Dog> and a List<defined int> of a library: the first value of its T, what goes in is checked, 'undefined T', 'is of' (static, shared, FIRE_MODULES=1)
+title: Defined type arguments over the boundary of modules - a Box<defined int>, a Full<defined Dog> (its constructor sets the object before anybody looks, also below a class of the program) and a List<defined int> of a library: the first value of its T, what goes in is checked, 'undefined T', 'is of' (static, shared, FIRE_MODULES=1)
 # (the type arguments of the program had no first values, as only the library asks for them: the flags of the modules MF_FirstValue and MF_DefinedParts)
 needs: gcc
 env FIRE_NATIVE_CACHE=$OUT/cache

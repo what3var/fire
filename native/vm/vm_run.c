@@ -4295,38 +4295,12 @@ static void vmRun(Vm* vm, int32_t base) {
             const char* param = KNAME(U16(ip));
             TArgs ta = vmTArgsOf(vm, fr, NULL, param);
             const char* targ = ta && ta[0] ? ta[0]->display : NULL;
-            VmClass* c = NULL;
-            VmProto* ctor;
             Value v;
             ip += 2;
             SYNC();
             if (!targ || targ[0] != '!') { PUSH(Undef()); break; }
             if (vmFirstPlain(vm, targ + 1, &v)) { PUSH(v); break; }
-            {
-                VmTText x;
-                vmTTextSplit(targ + 1, strlen(targ + 1), &x);
-                c = vmTTextClass(vm, &x);
-                ctor = c ? vmFindCtorEx(vm, c, 0, sp, NULL) : NULL;
-                if (!ctor || vmProtoAccess(ctor) != 0) { char shown[300]; vmTArgDisplay(targ, shown, sizeof shown); fireNoFirstValue(shown); RAISE(0, Undef()); }
-                v = newObject(c->id, c->nlayout, &fr->scope->temp);
-                if (FIRE_UNLIKELY(c->flags & VC_ACTOR)) markActor(v);
-                if (x.n) {
-                    const TArg* items[16];
-                    int k;
-                    for (k = 0; k < x.n; k++) items[k] = vmTTextIsAny(x.arg[k], x.argLen[k]) ? NULL : vmTArgNamed(vm, vmIntern(prog, x.arg[k], x.argLen[k]));
-                    objSetTArgs(asObj(v), internTArgsN(items, (uint32_t)x.n));
-                }
-            }
-            vmPushCall(vm, ctor, 0, 0, v, FR_CTOR);
-            if (c->flags & VC_RECORD) {
-                RecInit* ri = (RecInit*)fire_malloc(sizeof(RecInit));
-                if (!ri) outOfMemory();
-                ri->o = asObj(v); ri->next = g_recInit; g_recInit = ri;
-                vm->frames[vm->nframes - 1].recInit = ri;
-            }
-            if (g_unwind.active) goto unwind;
-            RELOAD();
-            break;
+            { char shown[300]; vmTArgDisplay(targ, shown, sizeof shown); fireNoFirstValue(shown); RAISE(0, Undef()); }   /* (an object has none) */
         }
         case OP_RecordCheck: { uint32_t m = *ip++; SYNC(); if (m == 1) recordRequire(sp[-1]); else (void)recordCheckV(sp[-1]); CHECK(); break; }
         case OP_InitNext: vm->initNext = true; break;

@@ -496,8 +496,8 @@ try { l.Add(unknown) } catch (e) { print(e.Message) }   // Parameter 'value' is 
 
 The compiler warns at `l.Add(unknown)` already (`TC022`; with `#strict` an error). `List<defined int>` and `List<int>` are two types that do not go into
 each other; a method that only reads takes both as an `IEnumerable<int>` or an `IReadOnlyList<int>`, and `copy!List<defined int> l` makes one of the other. In a
-generic class a field `T v` without a value starts at the first value of the type: a `Box<defined int>` at 0, a `Box<defined Dog>` at `new Dog()` (`Dog` needs a
-constructor without parameters for that), a `Box<int>` at `undefined`.
+generic class a field `T v` without a value starts at the first value of the type: a `Box<defined int>` at 0, a `Box<int>` at `undefined`. An object has no
+first value: a `Box<defined Dog>` compiles only when `Box` gives the field an initializer, sets it in the first statements of every constructor or declares it `undefined T v`.
 
 In front of an array type `defined` speaks of the elements, as in `defined int a[]`: a `List<defined int[]>` holds arrays without undefined elements.
 
