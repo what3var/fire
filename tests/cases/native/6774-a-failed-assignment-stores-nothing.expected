@@ -67,9 +67,11 @@ local -= 8
   Type Array is not numeric.
 element *= 2
   Field 'n' is an int, not Array.
-with 1
+  Field access on a value of type Undefined which is not an object.
+with undefined
   Field 'n' is an int, not Array.
-any with 1
+  Field access on a value of type Undefined which is not an object.
+any with undefined
   Variable 'local' is an int, not Array.
-two in one undefined 8
+two in one 1 8
 end

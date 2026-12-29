@@ -2423,7 +2423,7 @@ static void SettleResumes(FcTC* t, FcResolveResult* rr) {
     }
     if (any) return;
     rr->usesResume = false;
-    rr->resumeTypes = rr->resumeDefined = rr->resumeThrows = NULL;
+    rr->resumeTypes = rr->resumeThrows = NULL;
 }
 static void fcNoteExprType(FcTC* t, FcExpr* expr, const FcST* type) {
     void* use;

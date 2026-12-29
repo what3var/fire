@@ -90,7 +90,6 @@ typedef struct FcResolveResult {
     FcDict* resumeTypes;           /* Expr* -> FcResumePlace*: the type of what the expression gives, where one that throws may be resumed (SPEC 7.5);
                                     * NULL: the program has no `resume` */
     FcDict* resumeThrows;          /* Expr* -> FcResumePlace*: ... of the declaration, the field, the element an expression goes into that throws as a branch (`byte b = x ?? throw e`) */
-    FcDict* resumeDefined;         /* Expr*: a number with a unit check that goes into a `defined` declaration (as resumeTypes) */
     FcDict* foreachRaw;            /* FcForeachStmt* -> FcForeachRaw*: the array is read by an index, without an enumerator */
     FcDict* fixedCoercions;        /* Expr* -> FcFixedCoercion* */
     FcDict* overloadHints;         /* Expr* -> fc8 */
@@ -842,7 +841,7 @@ static void fcResolveResumes(FcCtx* c, FcResolveResult* res) {
     res->resumeUses = NULL;
     if (res->usesResume) return;
     res->usesResume = true;
-    res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeDefined = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR);
+    res->resumeTypes = fcDictNew(c, FC_KEY_PTR); res->resumeThrows = fcDictNew(c, FC_KEY_PTR);
 }
 
 /* (a static member of this name is no exception's: `Downloads.CanResume`) */

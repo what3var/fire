@@ -489,7 +489,7 @@ static FgStep xCheckUnit(FgSC* x) {
     if (((streq0(unitText, "unitless") && IsNum(BK(d - 1))) || ((streq0(unitText, "#unitless") || streq0(unitText, "#any")) && BK(d - 1) == KindFloat) || (streq0(unitText, "any") && IsNum(BK(d - 1))))
         && IsNullable(Ty(d - 1)) && (Ty(d - 1) & TypeNone) == 0 && (UnitOfType(Ty(d - 1)) == 0 || fcEndsWith(unitText, "any"))) { g->kindsKept = true; return Next(); }
     cu = f->indexOf[ins->addr] - 1;
-    if (!(g->stepPlace && g->stepPlace->kind == RP_Past) && d - 1 < 64 && st->alias[d - 1] && cu + 2 < f->decoded.n && f->decoded.p[cu + 1].op == OP_StoreLocal && f->decoded.p[cu + 2].op == OP_Pop
+    if (!(g->stepPlace && g->stepPlace->kind == RP_Skip) && d - 1 < 64 && st->alias[d - 1] && cu + 2 < f->decoded.n && f->decoded.p[cu + 1].op == OP_StoreLocal && f->decoded.p[cu + 2].op == OP_Pop
         && !fgISetHas(g->c, f->targets, f->decoded.p[cu + 1].addr) && !fgISetHas(g->c, f->targets, f->decoded.p[cu + 2].addr)) {
         const char* checkedVar = st->alias[d - 1];
         const FgInstr* back = &f->decoded.p[cu + 1];

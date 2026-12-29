@@ -1,9 +1,9 @@
-// a cast that failed and was resumed gives undefined: the object behind `??` belongs to the variable it goes into, as `P a = new P()` does
+// a cast that failed behind `catch` gives undefined: the object behind `??` belongs to the variable it goes into, as `P a = new P()` does
 any bad = "text"
 class P { public string name = "?"
   construct(string n) { this.name = n }
   destruct() { print("  gone " + this.name) } }
-class H { public P p = bad!P ?? new P("f")
+class H { public P p = catch bad!P ?? new P("f")
   public int k = 1 }
 any big = 300
 class S { public int[8] s = 1
@@ -14,23 +14,23 @@ class S { public int[8] s = 1
   public int plain = 1 }
 P gp = undefined
 class T {
-    public static P Give(P mine) { return bad!P ?? mine }
+    public static P Give(P mine) { return catch bad!P ?? mine }
     public static undefined Take(P p) { print("  in " + p.name) }
     public static int Two(P p, P q) { return p.name.Length + q.name.Length }
     public static undefined Local(string n) {
-        try { P a = bad!P ?? new P(n); print("  after the statement " + a.name)
-              { P b = bad!P ?? new P(n); print("  inner " + b.name) }
+        try { P a = catch bad!P ?? new P(n); print("  after the statement " + a.name)
+              { P b = catch bad!P ?? new P(n); print("  inner " + b.name) }
               print("  still " + a.name) } catch (Exception e) { e.resume() }
         print("left") }
     public static undefined Outer(string n) {
         P a = undefined
-        try { { a = bad!P ?? new P(n); print("  set " + a.name) }
+        try { { a = catch bad!P ?? new P(n); print("  set " + a.name) }
               print("  outside " + a.name) } catch (Exception e) { e.resume() }
         print("  behind the try " + a.name) }
-    public static undefined Global(string n) { try { gp = bad!P ?? new P(n); print("  set " + gp.name) } catch (Exception e) { e.resume() } }
+    public static undefined Global(string n) { try { gp = catch bad!P ?? new P(n); print("  set " + gp.name) } catch (Exception e) { e.resume() } }
     public static undefined Loop() {
-        for (int i = 0; i < 3; i++) { try { P a = bad!P ?? new P("" + i); print("  round " + a.name) } catch (Exception e) { e.resume() } } }
-    public static undefined Kept(P mine) { try { P a = bad!P ?? mine; print("  kept " + a.name) } catch (Exception e) { e.resume() }
+        for (int i = 0; i < 3; i++) { try { P a = catch bad!P ?? new P("" + i); print("  round " + a.name) } catch (Exception e) { e.resume() } } }
+    public static undefined Kept(P mine) { try { P a = catch bad!P ?? mine; print("  kept " + a.name) } catch (Exception e) { e.resume() }
         print("  still there " + mine.name) }
 }
 print("local"); T.Local("a")
@@ -38,8 +38,8 @@ print("outer"); T.Outer("o")
 print("global"); T.Global("g"); print("  global " + gp.name)
 print("loop"); T.Loop()
 print("kept"); P mine = new P("mine"); T.Kept(mine)
-print("parameter"); try { T.Take(bad!P ?? new P("p")) } catch (Exception e) { e.resume() }
-print("parameters"); try { int n = T.Two(bad!P ?? new P("pq"), bad!P ?? new P("pq")); print("  " + n) } catch (Exception e) { e.resume() }
+print("parameter"); try { T.Take(catch bad!P ?? new P("p")) } catch (Exception e) { e.resume() }
+print("parameters"); try { int n = T.Two(catch bad!P ?? new P("pq"), catch bad!P ?? new P("pq")); print("  " + n) } catch (Exception e) { e.resume() }
 print("result"); try { P r = T.Give(mine); print("  got " + r.name) } catch (Exception e) { e.resume() }
 print("field"); try { H h = new H(); print("  has " + h.p.name); delete h; print("  deleted") } catch (Exception e) { e.resume() }
 print("text"); try { any none = undefined; defined string t = none; print("  " + t) } catch (Exception e) { e.resume() }

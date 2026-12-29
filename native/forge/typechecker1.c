@@ -2174,7 +2174,6 @@ static void CheckUnitAssignable(FcTC* t, const FcST* value, const FcST* target, 
             ReportError(t, TC_RawUnitCode, TF(t, "A value in '%s' cannot be stored in %s of type '%s': 'byte' and 'word' are raw data without a unit (take the number with '::unitless')", UnitText(t, value->unit), what, S_(t, target)), line);
         return;
     }
-    if (valueExpr != NULL && t->rr->resumeDefined && target->nul == NUL_Defined) fcSetAdd(t->rr->resumeDefined, valueExpr);
     if (valueExpr != NULL && target->kind == STK_Float && (stIsDynamic(value) || value->kind == STK_Int || value->kind == STK_Word))
         fcDictPut(t->rr->unitChecks, valueExpr, (void*)"#any");
     if (valueExpr != NULL && stIsNumber(target) && target->unit && fcUIsUnitless(target->unit) && !target->unitIsDimension

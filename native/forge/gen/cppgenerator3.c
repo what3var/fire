@@ -309,7 +309,7 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
 #define StubBase 100000   /* (the number of the first stub; the exits are below it) */
 static void StubsText(FgOut* o, FcBuf* out, bool take);
 static bool StubEndAt(const char* s, const char* end);
-static void StubsNoCut(FgOut* o, const char** ls, int n, bool* cut);
+static void StubsNoCut(FgOut* o, const char** ls, int n, bool* cut, const int* labelDef, int maxLabel);
 static void StubsOfPart(FgFunc* f, const char* from, const char* to, FcBuf* out);
 static void Landing(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals);
 static void LeaveCatchScope(FgGen* g, FgFunc* f, FgRegion* r, FcDict* locals, FgEmit* e);
@@ -558,7 +558,7 @@ static FcList* SplitParts(FgGen* g, FgFunc* f) {
         if (labelDef[k] < 0) { if (labelHi[k] >= 0) ok = false; continue; }
         for (i = labelLo[k] + 1; i <= labelHi[k]; i++) cut[i] = false;
     }
-    if (ok && f->root->stubs) StubsNoCut(f->root, ls, n, cut);
+    if (ok && f->root->stubs) StubsNoCut(f->root, ls, n, cut, labelDef, maxLabel);
     /* a statement with a return (over several lines: up to the cut after it) stays in the function */
     for (i = 0; i < n && ok; i++)
         if (barrier[i]) {
@@ -2122,8 +2122,9 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     }
     for (k = 0; k < result.extraCount; k++) fgFlowClearTypes(result.extra[k].state, 0);
     if (result.fallsThrough && chunk->typeNoteCount > 0 && TypesHold) RefineByNote(g, f, chunk, ins, st, sb);
-    if (ResumeOn && result.fallsThrough) PastEnds(g, f, chunk, ins, st, &line);
-    if (ResumeOn) StubsEnd(g, f, chunk, ins, st, sb, locals, stubs, pre, &result);
+    if (ResumeOn && result.fallsThrough) PlaceEnds(g, f, chunk, st, &line);
+    if (ResumeOn) StubsEnd(g, f, chunk, st, sb, locals, stubs, &result);
+    if (pre) SkipEdge(g, f, pre, st, &result);
     return result;
 }
 

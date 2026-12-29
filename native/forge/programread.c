@@ -217,6 +217,7 @@ static FcChunk* prChunkRef(FcPfReader* r) {
                 const uint8_t* b = k->code + k->len + i * 11 + 1;
                 FcResumeAt* p = (FcResumeAt*)fcAlloc(r->c, sizeof *p);
                 p->from = b[0] | (b[1] << 8); p->to = b[2] | (b[3] << 8); p->kind = b[4]; p->pops = b[5]; p->index = b[6] | (b[7] << 8); p->slot = b[8] | (b[9] << 8);
+                if (p->kind == RP_Past) PR_FAIL(r, "The program file was made by an older forge that goes on differently after a `resume` - build it again.");
                 fcListAdd(r->c, k->resumePlaces, p);
             }
         }

@@ -344,14 +344,18 @@ Tabelle **hinter** dem Code des Chunks, in Einträgen von der Form eines Befehls
 
 * **von, bis**: die Operationen, die an einer Adresse in (von, bis] enden. Es gilt der erste Eintrag, der passt.
 * **Index**: die Konstante, die die Stelle bekommt; 65534: `undefined`; 65535: kein Wert.
-* **Art 0, Wert**: die **Operanden** gehen vom Stapel (254: `ForeachItem`, die Schleife macht mit dem nächsten Element weiter), die Konstante tritt an ihre Stelle.
+* **Art 5, Anweisung** (Stufe 22): ein Fehler der Laufzeit verlässt seine ganze Anweisung. Auf dem Stapel bleiben die **Operanden**, die unter ihr liegen (die der Schleifen und `finally`-Blöcke um sie herum, gezählt ab dem Frame; ein
+  `catch`-Block hat einen eigenen), die Konstante kommt darauf, und es geht an der Adresse **Slot** weiter. Dort liegen dieselben Scopes wie am Anfang der Anweisung. Ein Teil, der sich selbst wieder abmelden muss (`catch Ausdruck`,
+  `await ... until`, `dedicated`), hat eine eigene Stelle: ein Stück Code dahinter meldet ihn ab und springt hinter die Anweisung.
+* **Art 0, Wert**: ein `throw` als Ausdruck, ein Element eines `foreach`, die Prüfung eines Parameters: die **Operanden** gehen vom Stapel (254: `ForeachItem`, die Schleife macht mit dem nächsten Element weiter), die Konstante
+  tritt an ihre Stelle.
 * **Art 1, Variable**: die Prüfung eines Parameters; die lokale Variable **Slot** bekommt die Konstante.
-* **Art 2, dahinter**: eine Prüfung einer Zuweisung oder ihr Speichern. Nichts wird gespeichert, es geht an der Adresse **Slot** weiter, hinter der Zuweisung; die Konstante ist ihr Wert.
+* **Art 2, dahinter**: nur in Dateien der Stufen 18 bis 21: eine Prüfung einer Zuweisung oder ihr Speichern, es ging an der Adresse **Slot** weiter. Die VM führt sie noch aus, `forge` übersetzt sie nicht mehr in C.
 * **Art 3, noch einmal**: die Stelle braucht einen Wert, und ihr Typ hat keinen. Dieselbe Ausnahme wird dort noch einmal geworfen; diese kann nicht fortgesetzt werden.
-* **Art 4, Setter**: die Prüfungen der Parameter eines Setters oder von `operator[](i, v)`. Der Setter läuft nicht, sein Aufruf endet, und es gilt die Stelle der Zuweisung, die ihn aufgerufen hat (Art 2).
+* **Art 4, Setter**: die Prüfungen der Parameter eines Setters oder von `operator[](i, v)`. Der Setter läuft nicht, sein Aufruf endet, und es gilt die Stelle der Anweisung, die ihn aufgerufen hat.
 
 Eine Operation ohne Eintrag macht hinter sich weiter. Die VM sucht die Stelle nur, wenn eine Ausnahme fortgesetzt wurde (`vmResumedPlace`): der Wurf kommt mit dem Zustand `UW_RESUMED` zurück, den die Abfrage
-hinter der Operation ohnehin sieht. Der Generator schreibt für jede Stelle ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt (`native/forge/gen/resumed.c`).
+hinter der Operation ohnehin sieht. Der Generator schreibt dafür ein Stück Code ans Ende der Funktion, zu dem dieselbe Abfrage springt, eines je Anweisung (`native/forge/gen/resumed.c`).
 
 ## 9. Sichere Punkte
 
@@ -582,6 +586,7 @@ Die Datei trägt zwei Nummern:
 | 19 | `LongLiterals` | `ArrayLiteralPart`: Array-Literale mit mehr als 4096 Werten |
 | 20 | `WideArrays` | Bit 6 der Datei: Längen von Arrays, Puffern und Strings sind breiter als `int` ([SPEC 8.2.3](SPEC.md#823-width-of-arrays-arraywidth)); `__SbCall` 6: der Puffer eines `StringBuilder` in einem Programm mit 16-Bit-`int` |
 | 21 | `ResourceStreams` | `__ResourceCall` 5 (eine Ressource nach ihrem Namen) und 6 (ein Stück einer Ressource in einen Puffer): `Resource.Find`, `Resource.Open` |
+| 22 | `ResumeSkips` | `ResumeAt` der Art 5: nach einem Fehler der Laufzeit überspringt `resume` die ganze Anweisung (SPEC 7.5) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

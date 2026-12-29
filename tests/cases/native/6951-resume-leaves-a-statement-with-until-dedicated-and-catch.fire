@@ -1,0 +1,26 @@
+// The parts of a statement that have to be left themselves when an error that is resumed leaves it: `await ... until` lets go of its limit of time, `await dedicated` of its thread,
+// a `catch` in front of an expression is not asked any more - also one in the other, and in a loop that would pile them up.
+#import "time"
+class Box { public int N }
+class W {
+    public static int Slow(int ms, int n) { Sleep(ms * 1ms); return n }
+    public static int Sum(int a, int b) { return a + b }
+}
+Box n
+int errors = 0
+try {
+    print("until " + await W.Slow(1, n.N) until 5s)
+    for (int i = 0; i < 300; i++) { int x = 1; x = await W.Slow(1, n.N) until 20ms; if (x != 1) { print("no") } }
+    Sleep(40ms)
+    print("behind the limit " + await W.Slow(1, 2) until 5s)
+    print("dedicated " + await dedicated W.Sum(1, n.N))
+    print("dedicated " + await dedicated W.Sum(1, 2))
+    for (int i = 0; i < 300; i++) { int y = 1; y = catch IndexOutOfBoundsException catch DestroyedException n.N ?? 5; if (y != 1) { print("no") } }
+    print("both " + (catch IndexOutOfBoundsException await W.Slow(1, n.N) until 5s) + " no")
+    string text = "abc"
+    text = catch DestroyedException text.Substring(9); print(text)   // (the `return` inside of Substring was left: it gives undefined)
+    text = catch text.Substring(9) ?? "short"; print(text)
+} catch (Exception e) { if (e.Message.StartsWith("Field")) { errors++ } else { print("  ! " + e.Message) }; e.resume() }
+print("errors " + errors)
+try { throw new Exception("over") } catch (Exception e) { print(e.Message) }
+//# name: Resume: a statement with `until`, `dedicated` or `catch` is left whole

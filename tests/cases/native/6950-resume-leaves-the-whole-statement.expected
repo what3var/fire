@@ -1,0 +1,96 @@
+  ! Field access on a value of type Undefined which is not an object.
+  ! Field access on a value of type Undefined which is not an object.
+x 4
+  ! Division by zero.
+x 4
+  ! Division by zero.
+N 5
+  ! Field access on a value of type Undefined which is not an object.
+  ! Array index 7 out of range (length 3).
+  ! Field access on a value of type Undefined which is not an object.
+arr 2
+  ! Field access on a value of type Undefined which is not an object.
+fresh undefined
+  ! Field access on a value of type Undefined which is not an object.
+seen True
+  ! Field access on a value of type Undefined which is not an object.
+sure 0
+  ! Field access on a value of type Undefined which is not an object.
+  ! Field access on a value of type Undefined which is not an object.
+  ! Field access on a value of type Undefined which is not an object.
+gone 1
+  ! Field access on a value of type Undefined which is not an object.
+gone 2
+gone 3
+then 3
+  ! Division by zero.
+gone 4
+  ! Field access on a value of type Undefined which is not an object.
+gone 5
+  ! Field access on a value of type Undefined which is not an object.
+  ! Field access on a value of type Undefined which is not an object.
+  ! Field access on a value of type Undefined which is not an object.
+text undefined
+  ! Field access on a value of type Undefined which is not an object.
+num 0
+  ! Field access on a value of type Undefined which is not an object.
+branch undefined
+  ! Field access on a value of type Undefined which is not an object.
+base undefined ok
+W 1
+  ! Field access on a value of type Undefined which is not an object.
+  ! 300 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+init True 7 True
+  ! Field access on a value of type Undefined which is not an object.
+lam True
+caught 9
+  ! Field access on a value of type Undefined which is not an object.
+not caught 9
+  ! Field access on a value of type Undefined which is not an object.
+gone 6
+not caught 9
+  ! 'Do' (1 argument(s)) is not a known built-in method on a value of type Undefined.
+  ! Field access on a value of type Undefined which is not an object.
+do 2
+  ! Field access on a value of type Undefined which is not an object.
+  ! Field access on a value of type Undefined which is not an object.
+x 9
+  ! Field access on a value of type Undefined which is not an object.
+step 0
+  ! Division by zero.
+step 2
+  ! Division by zero.
+  ! Field access on a value of type Undefined which is not an object.
+  ! Type Undefined is not numeric.
+  ! Field access on a value of type Undefined which is not an object.
+gone 20
+do 1
+  ! Field access on a value of type Undefined which is not an object.
+gone 21
+  ! Field access on a value of type Undefined which is not an object.
+  ! Field access on a value of type Undefined which is not an object.
+b 10
+  ! Field access on a value of type Undefined which is not an object.
+  ! Field access on a value of type Undefined which is not an object.
+a 1
+  ! Field access on a value of type Undefined which is not an object.
+b 10
+  ! Field access on a value of type Undefined which is not an object.
+  ! Field access on a value of type Undefined which is not an object.
+a 2
+  ! Field access on a value of type Undefined which is not an object.
+h 5
+  ! Field access on a value of type Undefined which is not an object.
+h 6
+  ! Field access on a value of type Undefined which is not an object.
+x 3
+  ! Field access on a value of type Undefined which is not an object.
+h 5
+  ! Field access on a value of type Undefined which is not an object.
+h 6
+  ! Field access on a value of type Undefined which is not an object.
+x 3
+end
+f1
+g1
+  ! Field access on a value of type Undefined which is not an object. False

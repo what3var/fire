@@ -220,37 +220,39 @@ try {
 `resume` takes no argument: `e.resume(8080)` is the error `TC002`. It is a method of `Exception` (and of every `IException`); on a value whose type is known and is
 no exception (`"text".resume()`) it is the error `TC008`, through `any` it is looked up at run time. A handler can also pass `e` to another method that resumes.
 
-**`throw` as an expression** gives `undefined` then, and so does **an operation of the runtime** that failed. `??` says what to take instead:
+**An error of the runtime** - a division by zero, an index that is out of range, a member of `undefined`, a cast that fails - **leaves the whole statement**. The
+program goes on behind it, and nothing of it is half done:
 
 ```fire
-any text = "text"
 int numbers[] = [1, 2, 3]
-try {
-    print(numbers[9] ?? 7)          // 7
-    print(text!int ?? 8)            // 8
-} catch (Exception e) {
-    e.resume()
-}
-```
-
-Where the place can never be `undefined` - a `defined` variable, the result of a division - it gets the first value of its type: `0`, `""`, `false`, the first name of
-an enum. The same holds for a variable, a parameter and a result that refused their value. **An assignment that failed stores nothing**, the old value stays. So does a
-property that does not take a value: its setter does not run. An example:
-
-```fire
-byte small = 5
 int zero = 0
+int x = 4
 try {
-    small += 300                    // 305 does not fit 'byte' (0 to 255) ...
-    print(small)                    // 5
-    print(10 / zero)                // 0
+    // prints nothing
+    print("the ninth: " + numbers[9])
+    x = 10 + numbers[9]
+    print(x)                                // 4: an assignment that failed stores nothing
+    if (10 / zero > 3) { print("then") } else { print("else") }     // neither
+    while (numbers[x] > 0) { x++ }          // the loop ends
+    print("done")                           // done
 } catch (Exception e) {
-    print(e.Message)
     e.resume()
 }
 ```
 
-A class has no first value. A place that needs an object (`defined Box b = x`) therefore throws the same exception again, and **that second one cannot be
+| Statement | After the `resume` |
+|---|---|
+| `print(b.N)`, any call | is not run |
+| `x = b.N`, `x += b.N`, `b.N = f()` | the old value stays; a property that does not take a value: its setter does not run |
+| `var x = b.N` | `x` is `undefined`, or the first value of its type where it is `defined`: `0`, `""`, `false`, the first name of an enum |
+| `return b.N`, `() => b.N` | gives `undefined`, or that first value |
+| `if`, `switch`, `with` | no branch runs, nothing of the block |
+| `while`, `do`, `for`, `foreach` | the loop ends; the step of a `for` is a statement of its own |
+
+The caller of a method whose `return` failed is not left: it goes on with the `undefined` it got. **`throw` as an expression** goes on behind itself like every `throw`:
+it gives `undefined`, and the statement runs on.
+
+A class has no first value. A place that needs an object (`defined Box b = x`, the `return` of a `defined Box`) therefore throws the same exception again, and **that second one cannot be
 resumed**: `e.CanResume` is `false`, and `e.resume()` throws a `ResumeException` out of the handler. So a handler that always resumes never runs for ever.
 
 ```fire

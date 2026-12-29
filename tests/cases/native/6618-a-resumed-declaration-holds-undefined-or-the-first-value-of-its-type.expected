@@ -103,7 +103,6 @@ T int undefined
 53: Variable 'w' is of type T (P), not String.
 T P none
 55: The result of the lambda 'fl' is an int, not String.
-l int undefined
 56: Field 'n' is an int, not String.
 56: Field 'b' is an int, not String.
 56: Field 'u' is an int, not String.

@@ -4896,17 +4896,11 @@ static void vmRun(Vm* vm, int32_t base) {
 /* ---- the place that threw, when the program goes on behind it (SPEC 7.5) ---- */
 /* The place of the operation the frame is at: ResumeAt behind the code of its chunk (forge: programfile.c), NULL: it has none */
 static const uint8_t* vmResumePlaceOf(const VmFrame* f) {
-    const VmChunk* ch = f->chunk;
-    const uint8_t* end = ch->code + ch->ncode - 11;
     uint32_t n, i, at;
-    if (ch->ncode < 22 || end[0] != OP_ResumeAt || end[5] != 0xFF || end[1] || end[2] || end[3] || end[4]) return NULL;
-    n = U16(end + 7);
-    if ((n + 1) * 11 >= ch->ncode || !f->ip || f->ip < ch->code) return NULL;
-    at = (uint32_t)(f->ip - ch->code);
-    for (i = 0; i < n; i++) {
-        const uint8_t* p = end - (n - i) * 11 + 1;
-        if (U16(p) < at && at <= U16(p + 2)) return p;
-    }
+    const uint8_t* p = vmResumeTable(f->chunk, &n);
+    if (!p || !f->ip || f->ip < f->chunk->code) return NULL;
+    at = (uint32_t)(f->ip - f->chunk->code);
+    for (i = 0; i < n; i++, p += 11) if (U16(p) < at && at <= U16(p + 2)) return p;
     return NULL;
 }
 static bool fire_resumeWanted(void) {
@@ -4945,7 +4939,12 @@ static bool vmResumedPlace(Vm* vm, bool called) {
         if (slot < f->scope->hi) { Value old = f->scope->slots[slot]; f->scope->slots[slot] = v; retain(v); release(old); }
         return true;
     }
-    if (p[4] == 2) f->ip = f->chunk->code + slot;
+    if (p[4] == 5) {   /* (the statement is over: what stands on the stack below it stays) */
+        vm->sp = f->spBase + p[5];
+        pops = 0;
+        f->ip = f->chunk->code + slot;
+    }
+    else if (p[4] == 2) f->ip = f->chunk->code + slot;
     else if (pops == 0xFE) {   /* (ForeachItem: the element, and the loop goes on with the next) */
         vm->stack[vm->sp - 1].i++;
         f->ip = f->chunk->code + U16(f->ip);

@@ -3525,4 +3525,6 @@ nicht die ganze anweisung überspringen."** Vorgeschlagene Regel:
 
 **Antwort des Besitzers, 28.12.2026** (wörtlich): **"Wenn ein return-value wiederum in einer einfachen anweisung landen würde, könnten wir sie auch im ganzen überspringen. Aber der einfachheit wegen würde ich mich auch auf das
 beschriebene verhalten einlassen. Dann lass uns in zukunft die ganze anweisung überspringen"** Also: die Regel der Tabelle; die Anweisung des Aufrufers läuft mit dem `undefined` der Methode weiter. Ersetzt für Fehler der Laufzeit den Teil
-"setzen wir dann undefined oder Default wert" der Festlegung vom 27.12.2026; für `throw` ändert sich nichts. Stand: beschlossen, kommt nach dem Release ([ROADMAP 30](ROADMAP.md)).
+"setzen wir dann undefined oder Default wert" der Festlegung vom 27.12.2026; für `throw` ändert sich nichts. Stand: umgesetzt, in der VM und nativ (SPEC 7.5).
+Nach derselben Regel festgelegt: `do`/`while` und `for` enden, wenn ihre Bedingung scheitert, erster Teil und Schritt eines `for` sind eigene Anweisungen; `foreach` läuft nicht oder endet; bei `switch` (auch bei einem `case`-Wert) und
+`with` wird das Ganze übersprungen; ein Lambda aus einem Ausdruck verhält sich wie `return`; ein Argument von `: base(...)` bekommt `undefined` oder den Standardwert, denn der Konstruktor der Basisklasse muss laufen.
