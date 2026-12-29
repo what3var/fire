@@ -1203,7 +1203,6 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
             fcListAdd(c, compiled->variances, (void*)id->name);
             fcListAdd(c, compiled->variances, (void*)InterfaceRelationText(compiler, id, text));
         }
-    compiled->definedHolds = !rr->trustsLeaf;
     compiled->typesHold = rr->typeNotes != NULL;
     compiled->usesResume = rr->resumeTypes != NULL;
     return compiled;
@@ -3103,6 +3102,10 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         int protoIdx;
         if (TryGetConstantInitializer(initProto, &constant)) {
             if (!fieldsMayBeTouched && constant->kind == CK_Undefined) continue;
+            {   /* (a `defined` object field without a first value: the constructor sets it - definedfields.c. An undefined is never stored in it) */
+                const FcConst* first;
+                if (constant->kind == CK_Undefined && FieldNeverUndefined(inner, rc, fieldName, &first) && first == NULL) continue;
+            }
             EmitLoadConst(inner, constant);
             EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
             E_op(inner, OP_SetFieldOnThis);

@@ -114,7 +114,7 @@ Ein `defined`-Feld mit fester Einheit hat Art und Einheit seines Platzes ab dem 
 ### Parameter und Rückgaben als C-Typen
 
 Eine Methode mit `defined int`-, `defined float`- oder `defined word`-Parametern oder einer `defined`-Rückgabe bekommt einen C-Rumpf `fN_c` mit diesen Typen (`gen/cabi.c`). Ein direkter Aufruf geht dorthin; was die Zahl nicht beweist, prüft die Aufrufstelle. `fN` bleibt die Hülle mit Values für Weichen, Interfaces, Lambdas und Reflection.
-Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try`, Module und Debug-Builds. `trust x` lässt die Prüfung in Release weg.
+Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try`, Module und Debug-Builds. `trust x` prüft einmal an Ort und Stelle, dahinter entfällt die Prüfung.
 
 ### Kopien für Zahlen
 

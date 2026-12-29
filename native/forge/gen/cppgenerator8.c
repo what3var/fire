@@ -1512,9 +1512,15 @@ static FgStep StepCore4(FgSC* x) {
                 g->kindsKept = true;
                 return Next();
             }
-            if (Str(ins->a[0])[0] == '\x06') {   /* (a `defined` field that may have no object yet - SPEC 8.10b, the VM's GuardTopType) */
+            if (Str(ins->a[0])[0] == '\x06') {   /* (`trust x`, a `defined` field that may have no object yet - SPEC 8.10b, the VM's GuardTopType) */
                 ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Undefined)) fireError(\"ArgumentException\", %s);", S(d - 1), CString(g, Str(ins->a[1]))));
                 Check();
+                if (d <= 64 && Ty(d - 1) != TypeUnknown && Ty(d - 1) != TypeNone) {
+                    int tt = Ty(d - 1);
+                    if (BaseKindOfType(tt) == KindInt && (tt & CutBit) != 0) SetT(d - 1, (tt & ~(NullableBit | CutBit)) | NarrowBit);
+                    else SetT(d - 1, tt & ~NullableBit);
+                }
+                g->kindsKept = true;
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3, the VM's GuardTopType) */

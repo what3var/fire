@@ -771,8 +771,6 @@ typedef struct FcCompiled {
     FcList* variances;        /* the interfaces with a declared variance or base interfaces (TYPING 3.2), in pairs: the name, one character per type
                                * parameter ('=' none, '+' `out T`, '-' `in T`), then for base interfaces '\x05' and their texts with '$k' for the k-th type
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
-    bool definedHolds;        /* `defined` in typeNotes of a text, a char, an enum or an object is a proof: no `trust x` makes one of a value that is not looked at
-                               * (of a number, a bool or a word it is a proof always: a trusted undefined is 0, SPEC 8.10b) */
     bool typesHold;           /* the static types of its chunks (typeNotes) were made: they are proofs. An `e.resume()` leaves the statement that threw (SPEC 7.5): what
                                * is read behind it has a value of its type; a field has one type in a class and those derived from it (TC041) */
     bool usesResume;          /* it has a `e.resume()` or a `e.CanResume`: its chunks have their places (ResumeAt, SPEC 7.5) */

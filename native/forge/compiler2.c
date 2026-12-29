@@ -2300,6 +2300,18 @@ static void CompileTypedCopy(FcComp* cm, FcUnaryExpr* u) {
 }
 
 static void CompileAddressOf(FcComp* cm, FcExpr* operand);
+/* What `trust` was asked of, for the text of its exception: `t`, `this.pins[...]`, `Folders.Get(...)`; NULL: something else */
+static const char* TrustedText(FcComp* cm, FcExpr* e) {
+    const char* target;
+    switch (e->kind) {
+        case EK_IdentifierExpr: return ((FcIdentifierExpr*)e)->name;
+        case EK_ThisExpr: return "this";
+        case EK_MemberExpr: target = TrustedText(cm, ((FcMemberExpr*)e)->target); return target ? fcFmt(CC_, "%s.%s", target, ((FcMemberExpr*)e)->name) : NULL;
+        case EK_CallExpr: target = TrustedText(cm, ((FcCallExpr*)e)->callee); return target ? fcFmt(CC_, "%s(%s)", target, ((FcCallExpr*)e)->args->count > 0 ? "..." : "") : NULL;
+        case EK_IndexExpr: target = TrustedText(cm, ((FcIndexExpr*)e)->target); return target ? fcFmt(CC_, "%s[...]", target) : NULL;
+        default: return NULL;
+    }
+}
 static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     if (u->op == UOP_AddressOf) {
         void* code;
@@ -2313,9 +2325,12 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
         return;
     }
     if (u->op == UOP_Trust) {
-        const FcTypeNote* note = cm->sh->rr->typeNotes ? (const FcTypeNote*)fcDictGet(cm->sh->rr->typeNotes, u->operand) : NULL;
-        if (!note || !note->kind || !strchr("IFBW", note->kind)) cm->sh->rr->trustsLeaf = true;
-        CompileExpr(cm, u->operand); E_op(cm, OP_Trust);
+        /* (checked once, here: what comes out of it is never undefined - SPEC 8.10b) */
+        const char* what = TrustedText(cm, u->operand);
+        CompileExpr(cm, u->operand);
+        E_op(cm, OP_GuardTopType);
+        E_u16(cm, E_str(cm, FC_UNSET_SPEC));
+        E_u16(cm, E_str(cm, what ? fcFmt(CC_, "'trust %s': '%s' is undefined.", what, what) : "'trust': the value is undefined."));
         return;
     }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }

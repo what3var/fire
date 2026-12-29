@@ -3818,9 +3818,9 @@ int s = 0
 for (int i = 0; i < 10; i++) { s = Counter.Mix(s, i, 3) }   // quiet: s holds what it was given, a number
 int u                                                      // undefined
 Counter.Mix(u, 1, 2)        // TC022 (a warning): u may be undefined - at run time: ArgumentException
-Counter.Mix(trust u, 1, 2)  // TC073 (a warning): u certainly is undefined here
+Counter.Mix(trust u, 1, 2)  // TC073 (a warning): u certainly is undefined here - the `trust` throws
 int list[] = [4, 5]
-Counter.Mix(trust list[0], 1, 2)   // no warning: the developer vouches for the element (the VM still checks)
+Counter.Mix(trust list[0], 1, 2)   // no warning: the developer vouches for the element; were it undefined, the `trust` would throw
 defined int d               // a variable: starts at 0, every value stored is checked
 ```
 
@@ -3904,12 +3904,11 @@ and calls - each read may give another value -, a variable whose address is take
 Only the checks of the type checker see it; the run time still checks what goes into a `defined` declaration.
 
 **`trust x`** says the developer has checked that `x` is defined: no `TC022`. It is a word of its own only in front of an
-operand on the same line (`trust u`, `trust this.n`). In the VM (and a native debug build) the check still runs. A native
-release build takes a trusted value whose kind it knows (a parameter or field declared `int`, `float`, `bool`, `word`) as a defined number
-of it: it goes into a `defined` parameter without the check - an `undefined` that was trusted is then the number 0. A value of a kind it does
-not know (`any`) is still checked.
+operand on the same line (`trust u`, `trust this.n`). It is checked once, right there, in the VM and natively, for a value of every type: an `undefined`
+is the `ArgumentException` `'trust u': 'u' is undefined.` (owner, 29.12.2026). So what comes out of `trust` is never undefined, and nothing behind it has to
+be checked again.
 
-Whether the promise is true is up to the developer. Only where it certainly is not, the compiler warns (`TC073`, in both modes): `x` is a local variable, a
+Whether the promise is true is up to the developer. Where it certainly is not, the compiler warns (`TC073`, in both modes): `x` is a local variable, a
 parameter or a global variable, and it was declared without a value, last given `undefined` (or another variable that is), or a test around it says
 `x == undefined`. That ends with any assignment to `x`, for the whole of a loop that has one; a variable whose address is taken and a global variable
 that a method, a lambda or a thread assigns are never certain, nor is a field or an element.

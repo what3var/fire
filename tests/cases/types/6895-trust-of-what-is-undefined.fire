@@ -53,6 +53,6 @@ class R {
 int given
 A shared
 class Later { public static undefined Set() { shared = new A() } }
-defined int g1 = trust given
+try { defined int g1 = trust given } catch (ArgumentException e) { }
 Later.Set()
 defined A g2 = trust shared

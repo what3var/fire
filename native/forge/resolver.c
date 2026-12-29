@@ -85,7 +85,6 @@ typedef struct FcResolveResult {
     FcDict* earlyFields;           /* FcFieldDecl*: `defined` fields of a value type whose first value the constructor stores before anything else */
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
     FcDict* typeNotes;             /* Expr* -> FcTypeNote*: the static types for the native generator; NULL: nobody wants them (the VM, a debug build, the checks of the editor) */
-    bool trustsLeaf;               /* the program has a `trust x` of a value that is not known to be a number, a bool or a word (set by the compiler) */
     bool usesResume;               /* the program has an `e.resume()` or asks for `e.CanResume` (the resolver goes by the name, the type checker by the receiver: SettleResumes) */
     FcDict* resumeUses;            /* Expr* -> FcResumeUse*: the receivers of these members; NULL: none, or the code of others may resume as well */
     FcDict* resumeTypes;           /* Expr* -> FcResumePlace*: the type of what the expression gives, where one that throws may be resumed (SPEC 7.5);
@@ -160,7 +159,7 @@ typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
 #define FC_POINTED_SPEC "\x10"   /* (`&x`: behind it the code of what the variable is declared as - typechecker2.c PointedCode) */
-#define FC_UNSET_SPEC "\x06"   /* (a `defined` object field read too early: the text is the whole message - definedfields.c) */
+#define FC_UNSET_SPEC "\x06"   /* (a `defined` object field read too early - definedfields.c -, `trust x`: the text is the whole message) */
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
 #define FC_PASS_DEAD_MARK "\x08"
 /* ... for the result of a native that its package declares as anything but a number or a bool (feature level 15): a string is not made of another value, `undefined`

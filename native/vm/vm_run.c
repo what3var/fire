@@ -4134,7 +4134,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (v && v->kind == K_Class && !leafAlive(*v)) { destroyedError(*v); goto checked; }
                 break;
             }
-            if (spec && spec[0] == '\x06') {   /* (a `defined` field that may have no object yet - SPEC 8.10b) */
+            if (spec && spec[0] == '\x06') {   /* (`trust x`, a `defined` field that may have no object yet - SPEC 8.10b) */
                 if (v && v->kind == K_Undefined) { fireError("ArgumentException", what); goto checked; }
                 break;
             }

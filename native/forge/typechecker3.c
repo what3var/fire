@@ -1626,6 +1626,23 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
 }
 
 static const FcST* CommonBase(FcTC* t, FcList* types);
+/* Two arrays of one type: their elements are as defined as those of the less defined one, at every depth (`[["a"], [undefined]]`: stEq does not look at it) */
+static const FcST* MeetElements(FcTC* t, const FcST* a, const FcST* b) {
+    static const int sure[] = { 1, 3, 2, 0 };   /* (by FcNull: unknown, defined, inferred, may be undefined) */
+    const FcST* element;
+    FcST* r;
+    if (a == b || a->kind != STK_Array || b->kind != STK_Array || !a->element || !b->element) return a;
+    element = MeetElements(t, a->element, b->element);
+    if (sure[b->element->nul] < sure[element->nul]) {
+        FcST* e = stCopy(TC_, element);
+        e->nul = b->element->nul; e->pin = b->element->pin;
+        element = e;
+    }
+    if (element == a->element) return a;
+    r = stCopy(TC_, a);
+    r->element = element;
+    return r;
+}
 static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
     FcList* known = fcListNew(TC_);
     const FcST* first;
@@ -1645,6 +1662,7 @@ static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
             }
         }
     for (all = true, i = 0; i < known->count; i++) if (!stEq((const FcST*)known->items[i], first)) all = false;
+    if (all) for (i = 0; i < known->count; i++) first = MeetElements(t, first, (const FcST*)known->items[i]);
     if (all) return anyUnit && !first->anyUnit ? stWithAnyUnit(TC_, first) : first;
     for (all = true, i = 0; i < known->count; i++) { const FcST* k = (const FcST*)known->items[i]; if (!(stIsNumber(k) && k->kind == first->kind)) all = false; }
     if (all) return anyUnit ? stWithAnyUnit(TC_, first) : stWithUnit(TC_, first, NULL, false);

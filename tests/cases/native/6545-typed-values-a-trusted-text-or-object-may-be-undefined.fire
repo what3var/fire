@@ -11,4 +11,4 @@ class M {
 }
 M.A(undefined, new C(), undefined)
 M.A("a", new C(), new C())
-//# name: Typed values: `trust x` of a text or an object that is undefined all the same - no wrong memory is read
+//# name: Typed values: `trust x` of a text or an object that is undefined all the same throws at the `trust`

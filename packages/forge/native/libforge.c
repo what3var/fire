@@ -13333,7 +13333,6 @@ typedef struct FcResolveResult {
     FcDict* earlyFields;           /* FcFieldDecl*: `defined` fields of a value type whose first value the constructor stores before anything else */
     FcDict* localGuards;           /* Expr* -> FcLocalGuard* */
     FcDict* typeNotes;             /* Expr* -> FcTypeNote*: the static types for the native generator; NULL: nobody wants them (the VM, a debug build, the checks of the editor) */
-    bool trustsLeaf;               /* the program has a `trust x` of a value that is not known to be a number, a bool or a word (set by the compiler) */
     bool usesResume;               /* the program has an `e.resume()` or asks for `e.CanResume` (the resolver goes by the name, the type checker by the receiver: SettleResumes) */
     FcDict* resumeUses;            /* Expr* -> FcResumeUse*: the receivers of these members; NULL: none, or the code of others may resume as well */
     FcDict* resumeTypes;           /* Expr* -> FcResumePlace*: the type of what the expression gives, where one that throws may be resumed (SPEC 7.5);
@@ -13408,7 +13407,7 @@ typedef struct FcLocalGuard { FcTypeRef* type; const char* what; bool aliveOnly;
 #define FC_COMPUTED_MARK "\x05"
 #define FC_ALIVE_SPEC "\x07"
 #define FC_POINTED_SPEC "\x10"   /* (`&x`: behind it the code of what the variable is declared as - typechecker2.c PointedCode) */
-#define FC_UNSET_SPEC "\x06"   /* (a `defined` object field read too early: the text is the whole message - definedfields.c) */
+#define FC_UNSET_SPEC "\x06"   /* (a `defined` object field read too early - definedfields.c -, `trust x`: the text is the whole message) */
 /* the spec of GuardTopType for the loop variable of `foreach` starts with this: a destroyed element passes (enumerating gives it, SPEC 2.5), the rest is checked */
 #define FC_PASS_DEAD_MARK "\x08"
 /* ... for the result of a native that its package declares as anything but a number or a bool (feature level 15): a string is not made of another value, `undefined`
@@ -24999,8 +24998,8 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
         case UOP_Trust:
             if (KnownUndefined(t, u->operand))
                 ReportOnce(t, TC_TrustUndefinedCode, u->operand->kind == EK_IdentifierExpr
-                    ? TF(t, "'trust %s': '%s' is undefined here - it was given no value, or a test says so: 'trust' of it never holds, using the value fails at run time", ((FcIdentifierExpr*)u->operand)->name, ((FcIdentifierExpr*)u->operand)->name)
-                    : "'trust undefined' never holds: using the value fails at run time", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, false);
+                    ? TF(t, "'trust %s': '%s' is undefined here - it was given no value, or a test says so: 'trust' of it always throws", ((FcIdentifierExpr*)u->operand)->name, ((FcIdentifierExpr*)u->operand)->name)
+                    : "'trust undefined' always throws", t->interpolationLine > 0 ? t->interpolationLine : u->h.line, false);
             return operand;
         case UOP_Take: case UOP_TryTake: return operand;
         case UOP_TryDelete: return stWithNull(TC_, ST_BOOL, NUL_Defined);
@@ -27492,6 +27491,23 @@ static const FcST* InferLambdaCore(FcTC* t, FcLambdaExpr* lam, const FcST* expec
 }
 
 static const FcST* CommonBase(FcTC* t, FcList* types);
+/* Two arrays of one type: their elements are as defined as those of the less defined one, at every depth (`[["a"], [undefined]]`: stEq does not look at it) */
+static const FcST* MeetElements(FcTC* t, const FcST* a, const FcST* b) {
+    static const int sure[] = { 1, 3, 2, 0 };   /* (by FcNull: unknown, defined, inferred, may be undefined) */
+    const FcST* element;
+    FcST* r;
+    if (a == b || a->kind != STK_Array || b->kind != STK_Array || !a->element || !b->element) return a;
+    element = MeetElements(t, a->element, b->element);
+    if (sure[b->element->nul] < sure[element->nul]) {
+        FcST* e = stCopy(TC_, element);
+        e->nul = b->element->nul; e->pin = b->element->pin;
+        element = e;
+    }
+    if (element == a->element) return a;
+    r = stCopy(TC_, a);
+    r->element = element;
+    return r;
+}
 static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
     FcList* known = fcListNew(TC_);
     const FcST* first;
@@ -27511,6 +27527,7 @@ static const FcST* Join(FcTC* t, FcList* types, FcExpr* site) {
             }
         }
     for (all = true, i = 0; i < known->count; i++) if (!stEq((const FcST*)known->items[i], first)) all = false;
+    if (all) for (i = 0; i < known->count; i++) first = MeetElements(t, first, (const FcST*)known->items[i]);
     if (all) return anyUnit && !first->anyUnit ? stWithAnyUnit(TC_, first) : first;
     for (all = true, i = 0; i < known->count; i++) { const FcST* k = (const FcST*)known->items[i]; if (!(stIsNumber(k) && k->kind == first->kind)) all = false; }
     if (all) return anyUnit ? stWithAnyUnit(TC_, first) : stWithUnit(TC_, first, NULL, false);
@@ -34385,8 +34402,6 @@ typedef struct FcCompiled {
     FcList* variances;        /* the interfaces with a declared variance or base interfaces (TYPING 3.2), in pairs: the name, one character per type
                                * parameter ('=' none, '+' `out T`, '-' `in T`), then for base interfaces '\x05' and their texts with '$k' for the k-th type
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
-    bool definedHolds;        /* `defined` in typeNotes of a text, a char, an enum or an object is a proof: no `trust x` makes one of a value that is not looked at
-                               * (of a number, a bool or a word it is a proof always: a trusted undefined is 0, SPEC 8.10b) */
     bool typesHold;           /* the static types of its chunks (typeNotes) were made: they are proofs. An `e.resume()` leaves the statement that threw (SPEC 7.5): what
                                * is read behind it has a value of its type; a field has one type in a class and those derived from it (TC041) */
     bool usesResume;          /* it has a `e.resume()` or a `e.CanResume`: its chunks have their places (ResumeAt, SPEC 7.5) */
@@ -35628,7 +35643,6 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
             fcListAdd(c, compiled->variances, (void*)id->name);
             fcListAdd(c, compiled->variances, (void*)InterfaceRelationText(compiler, id, text));
         }
-    compiled->definedHolds = !rr->trustsLeaf;
     compiled->typesHold = rr->typeNotes != NULL;
     compiled->usesResume = rr->resumeTypes != NULL;
     return compiled;
@@ -37528,6 +37542,10 @@ static FcProto* CompileConstructorProto(FcComp* cm, FcRtClass* rc, FcConstructor
         int protoIdx;
         if (TryGetConstantInitializer(initProto, &constant)) {
             if (!fieldsMayBeTouched && constant->kind == CK_Undefined) continue;
+            {   /* (a `defined` object field without a first value: the constructor sets it - definedfields.c. An undefined is never stored in it) */
+                const FcConst* first;
+                if (constant->kind == CK_Undefined && FieldNeverUndefined(inner, rc, fieldName, &first) && first == NULL) continue;
+            }
             EmitLoadConst(inner, constant);
             EmitWidthIfNeeded(inner, FieldStoreWidth(cm, fieldName), fcRpFieldUnit(cm, fieldName));
             E_op(inner, OP_SetFieldOnThis);
@@ -40733,6 +40751,18 @@ static void CompileTypedCopy(FcComp* cm, FcUnaryExpr* u) {
 }
 
 static void CompileAddressOf(FcComp* cm, FcExpr* operand);
+/* What `trust` was asked of, for the text of its exception: `t`, `this.pins[...]`, `Folders.Get(...)`; NULL: something else */
+static const char* TrustedText(FcComp* cm, FcExpr* e) {
+    const char* target;
+    switch (e->kind) {
+        case EK_IdentifierExpr: return ((FcIdentifierExpr*)e)->name;
+        case EK_ThisExpr: return "this";
+        case EK_MemberExpr: target = TrustedText(cm, ((FcMemberExpr*)e)->target); return target ? fcFmt(CC_, "%s.%s", target, ((FcMemberExpr*)e)->name) : NULL;
+        case EK_CallExpr: target = TrustedText(cm, ((FcCallExpr*)e)->callee); return target ? fcFmt(CC_, "%s(%s)", target, ((FcCallExpr*)e)->args->count > 0 ? "..." : "") : NULL;
+        case EK_IndexExpr: target = TrustedText(cm, ((FcIndexExpr*)e)->target); return target ? fcFmt(CC_, "%s[...]", target) : NULL;
+        default: return NULL;
+    }
+}
 static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     if (u->op == UOP_AddressOf) {
         void* code;
@@ -40746,9 +40776,12 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
         return;
     }
     if (u->op == UOP_Trust) {
-        const FcTypeNote* note = cm->sh->rr->typeNotes ? (const FcTypeNote*)fcDictGet(cm->sh->rr->typeNotes, u->operand) : NULL;
-        if (!note || !note->kind || !strchr("IFBW", note->kind)) cm->sh->rr->trustsLeaf = true;
-        CompileExpr(cm, u->operand); E_op(cm, OP_Trust);
+        /* (checked once, here: what comes out of it is never undefined - SPEC 8.10b) */
+        const char* what = TrustedText(cm, u->operand);
+        CompileExpr(cm, u->operand);
+        E_op(cm, OP_GuardTopType);
+        E_u16(cm, E_str(cm, FC_UNSET_SPEC));
+        E_u16(cm, E_str(cm, what ? fcFmt(CC_, "'trust %s': '%s' is undefined.", what, what) : "'trust': the value is undefined."));
         return;
     }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
@@ -48604,7 +48637,7 @@ static bool FitsClassTypeCore(FgGen* g, int type, const char* spec) {
     FgSpec* s = FG_SPEC(spec);
     const char* iface;
     const FcRtClass* rc;
-    if (type == TypeUndefined) return true;
+    if (type == TypeUndefined) return s->typeParamIndex < 0;   /* (`T` may stand for `defined Dog`) */
     if (!(s->typeParamIndex < 0 && s->typeArgs == NULL && BaseKindOfType(type) == KindObj && (type & TypeNone) == 0)) return false;
     if ((iface = InterfaceOfType(g, type)) != NULL) return streq0(fgSpecSingleName(s), iface);
     return (rc = DeclaredClass(g, spec)) != NULL && ClassIs(ObjClass(g, type), rc->name);
@@ -54008,7 +54041,6 @@ static int RunsFireCode(const FgInstr* ins) {
  * generator can use. An int is one of the program's width where the program has C numbers (ScalarsOn), a possibly undefined one CutBit; in a program with
  * narrower numbers nothing: the type of `big * 2` is `int` there too, the value an int[64] where `big` is one. A class of the
  * program, or an interface one of its classes implements - not IEnumerable and IReadOnlyList, which an array and a text are of as well. */
-static bool NotedDefined(FgGen* g, const FcTypeNote* note) { return note->defined && (strchr("IFBW", note->kind) != NULL || g->program->program->definedHolds); }
 static int NotedType(FgGen* g, const FcTypeNote* note) {
     int type;
     switch (note->kind) {
@@ -54028,7 +54060,7 @@ static int NotedType(FgGen* g, const FcTypeNote* note) {
             break;
         default: return TypeUnknown;
     }
-    return NotedDefined(g, note) ? type : type | NullableBit;
+    return note->defined ? type : type | NullableBit;
 }
 /* The assert mode (FIRE_TYPE_ASSERT=1 in the environment of the forge that generates; for the tests of forge, in no build that is given away): the C
  * tests every static type at the place it belongs to, also where the generator knew the type itself, and ends the program with the function, the address in
@@ -54052,7 +54084,7 @@ static void AssertNotedType(FgGen* g, FgFunc* f, const FcTypeNote* note, const c
         default: return;
     }
     fcBufFmt(sb, "    if (!((%s)%s)) { fprintf(stderr, \"FIRE_TYPE_ASSERT: %%s, address %d: the type is %s%c%s, the value %%s (%%d %%d %%d)\\n\", %s, kindName(%s), (int)%s.unit, (int)%s.reserved, (int)%s.wide); fflush(stderr); abort(); }\n",
-        test, NotedDefined(g, note) ? "" : fcFmt(g->c, " || %s.kind == K_Undefined", v), at, note->defined ? "defined " : "", note->kind, note->cls ? fcFmt(g->c, " %s", note->cls) : "",
+        test, note->defined ? "" : fcFmt(g->c, " || %s.kind == K_Undefined", v), at, note->defined ? "defined " : "", note->kind, note->cls ? fcFmt(g->c, " %s", note->cls) : "",
         CString(g, f->proto ? Describe(g, f->proto) : "the main program"), v, v, v, v);
 }
 /* The type of the value on top of the stack from the type checker, where the generator itself knows none; its own type goes before: it is as true and says more
@@ -66400,9 +66432,15 @@ static FgStep StepCore4(FgSC* x) {
                 g->kindsKept = true;
                 return Next();
             }
-            if (Str(ins->a[0])[0] == '\x06') {   /* (a `defined` field that may have no object yet - SPEC 8.10b, the VM's GuardTopType) */
+            if (Str(ins->a[0])[0] == '\x06') {   /* (`trust x`, a `defined` field that may have no object yet - SPEC 8.10b, the VM's GuardTopType) */
                 ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind == K_Undefined)) fireError(\"ArgumentException\", %s);", S(d - 1), CString(g, Str(ins->a[1]))));
                 Check();
+                if (d <= 64 && Ty(d - 1) != TypeUnknown && Ty(d - 1) != TypeNone) {
+                    int tt = Ty(d - 1);
+                    if (BaseKindOfType(tt) == KindInt && (tt & CutBit) != 0) SetT(d - 1, (tt & ~(NullableBit | CutBit)) | NarrowBit);
+                    else SetT(d - 1, tt & ~NullableBit);
+                }
+                g->kindsKept = true;
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3, the VM's GuardTopType) */

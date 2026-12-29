@@ -2583,7 +2583,7 @@ static bool FitsClassTypeCore(FgGen* g, int type, const char* spec) {
     FgSpec* s = FG_SPEC(spec);
     const char* iface;
     const FcRtClass* rc;
-    if (type == TypeUndefined) return true;
+    if (type == TypeUndefined) return s->typeParamIndex < 0;   /* (`T` may stand for `defined Dog`) */
     if (!(s->typeParamIndex < 0 && s->typeArgs == NULL && BaseKindOfType(type) == KindObj && (type & TypeNone) == 0)) return false;
     if ((iface = InterfaceOfType(g, type)) != NULL) return streq0(fgSpecSingleName(s), iface);
     return (rc = DeclaredClass(g, spec)) != NULL && ClassIs(ObjClass(g, type), rc->name);

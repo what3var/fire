@@ -1998,7 +1998,6 @@ static int RunsFireCode(const FgInstr* ins) {
  * generator can use. An int is one of the program's width where the program has C numbers (ScalarsOn), a possibly undefined one CutBit; in a program with
  * narrower numbers nothing: the type of `big * 2` is `int` there too, the value an int[64] where `big` is one. A class of the
  * program, or an interface one of its classes implements - not IEnumerable and IReadOnlyList, which an array and a text are of as well. */
-static bool NotedDefined(FgGen* g, const FcTypeNote* note) { return note->defined && (strchr("IFBW", note->kind) != NULL || g->program->program->definedHolds); }
 static int NotedType(FgGen* g, const FcTypeNote* note) {
     int type;
     switch (note->kind) {
@@ -2018,7 +2017,7 @@ static int NotedType(FgGen* g, const FcTypeNote* note) {
             break;
         default: return TypeUnknown;
     }
-    return NotedDefined(g, note) ? type : type | NullableBit;
+    return note->defined ? type : type | NullableBit;
 }
 /* The assert mode (FIRE_TYPE_ASSERT=1 in the environment of the forge that generates; for the tests of forge, in no build that is given away): the C
  * tests every static type at the place it belongs to, also where the generator knew the type itself, and ends the program with the function, the address in
@@ -2042,7 +2041,7 @@ static void AssertNotedType(FgGen* g, FgFunc* f, const FcTypeNote* note, const c
         default: return;
     }
     fcBufFmt(sb, "    if (!((%s)%s)) { fprintf(stderr, \"FIRE_TYPE_ASSERT: %%s, address %d: the type is %s%c%s, the value %%s (%%d %%d %%d)\\n\", %s, kindName(%s), (int)%s.unit, (int)%s.reserved, (int)%s.wide); fflush(stderr); abort(); }\n",
-        test, NotedDefined(g, note) ? "" : fcFmt(g->c, " || %s.kind == K_Undefined", v), at, note->defined ? "defined " : "", note->kind, note->cls ? fcFmt(g->c, " %s", note->cls) : "",
+        test, note->defined ? "" : fcFmt(g->c, " || %s.kind == K_Undefined", v), at, note->defined ? "defined " : "", note->kind, note->cls ? fcFmt(g->c, " %s", note->cls) : "",
         CString(g, f->proto ? Describe(g, f->proto) : "the main program"), v, v, v, v);
 }
 /* The type of the value on top of the stack from the type checker, where the generator itself knows none; its own type goes before: it is as true and says more

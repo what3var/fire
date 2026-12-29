@@ -3428,7 +3428,7 @@ später `automation/`)? 3. `byte` rechnet bei Bitoperationen weiter in der Breit
 Stand: alle erledigt (2: Der Explorer zeigt alles; `out` und `pub` sind ein blasser Eintrag, Doppelklick öffnet den Ordner im Dateimanager). Die Längen haben 64 Bit
 ([ARRAY_WIDTH 9.1](spec/ARRAY_WIDTH.md#91-längen-in-64-bit)): Ein Array geht auf einem 64-Bit-System bis 2^48-1 Elemente.
 
-**Umgesetzt** (27.12.2026), 5: `trust x` bleibt, wie es ist; wo `x` an der Stelle sicher `undefined` ist (nie ein Wert, zuletzt `undefined`, im Zweig von `x == undefined`), warnt `TC073` ([SPEC 8.10b](spec/SPEC.md)).
+**Umgesetzt** (27.12.2026), 5 (ersetzt am 29.12.2026: `trust` prüft und wirft, siehe unten): `trust x` bleibt, wie es ist; wo `x` an der Stelle sicher `undefined` ist (nie ein Wert, zuletzt `undefined`, im Zweig von `x == undefined`), warnt `TC073` ([SPEC 8.10b](spec/SPEC.md)).
 
 Zu 4, auf die Erklärung (eine Maske so breit wie die Zahl ergibt die Bits als Zahl ohne Vorzeichen, in einem breiteren `int`), 27.12.2026 (wörtlich): **"Das heißt, dass dann ein int größerer breite nötig ist? Wäre ja
 immerhin straight forward. Passiert das dann auch bei 0xFFFF und 0xFFFFFFFF?"** Stand: bleibt so; `0xFFFF` eines `int[16]` und `0xFFFFFFFF` eines `int[32]` verhalten sich genauso (auch in Programmen mit 16 und 32 Bit).
@@ -3550,3 +3550,11 @@ Fall `types/6959`). Mit demselben Typ bleibt es erlaubt und ist dasselbe Feld (6
 **Antwort des Besitzers, 29.12.2026** (wörtlich): **"So lange wir sie unterscheiden können sind die privaten Felder mit gleichem Namen wie in der Basis OK. Da sollten wir aber warnen, dass es zu Verwirrung führt"** Stand:
 umgesetzt. Es sind zwei Felder, jede Klasse benutzt ihr eigenes (bisher ein `AccessDeniedException` zur Laufzeit); der Compiler warnt mit `TC074` (SPEC 5.4, Fälle 6960 und `types/6961`). Ist nur das Feld der Basisklasse
 privat, sind sie über den Namen nicht zu unterscheiden: das bleibt `TC041`.
+
+**Frage** (29.12.2026): Soll `trust x` den Wert gleich prüfen und bei `undefined` werfen, damit `defined` danach wirklich gilt? Bis dahin war in `defined Dog k = trust d` ein `undefined` möglich.
+**Antwort des Besitzers, 29.12.2026** (wörtlich): **"ja aber das ist ja total inkohärent. defined sagt dass defined nie undefined ist. […] Können wir nicht einfach nur einmal beim trust checken und da werfen? […] es geht um die sicherheit,
+dass ab da an immer nur noch defined drin ist. man stelle sich vor, die funktion macht die dinge in einer gewissen reihenfolge und knallt dann mittendrin in einem halbfertigen zustand. obwohl die definition war, dass es nicht knallen
+kann, da defined."** Und dazu: **"Wenn es dinge gibt, die solche sachen aufweichen, lass uns gerne drüber reden. wie dürfen in der sprache auch gerne noch dinge ändern"** Stand: umgesetzt für jeden Typ, auch für Zahlen (nativ
+wurde ein `undefined` dort 0), in der VM und nativ gleich (SPEC 8.10b, Fälle 6545, 6962). Bei der Suche nach weiteren Lücken behoben: nativ fehlte die Prüfung, wenn ein sicheres `undefined` in ein Feld `T v` eines `Box<defined Dog>` ging;
+eine Klasse mit zwei `defined`-Objektfeldern, von denen der Konstruktor nur eines auf jedem Weg setzt, warf immer;
+und in `[["a", "b"], ["c", undefined]]` bestimmte die erste Zeile allein, dass die Elemente `defined` sind.
