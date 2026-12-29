@@ -23,7 +23,7 @@ namespace Spark.Services {
     /// </summary>
     class AboutInfo {
         /// The version as it is shown.
-        public static string Version = "alpha-2611"
+        public static string Version = "alpha-2612"
         /// The copyright of fire (LICENSE).
         public static string Copyright = "Copyright (c) 2026 David Müller - MIT License"
 

@@ -7,7 +7,7 @@
 ; Another folder: iscc /DSparkOut=<folder> setup-fire.iss. The setup is written to out\sparksetup-fire.exe.
 
 #define MyAppName "spark"
-#define MyAppVersion "alpha-2611"
+#define MyAppVersion "alpha-2612"
 #define MyAppPublisher "what3var"
 #define MyAppURL "https://github.com/what3var/fire/"
 #define MyAppExeName "spark.exe"
