@@ -107,6 +107,7 @@ static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCou
 static const char* StubGoto(FgGen* g, const char* label);
 static const char* StubTest(FgGen* g, const char* label);
 static bool HasProperty(FgGen* g, const char* name);
+static bool VisibleMember(FgGen* g, const FcRtClass* rc, const char* name, int argc);
 static const char* FieldKindCheck(FgGen* g, const char* name, int kind);
 static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* name, const char* obj);
 static const char* ScalarValueOf(FgGen* g, int kind, int unit, const char* c);

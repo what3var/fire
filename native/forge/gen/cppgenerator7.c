@@ -414,6 +414,30 @@ static const char* xFieldStore(FgSC* x, const char* field, const char* obj, cons
     return fcFmt(g->c, "%s(%s, %s%s);", FieldFn(g, "sf", field), obj, v, xFieldTail(x, field));
 }
 
+/* A store of `v` into `obj.field` that hands an object over: directly into a field, else through the setter or by the name - there `v` is in the argument list of the
+ * setter for the time of the call (accHandOver; `lists`, `mine`: where it may be taken from). `keep`: what a field does with it after the store; `init`: InitOpen. True:
+ * the member may have changed the value, g_unwind.gave is what it took. */
+static bool xStoreField(FgSC* x, const char* field, const char* obj, const char* v, const char* direct, const char* listsDecl, const char* lists, const char* mine, const char* keep, const char* init) {
+    FcProto* setter = !direct && ObjSlot(d - 2) && !IsNullable(Ty(d - 2)) ? DirectAccessor(g, ObjClass(g, Ty(d - 2)), field, true, f) : NULL;
+    const char* store = xFieldStore(x, field, obj, v, direct, setter);
+    bool gives = !direct && !setter && !xValueDropped(x);
+    if (gives) { g->usesFieldGives = true; store = fcFmt(g->c, "g_unwind.gave = %s; %s", v, store); }
+    if (*init) store = fcFmt(g->c, "%s%s g_recInit = wi_.next; }", init, store);
+    if (direct || (!setter && !HasProperty(g, field))) {
+        ES(store);
+        Check();
+        if (*keep) ES(keep);
+    }
+    else {
+        bool giveBack = !setter && (Modular || g->openWorld || fgAnyFieldIndex(g, field));   /* (it may be a field: then nobody took the value) */
+        f->needsArgList = true;
+        E("{ %sOwnList* W_ = accHandOver(%s, %s, %s, &%s, &AL);", listsDecl, v, lists, mine, OwnerList());
+        E("  %s", store);
+        E("  accHandEnd(%s, W_, &AL, %s);%s finishArgs(Undef(), &AL); }", v, giveBack ? "true" : "false", giveBack && *keep ? fcFmt(g->c, " %s", keep) : "");
+        Check();
+    }
+    return gives;
+}
 static FgStep xSetFieldAccessor(FgSC* x) {
     const char* field;
     bool track, gives;
@@ -424,8 +448,6 @@ static FgStep xSetFieldAccessor(FgSC* x) {
     const char* mine;
     const char* keep;
     const char* direct;
-    const char* store;
-    FcProto* setter;
     int i;
     Need(2);
     field = Str(ins->a[0]);
@@ -444,24 +466,7 @@ static FgStep xSetFieldAccessor(FgSC* x) {
     mine = IsSetterFunc(g, f) ? "MYAL" : "NULL";
     keep = fgHasSelf(f) ? fcFmt(g->c, "{ %saccKeep(self, %s, %s, %s, %s, %s); }", listsDecl, obj, v, lists, mine, track ? "true" : "false") : "";
     direct = xDirectSetField(x, field, obj, false);
-    setter = !direct && ObjSlot(d - 2) && !IsNullable(Ty(d - 2)) ? DirectAccessor(g, ObjClass(g, Ty(d - 2)), field, true, f) : NULL;
-    store = xFieldStore(x, field, obj, v, direct, setter);
-    gives = !direct && !setter && !xValueDropped(x);
-    if (gives) { g->usesFieldGives = true; store = fcFmt(g->c, "g_unwind.gave = %s; %s", v, store); }
-    if (direct || (!setter && !HasProperty(g, field))) {
-        ES(store);
-        Check();
-        if (*keep) ES(keep);
-    }
-    else {
-        bool giveBack;
-        f->needsArgList = true;
-        giveBack = !setter && (Modular || g->openWorld || LibraryRole || fgAnyFieldIndex(g, field));
-        E("{ %sOwnList* W_ = accHandOver(%s, %s, %s, &%s, &AL);", listsDecl, v, lists, mine, OwnerList());
-        E("  %s", store);
-        E("  accHandEnd(%s, W_, &AL, %s);%s finishArgs(Undef(), &AL); }", v, giveBack ? "true" : "false", giveBack && *keep ? fcFmt(g->c, " %s", keep) : "");
-        Check();
-    }
+    gives = xStoreField(x, field, obj, v, direct, listsDecl, lists, mine, keep, "");
     if (gives) { E("%s = g_unwind.gave;", obj); SetR(d - 2, true); SetT(d - 2, TypeUnknown); }
     else { E("%s = %s;", obj, v); SetR(d - 2, R(d - 1)); }
     d--; return Next();
@@ -478,9 +483,6 @@ static FgStep xSetFieldClaim(FgSC* x) {
     const char* lists;
     const char* mine;
     const char* keep;
-    const char* store;
-    const char* claimInit;
-    FcProto* setter;
     Need(2);
     field = Str(ins->a[0]);
     fcSetAdd(g->fieldNames, field);
@@ -495,26 +497,7 @@ static FgStep xSetFieldClaim(FgSC* x) {
     mine = setterValue ? "MYAL" : "NULL";
     keep = plainStore ? "" : setterValue ? fcFmt(g->c, "claimKeep(%s, %s, MYAL);", obj, v) : fcFmt(g->c, "claimToHolder(%s, %s, &%s);", obj, v, temp);
     if (g->usesThreads && !plainStore && !setterValue) E("noteHolderClaim(%s, %s, &%s);", obj, v, temp);
-    setter = !direct && ObjSlot(d - 2) && !IsNullable(Ty(d - 2)) ? DirectAccessor(g, ObjClass(g, Ty(d - 2)), field, true, f) : NULL;
-    store = xFieldStore(x, field, obj, v, direct, setter);
-    gives = !direct && !setter && !xValueDropped(x);
-    if (gives) { g->usesFieldGives = true; store = fcFmt(g->c, "g_unwind.gave = %s; %s", v, store); }
-    claimInit = InitOpen(g, obj);
-    if (*claimInit) store = fcFmt(g->c, "%s%s g_recInit = wi_.next; }", claimInit, store);
-    if (direct || (!setter && !HasProperty(g, field))) {
-        ES(store);
-        Check();
-        if (*keep) ES(keep);
-    }
-    else {
-        bool giveBack;
-        f->needsArgList = true;
-        giveBack = !setter && (Modular || g->openWorld || LibraryRole || fgAnyFieldIndex(g, field));
-        E("{ %sOwnList* W_ = accHandOver(%s, %s, %s, &%s, &AL);", listsDecl, v, lists, mine, temp);
-        E("  %s", store);
-        E("  accHandEnd(%s, W_, &AL, %s);%s finishArgs(Undef(), &AL); }", v, giveBack ? "true" : "false", giveBack ? fcFmt(g->c, " %s", keep) : "");
-        Check();
-    }
+    gives = xStoreField(x, field, obj, v, direct, listsDecl, lists, mine, keep, InitOpen(g, obj));
     if (gives) { E("%s = g_unwind.gave;", T(d - 2)); SetR(d - 2, true); SetT(d - 2, TypeUnknown); }
     else { xAssignValue(x, d - 2, d - 1); SetR(d - 2, R(d - 1)); }
     d--; return Next();

@@ -407,22 +407,7 @@ static const char* PluginTrailer(FgGen* g) {
     l = fcListNew(g->c);
     for (i = 0; i < g->excTypes->count; i++) fcListAdd(g->c, l, (void*)CString(g, (const char*)g->excTypes->items[i]));
     fcBufFmt(&sb, "static const char* const kPlExc[] = {%s};\n", fgJoin(g->c, l, ", "));
-    if (g->enumList->count > 0) {
-        FcList* erows = fcListNew(g->c);
-        enums = "kPlEnums";
-        for (i = 0; i < g->enumList->count; i++) {
-            const FcEnumType* e = (const FcEnumType*)g->enumList->items[i];
-            FcList* members = fcListNew(g->c);
-            for (k = 0; k < e->names->count; k++) {
-                int64_t v = *(int64_t*)e->values->items[k];
-                fcListAdd(g->c, members, (void*)fcFmt(g->c, "{%s, %s}", CString(g, (const char*)e->names->items[k]), v == INT64_MIN ? "INT64_MIN" : fcFmt(g->c, "%" PRId64 "LL", v)));
-            }
-            if (members->count == 0) fcListAdd(g->c, members, (void*)"{\"\", 0}");
-            fcBufFmt(&sb, "static const FireEnumMember kPlEnumM%d[] = {%s};\n", i, fgJoin(g->c, members, ", "));
-            fcListAdd(g->c, erows, (void*)fcFmt(g->c, "{%s, %d, kPlEnumM%d, %d}", CString(g, e->name), e->isFlags ? 1 : 0, i, e->names->count));
-        }
-        fcBufFmt(&sb, "static const FireEnum kPlEnums[] = {%s};\n", fgJoin(g->c, erows, ", "));
-    }
+    if (g->enumList->count > 0) { enums = "kPlEnums"; fcBufStr(&sb, EnumTable(g, "kPlEnum")); }
     units = PluginUnits(g, &sb);
     if (g->usesReflection) {
         l = fcListNew(g->c);
