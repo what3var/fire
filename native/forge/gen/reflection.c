@@ -864,7 +864,7 @@ static const char* ReflectionCode(FgGen* g) {
     /* (an object with probes: they hear of it - the member is written by its name) */
     if (Modular)
         fcBufFmt(&set, "    { char n_[200]; strToUtf8(name, n_, sizeof n_);%s fireSetField(obj, value, n_, list, caller); return Undef(); }\n",
-            g->usesProbes ? " if (FIRE_UNLIKELY(asObj(obj)->h.flags & 2)) { probedSet(obj, n_, value, NULL, NULL, caller); return Undef(); }" : "");
+            g->usesProbes ? " if (FIRE_UNLIKELY(asObj(obj)->h.flags & 2)) { probedSet(obj, n_, value, NULL, 0, caller); return Undef(); }" : "");
     /* (a program alone has no Get/Set by name when none of its functions calls them; so Call and New) */
     if (g->reflMembers || !alone) {
         fcBufFmt(&sb,

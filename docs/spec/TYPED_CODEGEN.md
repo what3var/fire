@@ -538,6 +538,25 @@ bei regex. Den Zähler wegzulassen hat im Prototyp Programme mit Threads abstür
   Zahlen als Schlüssel und einfache Formate ohne `snprintf` und zwei gemerkte Antworten (`InstancesOf`, `NativesStandAlone`). Das erzeugte C ist Byte für Byte dasselbe.
 - **Verworfen:** `adopt` und `claimToList` immer als Aufruf (kleiner, aber `alloc` +10 % und `string` +3 %). `this` nach einem `resume` als geprüft zu behandeln, brächte 0,35 % und wäre eine Frage an die Sprache.
 
+**Zweiter Teil der Runde: Feldhelfer als Daten, direkte Wege in Modulen.** Gemessen an der ganzen Bibliothek `ui` (alle Einheiten, Linux, gcc -O2), die Laufzeit mit Callgrind an
+kleinen Programmen aus Modulen (`FIRE_MODULES=1`).
+
+| | vorher | nachher |
+|---|---|---|
+| Maschinencode der Helfer von `ui` | 5,3 MB | 2,4 MB |
+| C von `ui` | 19,2 MB | 13,7 MB |
+| Rechenzeit des Generators für `ui` | 33 s | 27 s |
+| `list.Count` in einer Schleife (Instruktionen je Runde) | 887 | 43 |
+| vier Felder von `this` setzen, zwei Aufrufe | 1584 | 1370 |
+| drei Felder über `any` setzen, eines lesen | 444 | 603 |
+
+- **Ein Getter und ein Setter für alle:** Je Feld entsteht eine Beschreibung statt eigener Funktionen ([NATIVE_BACKEND.md](NATIVE_BACKEND.md), „Feldhelfer eines Moduls“). Der Preis ist der
+  Zugriff über `any`, der die Beschreibung lesen muss.
+- **Direkt, wo die Klasse feststeht:** `fieldPut` setzt den Platz ohne den Helfer, wenn die Typprüfung den Wert bewiesen hat. Eine Eigenschaft, die nur eine Zahl zurückgibt, wird gelesen
+  statt gerufen; vorher suchte ein fremdes Modul `Count` bei jedem Zugriff über den Namen.
+- **Nicht gebaut:** Jedes Modul wird beim ersten Bau zweimal erzeugt, einmal für seine eigenen Schalter und einmal mit denen aller Module. Die gemeinsamen zu raten, spart die erste Runde,
+  kann aber mehr Schalter stehen lassen als nötig, und der Schlüssel der Bibliothek hinge davon ab, was vorher gebaut wurde.
+
 ### Nicht gemessen
 
 * Zeit statt Instruktionen; clang, MSVC, ARM und die kleinen Ziele; `-i 16` und `-i 32` über alle Fälle; Builds mit `static`, `shared` und Plugins.

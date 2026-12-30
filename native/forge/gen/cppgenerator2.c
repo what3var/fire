@@ -1134,6 +1134,8 @@ static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const ch
     const char* msg = CallFn(g, name, argc, msgPrefix);
     FcBuf sb = {0};
     FcBuf argList = {0};
+    FcBuf away = {0};
+    const char* awayPrefix = fcFmt(g->c, "away_%s", msgPrefix);
     const char* tail;
     const char* msgArgs;
     int i;
@@ -1176,16 +1178,17 @@ static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const ch
             notReading = fcFmt(g->c, " && (self.kind != K_Class || %s)", anyWriting ? fcFmt(g->c, "!(%s)", fgJoin(g->c, tests, " || ")) : "false");
         }
         if (reading->count > 0 && !anyWriting) notReading = " && self.kind != K_Class";
-        fcBufFmt(&sb, "    if (FIRE_UNLIKELY(g_isThread) && g_secDepth == 0 && g_domainOn && (self.kind != K_Class || leafAlive(self)) && sharedValue(self)%s) {\n", notReading);
-        fcBufStr(&sb, "        if (fire_mainAway()) {\n");
-        fcBufStr(&sb, "            bool ss_ = sectionScopeEnter(true);\n");
-        fcBufFmt(&sb, "            Value r_ = %s(self%s%s);\n", direct, argList.p, tail);
-        fcBufStr(&sb, "            sectionScopeExit(ss_);\n");
-        fcBufStr(&sb, "            return r_;\n");
-        fcBufStr(&sb, "        }\n");
-        fcBufFmt(&sb, "        %s\n", CArray(g, "Value", "gv", fgArgNames(g, argc, "Undef()")));
-        fcBufFmt(&sb, "        return globalsCall(self, %s, gv, %d, %s);\n", msg, argc, CString(g, name));
-        fcBufStr(&sb, "    }\n");
+        /* (the way from a thread to an object of the globals: a function of its own, the dispatcher only asks) */
+        fcBufFmt(&sb, "    if (FIRE_UNLIKELY(g_isThread) && callsGlobals(self)%s) return %s(self%s%s);\n", notReading, CallFn(g, name, argc, awayPrefix), argList.p, tail);
+        fcBufFmt(&away, "FIRE_COLD %s\n{\n", DispatcherSignature(g, name, argc, awayPrefix));
+        fcBufStr(&away, "    if (fire_mainAway()) {\n");
+        fcBufStr(&away, "        bool ss_ = sectionScopeEnter(true);\n");
+        fcBufFmt(&away, "        Value r_ = %s(self%s%s);\n", direct, argList.p, tail);
+        fcBufStr(&away, "        sectionScopeExit(ss_);\n");
+        fcBufStr(&away, "        return r_;\n");
+        fcBufStr(&away, "    }\n");
+        fcBufFmt(&away, "    %s\n", CArray(g, "Value", "gv", fgArgNames(g, argc, "Undef()")));
+        fcBufFmt(&away, "    return globalsCall(self, %s, gv, %d, %s);\n}\n", msg, argc, CString(g, name));
     }
     fcBufFmt(&sb, "    return %s(self%s%s);\n", direct, argList.p, tail);
     fcBufStr(&sb, "}\n");
@@ -1197,8 +1200,9 @@ static const char* ActorWrapperOf(FgGen* g, const char* name, int argc, const ch
         if (DispatchHasCaller(g, name)) fcBufStr(&m, ", selfClass(self)");
         msgArgs = fcBufDone(g->c, &m);
     }
-    fcBufFmt(&sb, "static Value %s(Value self, const Value* a, OwnList* list) { (void)a; (void)list; return %s(self%s); }\n", msg, direct, msgArgs);
+    fcBufFmt(&sb, "FIRE_COLD static Value %s(Value self, const Value* a, OwnList* list) { (void)a; (void)list; return %s(self%s); }\n", msg, direct, msgArgs);
     fcBufFree(&argList);
+    if (away.len) { fcBufPut(&away, sb.p, sb.len); fcBufFree(&sb); return fcBufDone(g->c, &away); }
     return fcBufDone(g->c, &sb);
 }
 
@@ -1267,13 +1271,12 @@ static const char* fgDispAccessCheck(FgDispatchCtx* d, FcProto* proto, const FcR
     else if (sample) found = FG_FIND(sample, d->name, d->argc);
     else { found.proto = NULL; found.declaring = NULL; found.access = ACC_Public; }
     if (d->restricted && sample && found.proto && found.access != ACC_Public) {
-        const char* cond = AllowedExpr(g, found.declaring, found.access);
         const char* message = extension
             ? fcFmt(g->c, "Method '%s' of the extension of '%s' is %s and cannot be called from here.", d->name, sample->name + 1, DescribeAccess(found.access))
             : fcFmt(g->c, (d->argc == 0 && strncmp(d->name, "get_", 4) == 0) || (d->argc == 1 && strncmp(d->name, "set_", 4) == 0)
                 ? "'%s' of '%s' is %s and cannot be accessed from here."   /* (a property: the text of fgAccessorGuard and of the VM) */
                 : "Method '%s' of '%s' is %s and cannot be called from here.", d->name, found.declaring->name, DescribeAccess(found.access));
-        return fcFmt(g->c, "if (!%s) return accessDenied(%s); ", cond, CString(g, message));
+        return RefuseUnless(g, found.declaring, found.access, CString(g, message), "return Undef()");
     }
     return "";
 }
@@ -1805,11 +1808,9 @@ static bool HasProperty(FgGen* g, const char* name) {
 
 static const char* fgAccessorGuard(FgGen* g, const char* method, const FcRtClass* decl, int access, bool isSetter) {
     const char* text;
-    const char* cond;
     if (!CheckAccess || access == ACC_Public) return "";
     text = CString(g, fcFmt(g->c, "'%s' of '%s' is %s and cannot be accessed from here.", method, decl->name, DescribeAccess(access)));
-    cond = AllowedExpr(g, decl, access);
-    return isSetter ? fcFmt(g->c, "if (!%s) { accessDenied(%s); return; } ", cond, text) : fcFmt(g->c, "if (!%s) return accessDenied(%s); ", cond, text);
+    return RefuseUnless(g, decl, access, text, isSetter ? "return" : "return Undef()");
 }
 /* The arms of the field helpers of `name` for these classes: read, write and the address - a field of the class, otherwise its property. */
 static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getArms, FcList* setArms, FcList* ptrArms) {
@@ -1829,11 +1830,10 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             int access, kind, width, armSlot, armHalf;
             if (CheckAccess && (declaring = fgFieldAccess(cls->rc, name, &access)) != NULL && access != ACC_Public) {
                 const char* text = CString(g, fcFmt(g->c, "Field '%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, DescribeAccess(access)));
-                const char* cond = AllowedExpr(g, declaring, access);
-                fieldGuard = fcFmt(g->c, "if (!%s) return accessDenied(%s); ", cond, text);
-                fieldGuardSet = fcFmt(g->c, "if (!%s) { accessDenied(%s); return; } ", cond, text);
+                fieldGuard = RefuseUnless(g, declaring, access, text, "return Undef()");
+                fieldGuardSet = RefuseUnless(g, declaring, access, text, "return");
             }
-            fgArmAdd(g, getArms, label, g->usesThreads ? fcFmt(g->c, "{ %sValue r_ = %s; FIRE_DOM_TAKE(&o->h, r_); return r_; }", fieldGuard, FieldRead(g, cls->rc, index, "o"))
+            fgArmAdd(g, getArms, label, g->usesThreads && RawTypeAt(g, cls->rc, index) == 0 ? fcFmt(g->c, "{ %sreturn fieldTaken(&o->h, %s); }", fieldGuard, FieldRead(g, cls->rc, index, "o"))
                 : fcFmt(g->c, "{ %sreturn %s; }", fieldGuard, FieldRead(g, cls->rc, index, "o")));
             if ((requiredUnit = fgFieldRequiredUnit(cls->rc, name)) != NULL)
                 unit = fcFmt(g->c, "x = %s; %s", AdaptUnitCall(g, "x", requiredUnit), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return; " : "");
@@ -1915,10 +1915,10 @@ static const char* ModForeachHelpers(FgGen* g) {
         int at = fgFieldIndexOf(g, raw, (const char*)parts->items[1]);
         int n = *count ? fgFieldIndexOf(g, raw, count) : 0;
         if (at < 0 || n < 0) FG_NOTSUP("the array or the number of '%s' with [RawList] is no field", raw->name);
-        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value fea_%d(Value v) {\n    Obj* o = asObj(v);\n    return %s;\n}\n", number, FieldRead(g, raw, at, "o"));
-        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool feb_%d(Value v, int64_t* n) {\n    Obj* o;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n"
-            "    if (FIRE_UNLIKELY(o->cls != %s) && !foreachRawClass(o->cls, %s)) return false;\n    if (!foreachArray(fea_%d(v), n)) return false;\n",
-            number, g->usesThreads ? " || foreachElsewhere(v)" : "", id, CString(g, raw->name), number);
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value %s%d(Value v) {\n    Obj* o = asObj(v);\n    return %s;\n}\n", ForeachName(g, 'a'), number, FieldRead(g, raw, at, "o"));
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline bool %s%d(Value v, int64_t* n) {\n    Obj* o;\n    if (v.kind != K_Class || !leafAlive(v)%s) return false;\n    o = asObj(v);\n"
+            "    if (FIRE_UNLIKELY(o->cls != %s) && !foreachRawClass(o->cls, %s)) return false;\n    if (!foreachArray(%s%d(v), n)) return false;\n",
+            ForeachName(g, 'b'), number, g->usesThreads ? " || foreachElsewhere(v)" : "", id, CString(g, raw->name), ForeachName(g, 'a'), number);
         if (*count) fcBufFmt(&sb, "    { Value c = %s; if (c.kind != K_Int) return false; *n = c.i > 0 ? c.i : 0; }\n", FieldRead(g, raw, n, "o"));
         fcBufStr(&sb, "    return true;\n}\n");
         number++;

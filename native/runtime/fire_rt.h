@@ -104,6 +104,15 @@ FIRE_CC_RUNTIME_BEGIN
 #define FIRE_UNOPT_MACROS 1
 #endif
 
+/* A comparison as the last argument of a call that also takes a Value (any struct) by value: TinyCC 0.9.27 on Windows leaves the comparison in the flags, makes the
+ * copy of the struct meanwhile and then writes the 0 or 1 over the address of that copy (an access to address 0 or 1). FIRE_TRUTH makes a value of it before
+ * the call; with every other compiler it is the comparison itself. The generated code writes its truth values with it too. */
+#if defined(__TINYC__) && defined(_WIN32)
+#define FIRE_TRUTH(x) ({ bool t_ = (x) != 0; t_; })   /* (a variable: every conversion to `bool` is a comparison again) */
+#else
+#define FIRE_TRUTH(x) ((x) != 0)
+#endif
+
 /* Thread-local storage of the compiler (only with fire threads; FIRE_TLS_STRUCT platforms keep the state on the task instead). */
 #if defined(FIRE_THREADS) && !defined(FIRE_TLS_STRUCT) && !defined(FIRE_TLS_EMULATED)
 #define FIRE_TLS FIRE_TLS_KEYWORD
@@ -315,7 +324,8 @@ FIRE_FN bool isPtr(Value v) { return FIRE_IS_PTR_KIND(v.kind); }
  * --------------------------------------------------------------------------------------------------------------------- */
 FIRE_FN Value fire_IntU(int64_t v, uint32_t unit) { Value r; r.kind = K_Int; FIRE_PAD0(r) r.reserved = 0; r.unit = unit; r.i = FIRE_INT_CUT(v); return r; }
 #ifdef FIRE_UNOPT_MACROS
-#define fire_IntU(v, unit) ((Value){K_Int, 0, 0, (unit), {FIRE_INT_CUT(v)}})
+/* (the fields by name: TinyCC 0.9.27 for Windows makes the whole value 0 when the union without a name gets its value by position) */
+#define fire_IntU(v, u_) ((Value){.kind = K_Int, .unit = (u_), .i = FIRE_INT_CUT(v)})
 #endif
 /* An int that keeps the width `wide` (64, 32; 0: the program's) - Value.CutInt of the VM. Without `#intwidth` every int has 64 bits and the mark says nothing. */
 #ifdef FIRE_INT32
@@ -381,28 +391,28 @@ static uint8_t g_arrayWide = 0;
 #endif
 FIRE_FN Value fire_Int1(int64_t v) { return fire_IntU(v, 0); }
 #ifdef FIRE_UNOPT_MACROS
-#define fire_Int1(v) ((Value){K_Int, 0, 0, 0, {FIRE_INT_CUT(v)}})
+#define fire_Int1(v) ((Value){.kind = K_Int, .i = FIRE_INT_CUT(v)})
 #endif
 FIRE_FN Value fire_FloatU(Real v, uint32_t unit) { Value r; r.kind = K_Float; FIRE_PAD0(r) r.reserved = 0; r.unit = unit; r.f = v; return r; }
 #ifdef FIRE_UNOPT_MACROS
-#define fire_FloatU(v, unit) ((Value){K_Float, 0, 0, (unit), {.f = (v)}})
+#define fire_FloatU(v, u_) ((Value){.kind = K_Float, .unit = (u_), .f = (v)})
 #endif
 FIRE_FN Value fire_Float1(Real v) { return fire_FloatU(v, 0); }
 #ifdef FIRE_UNOPT_MACROS
-#define fire_Float1(v) ((Value){K_Float, 0, 0, 0, {.f = (v)}})
+#define fire_Float1(v) ((Value){.kind = K_Float, .f = (v)})
 #endif
 FIRE_FN Value Bool(bool v) { Value r; r.kind = K_Bool; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.i = v ? 1 : 0; return r; }
 #ifdef FIRE_UNOPT_MACROS
-#define Bool(v) ((Value){K_Bool, 0, 0, 0, {(v) ? 1 : 0}})
+#define Bool(v) ((Value){.kind = K_Bool, .i = (v) ? 1 : 0})
 #endif
 FIRE_FN Value Char(uint32_t c) { Value r; r.kind = K_Char; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.i = c; return r; }
 FIRE_FN Value UndefU(uint32_t unit) { Value r; r.kind = K_Undefined; FIRE_PAD0(r) r.reserved = 0; r.unit = unit; r.i = 0; return r; }
 #ifdef FIRE_UNOPT_MACROS
-#define UndefU(unit) ((Value){K_Undefined, 0, 0, (unit), {0}})
+#define UndefU(u_) ((Value){.kind = K_Undefined, .unit = (u_)})
 #endif
 FIRE_FN Value Undef(void) { return UndefU(0); }
 #ifdef FIRE_UNOPT_MACROS
-#define Undef() ((Value){K_Undefined, 0, 0, 0, {0}})
+#define Undef() ((Value){.kind = K_Undefined})
 #endif
 /* A machine word (SPEC 8.10): the bits cut to FIRE_WORD_BITS. */
 FIRE_FN Value WordV(uint64_t v) { Value r; r.kind = K_Word; FIRE_PAD0(r) r.reserved = 0; r.unit = 0; r.i = 0; r.w = (FireWord)(v & FIRE_WORD_MASK); return r; }
@@ -3528,7 +3538,7 @@ FIRE_FN Value storeWidth(Value v, int code) {
     if (code & 0x400) return v.kind == K_Word || FIRE_THROWN() ? v : wordOfChecked(v, true);
     if (v.kind == K_Int && !(code & 0x100) && fire_intFitsWidth(v.i, bits, (code & 0x200) != 0)) return v;
     if ((v.kind != K_Int && v.kind != K_Float && v.kind != K_Word) || FIRE_THROWN()) return v;   /* (not a number: the check of the kind says it) */
-    return convertWidthChecked(v, bits, (code & 0x100) != 0, (code & 0x200) != 0);
+    return convertWidthChecked(v, bits, (code & 0x100) != 0, FIRE_TRUTH(code & 0x200));
 }
 /* A value nothing has checked yet goes into a width (ConvertWidth with the flags 4 and 16: a parameter `byte`, `float[16]` given an `any`): what the check of the kind that
  * follows would make a number of that kind - a char its code, a whole number a float - has to fit as well; every other value is left to that check. */
@@ -3543,7 +3553,7 @@ FIRE_FN Value implicitWidth(Value v, int bits, bool toFloat, bool isUnsigned) {
 /* The same with the code of storeWidth, in front of the C body of a method (`defined byte`, `defined word`: gen/cabi.c) */
 FIRE_FN Value paramWidth(Value v, int code) {
     if (code & 0x400) return wordOfChecked(v, true);
-    return implicitWidth(v, code & 0xFF, (code & 0x100) != 0, (code & 0x200) != 0);
+    return implicitWidth(v, code & 0xFF, (code & 0x100) != 0, FIRE_TRUTH(code & 0x200));
 }
 /* the code of storeWidth for the type text of a field ("byte", "int[16]", "word"), 0: no width */
 static inline int storeWidthOfText(const char* t) {
@@ -4165,7 +4175,29 @@ typedef struct FireMethod { const char* name; uint32_t argc; uint32_t params; Fi
 typedef Value (*FireFieldGetFn)(uint32_t k, Value v, OwnList* list, uint32_t caller);
 typedef void (*FireFieldSetFn)(uint32_t k, Value v, Value x, OwnList* list, uint32_t caller);
 typedef Value (*FireFieldPtrFn)(uint32_t k, Value v);
-typedef struct FireField { const char* name; int32_t index; FireFieldGetFn get; FireFieldSetFn set; FireFieldPtrFn ptr; } FireField;
+/* The fields of one name in the classes of a module, as data: the runtime reads and writes all of them with one function (fireFieldGet, fireFieldSet). A row is where the
+ * field lies in some classes - `at`: its Value slot, or the byte of a packed number (`raw`, FIRE_RAW_*) -, its declared type (`kind`, K_Undefined: any; `flags`: 1 never
+ * undefined, 2 without a unit, 4 the int of the program, 8 private; `width`: as storeWidth), the class that declares it when it is not public (NULL: it is) and the check
+ * of a class, lambda or array type (one function per type). `classes`: a bit for each class that has it (`n` words), NULL: only the class `n`. */
+typedef struct FireSlot {
+    const uint32_t* classes;
+    uint32_t n;
+    uint32_t at;
+    uint8_t raw, kind, flags, plain;   /* (plain: a value of this kind fits, nothing else to check) */
+    uint16_t width;
+    const char* owner;
+    uint32_t ownerClass;   /* (its number in the module, 0x80000000: a class of another module) */
+    Value (*check)(Value x, Obj* o, const char* what);
+} FireSlot;
+/* `first`, `count`: the classes of the module; what a row does not describe (a property, a unit, a record) has functions instead of rows. */
+typedef struct FireFieldDesc {
+    const char* name;
+    const char* what;   /* (for the messages of the checks) */
+    uint32_t first, count, nslots;
+    const FireSlot* slots;
+    FireFieldGetFn get; FireFieldSetFn set; FireFieldPtrFn ptr;
+} FireFieldDesc;
+typedef struct FireField { const char* name; int32_t index; const FireFieldDesc* desc; } FireField;
 typedef struct FireMembers { uint32_t k; uint32_t nmethods; const FireMethod* methods; uint32_t nfields; const FireField* fields; } FireMembers;
 #endif
 
@@ -4198,18 +4230,28 @@ FIRE_RT_FN const FireMethod* fireFindMethod(uint32_t cls, const char* name, int 
 FIRE_RT_FN const FireMethod* fireFindValueMethod(Value self, const char* name, int argc, uint32_t* k);
 FIRE_RT_FN Value fireCallMethod(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller);
 FIRE_RT_FN Value fireNoMethod(Value self, const char* name, int argc);
+FIRE_RT_FN Value fireMissed(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller);   /* (a dispatcher that does not serve the object) */
 FIRE_RT_FN bool fireCallFieldLambda(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller, Value* result);
 FIRE_RT_FN Value fireGetField(Value v, const char* name, OwnList* list, uint32_t caller);
 FIRE_RT_FN void fireSetField(Value v, Value x, const char* name, OwnList* list, uint32_t caller);
 FIRE_RT_FN Value fireFieldPtr(Value v, const char* name);
+/* The field `f` of an object, for the code of its module (`base`: the number of the first class of the module) */
+FIRE_RT_FN Value fireFieldGet(const FireFieldDesc* f, uint32_t base, Value v, OwnList* list, uint32_t caller);
+FIRE_RT_FN void fireFieldSet(const FireFieldDesc* f, uint32_t base, Value v, Value x, OwnList* list, uint32_t caller);
+FIRE_RT_FN Value fireFieldPtrOf(const FireFieldDesc* f, uint32_t base, Value v);
 FIRE_RT_FN bool fireIsOf(uint32_t cls, const char* name);
 FIRE_RT_FN bool fireClassIsSub(uint32_t cls, const char* name);
+/* A member that is not public, used by code of the class `caller`: true when it may not be (the AccessDeniedException is thrown). `cls`: a protected member - the class
+ * whose derived classes may use it; NULL: a private one, and `caller` is not its class. FIRE_CALLER_ANY: the runtime itself reads (the old value for a probe). */
+#define FIRE_CALLER_ANY 0xFFFFFFFEu
+FIRE_RT_FN bool fireRefused(uint32_t caller, const char* cls, const char* text);
 FIRE_RT_FN int fireClassScore(uint32_t cls, const char* name, int exact, int none);
 FIRE_RT_FN const TArg* fireTArgOf(Obj* o, const char* cls, int k);
 FIRE_RT_FN bool foreachRawClass(uint32_t cls, const char* name);
 /* A probe on an object of any module (Reflect.Set): the member is written and read by its name (no access check for reading the old value of a field). */
-FIRE_RT_FN void fireProbeRawSet(Value obj, const char* name, Value value, OwnList* list, uint32_t caller);
-FIRE_RT_FN Value fireProbeRawGet(Value obj, const char* name, OwnList* list, uint32_t caller);
+/* (`f`, `base`: the field where the module knows it, NULL: by its name) */
+FIRE_RT_FN void fireProbeRawSet(const FireFieldDesc* f, uint32_t base, Value obj, const char* name, Value value, OwnList* list, uint32_t caller);
+FIRE_RT_FN Value fireProbeRawGet(const FireFieldDesc* f, uint32_t base, Value obj, const char* name, OwnList* list);
 
 /* ---- fire plugins (ROADMAP 9, phase D b; docs/spec/NATIVE_BACKEND.md "Plugins"): a library module built on its own (`--linkage plugin`), loaded while the program
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
@@ -6046,6 +6088,23 @@ FIRE_FN void setFieldAt(Value v, uint32_t index, Value x) {
     release(old);
 }
 
+#ifdef FIRE_MODULES
+/* ... where the generated code knows the class and that the value fits. False - nothing is stored, the field helper has to see to it -: no living object, one with
+ * probes, a fire thread (the object may be one of the globals); fieldPutAlive: also for a value that is a destroyed object. */
+FIRE_NOINLINE FIRE_FN bool fieldPut(Value v, uint32_t index, Value x) {
+    if (FIRE_UNLIKELY(v.kind != K_Class || !leafAlive(v) || (objAt(v)->h.flags & 2))) return false;
+#ifdef FIRE_THREADS
+    if (FIRE_UNLIKELY(g_isThread)) return false;
+#endif
+    setFieldAt(v, index, x);
+    return true;
+}
+FIRE_NOINLINE FIRE_FN bool fieldPutAlive(Value v, uint32_t index, Value x) {
+    if (FIRE_UNLIKELY(x.kind == K_Class && !leafAlive(x))) return false;
+    return fieldPut(v, index, x);
+}
+#endif
+
 /* A parameter or field declared int/float/bool (DeclaredKind): a value of that kind or undefined; a whole number for a float becomes one, a value of an enum
  * its number (`int n = Color.Blue` is 2), anything else is an
  * ArgumentException (the generated code then looks at the unwinding flag). `unitless`: declared without a unit - a number with one is converted like
@@ -6602,7 +6661,7 @@ FIRE_COLD FIRE_FN Value fire_enumStep(Value v, bool down) {
 /* everything but two ints of one unit; `step`: `x++` (op '+'), `x--` ('-'), b the 1 in the unit of a */
 FIRE_COLD FIRE_FN Value fire_checkedSlow(char op, Value a, Value b, OwnList* list, bool step) {
     Value r;
-    if (step && a.kind == K_Int && a.reserved) return fire_enumStep(a, op == '-');
+    if (step && a.kind == K_Int && a.reserved) return fire_enumStep(a, FIRE_TRUTH(op == '-'));
     if (step && a.kind == K_Char) {
         if (op == '+' ? a.i >= 0xFFFF : a.i <= 0) return fireError("OverflowException", op == '+' ? "There is no char behind the last one (code 65535)." : "There is no char before the first one (code 0).");
         return Char((uint32_t)(op == '+' ? a.i + 1 : a.i - 1));
@@ -9315,7 +9374,7 @@ FIRE_FN Value throwValueR(Value exception, int how) {
             if (FIRE_UNLIKELY(g_guard != 0)) fire_guardCaught();   /* (the catch block ended: the limit of the stack, the memory reserve back) */
             g_pending = pending.prev;
 #ifdef FIRE_THREADS
-            if (FIRE_UNLIKELY(until.cut != NULL)) fire_untilOver(until, g_unwind.kind == UW_RESUME);   /* (resumed: the limit holds again) */
+            if (FIRE_UNLIKELY(until.cut != NULL)) fire_untilOver(until, FIRE_TRUTH(g_unwind.kind == UW_RESUME));   /* (resumed: the limit holds again) */
 #endif
             if (h->info->hasFinally && g_handlers == &fin) g_handlers = fin.prev;   /* the catch block was left with its finally still armed */
 #ifndef FIRE_VM
@@ -9839,7 +9898,11 @@ FIRE_FN void fire_probeDone(ProbeNode* node, const char* name) {
 
 /* `obj.member = value` on an object with probes: the `changing` handlers (one that returns `false` cancels the write), then the write, then - when the value
  * changed - the `changed` handlers. A handler that writes the same member does not fire it again. */
+#ifdef FIRE_MODULES
+FIRE_FN void probedSet(Value obj, const char* name, Value value, const FireFieldDesc* f, uint32_t base, uint32_t caller) {
+#else
 FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw, ProbeRawGet get, uint32_t caller) {
+#endif
     Obj* o = asObj(obj);
     ProbeNode* node = probeNodeOf(o, false);
     OwnList local;
@@ -9849,14 +9912,14 @@ FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw
     ownListInit(&local, poolMark(), NULL);
     if (node) for (i = 0; i < node->nrunning; i++) if (strcmp(node->running[i], name) == 0) nested = true;
 #ifdef FIRE_MODULES
-#define FIRE_PROBE_RAW() (raw ? raw(obj, value, &local, caller) : fireProbeRawSet(obj, name, value, &local, caller))
+#define FIRE_PROBE_RAW() fireProbeRawSet(f, base, obj, name, value, &local, caller)
 #else
 #define FIRE_PROBE_RAW() raw(obj, value, &local, caller)
 #endif
     if (!node || nested || node->nrunning >= 8) { FIRE_PROBE_RAW(); leave(&local); return; }
     node->running[node->nrunning++] = name;
 #ifdef FIRE_MODULES
-    oldValue = get ? get(obj, &local) : fireProbeRawGet(obj, name, &local, caller);
+    oldValue = fireProbeRawGet(f, base, obj, name, &local);
 #else
     oldValue = get(obj, &local);
 #endif
@@ -10321,7 +10384,7 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
 #ifdef FIRE_INT32
             if (FIRE_UNLIKELY(v.wide != 0 && t->elem == E_I64)) { v = intProgram(v); *ok = v.kind == K_Int; return v; }   /* (an `int` of the program: it must fit) */
 #endif
-            return intToWidth(v, arrElemBits(t->elem), t->elem == E_U8);
+            return intToWidth(v, arrElemBits(t->elem), FIRE_TRUTH(t->elem == E_U8));
         }
         if (v.kind == K_Int || v.kind == K_Undefined || (isFloat && v.kind == K_Float)) {
             if (t->flags & TU_ANY) {
@@ -10338,7 +10401,7 @@ FIRE_FN Value arrElemConvert(const ArrTyped* t, Value v, bool* ok) {
 #ifdef FIRE_INT32
             if (v.kind == K_Int && v.wide != 0 && t->elem == E_I64) { v = intProgram(v); *ok = v.kind == K_Int; return v; }
 #endif
-            return convertWidth(v, arrElemBits(t->elem), isFloat, t->elem == E_U8);
+            return convertWidth(v, arrElemBits(t->elem), isFloat, FIRE_TRUTH(t->elem == E_U8));
         }
     }
     return arrElemWrong(t, v, ok);
@@ -10980,7 +11043,7 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
     if (width < 0 && !a->typed) {
         /* (an untyped array to a buffer, `x!byte[]`, `x!word[]` - TYPING phase 3: it passes when every element is a byte (an int 0..255) or a word (an int
          * 0..the largest word, a word), as an untyped literal is typed by its target; the declaration it goes to makes the buffer of it, checked the same) */
-        for (i = 0; i < a->length; i++) if (!bufElemFits(arrElemGet(a, i), width != -1)) return false;
+        for (i = 0; i < a->length; i++) if (!bufElemFits(arrElemGet(a, i), FIRE_TRUTH(width != -1))) return false;
         return true;
     }
     if (width != 0) return a->typed && !(a->typed->flags & TU_CLASS) && (width == -1 ? a->typed->elem == E_U8 : (int)a->typed->elem == width);
@@ -11218,7 +11281,7 @@ FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* type
         Arr* a = arrOf(v);
         FireLen i;
         if (rank == 1 && arrCastWidthElem(elem) < 0 && !a->typed) {
-            for (i = 0; i < a->length; i++) if (!bufElemFits(arrElemGet(a, i), arrCastWidthElem(elem) != -1)) break;
+            for (i = 0; i < a->length; i++) if (!bufElemFits(arrElemGet(a, i), FIRE_TRUTH(arrCastWidthElem(elem) != -1))) break;
             bufElemText(i < a->length ? arrElemGet(a, i) : Undef(), i, arrCastWidthElem(elem) != -1, typeName, text, sizeof text);
         } else if (rank == 1 && arrCastWidthElem(elem) != 0 && !a->typed)
             snprintf(text, sizeof text, "Cannot convert an array without an element type to '%s' (its elements have no width - 'copy!%s x' converts them).", typeName, typeName);
@@ -12217,7 +12280,7 @@ FIRE_FN Value checkElementWidth(Value a, Value v) {
             if (ok && n.kind == K_Int && !fire_intFitsWidth(n.i, arrElemBits(e), false)) return widthFailedBits(n, arrElemBits(e), false, false);
             return v;
         }
-        if (e == E_I8 || e == E_I16 || e == E_I32 || e == E_U8) return v.kind == K_Float ? v : elementWidth(v, arrElemBits(e), e == E_U8);
+        if (e == E_I8 || e == E_I16 || e == E_I32 || e == E_U8) return v.kind == K_Float ? v : elementWidth(v, arrElemBits(e), FIRE_TRUTH(e == E_U8));
         if (e == E_F8 || e == E_F16 || e == E_F32) {   /* (as convertWidthChecked) */
             double f = v.kind == K_Float ? (double)v.f : (double)v.i, max = e == E_F32 ? 3.4028235677973366e38 : e == E_F16 ? 65520.0 : 464.0;
             if (v.kind == K_Word) return v;
@@ -12429,7 +12492,7 @@ FIRE_COLD FIRE_FN Value ptrWriteChecked(Value p, Value v, bool* ok) {
         }
     }
     if (!g_unwind.active) v = guardKind(v, kind, false, "The variable the pointer leads to", Undef());
-    if (!g_unwind.active && width) v = convertWidthChecked(v, 4 << width, kind == K_Float, (p.reserved & 0x40) != 0);
+    if (!g_unwind.active && width) v = convertWidthChecked(v, 4 << width, kind == K_Float, FIRE_TRUTH(p.reserved & 0x40));
     if (!g_unwind.active && kind == K_Int && !width) v = intProgram(v);
     *ok = !g_unwind.active;
     return v;
@@ -14195,6 +14258,22 @@ FIRE_FN Value externResultString(const char* utf8, OwnList* list) {
     free(wide);
     return r;
 }
+/* A function of a system library (`#extern "lib"`): its declaration in the generated code (`id`: its name there) and the call of it. The linker of TinyCC for Windows
+ * knows no other name for a symbol (`__asm__("name")`) and has import lists of few libraries: there the function is looked up at its first call. */
+#if defined(__TINYC__) && defined(_WIN32)
+FIRE_MAYBE_UNUSED static void* fire_externProc(const char* lib, const char* name) {
+    char text[300];
+    HMODULE m = LoadLibraryA(lib);
+    void* p = m ? (void*)GetProcAddress(m, name) : NULL;
+    if (!p) { snprintf(text, sizeof text, m ? "The library '%s' has no function '%s'." : "The library '%s' could not be loaded (function '%s').", lib, name); fatal(text); }
+    return p;
+}
+#define FIRE_EXTERN(ret, id, params, name) static ret (*id) params
+#define FIRE_EXTERN_OF(id, lib, name) (*(id ? id : (id = fire_externProc(lib, name))))
+#else
+#define FIRE_EXTERN(ret, id, params, name) extern ret id params __asm__(FIRE_SYM(name))
+#define FIRE_EXTERN_OF(id, lib, name) id
+#endif
 /* A string argument as UTF-8 (null for `undefined`). */
 typedef struct ExternString { char* p; } ExternString;
 FIRE_FN void externStringInit(ExternString* e, Value v) {
@@ -17298,6 +17377,9 @@ FIRE_NOINLINE FIRE_FN bool sharedValue(Value v) {
     return false;
 }
 
+/* A call from a fire thread (outside of a section) whose object is one of the globals: it runs in the main program (globalsCall) or in a section. */
+FIRE_NOINLINE FIRE_FN bool callsGlobals(Value self) { return g_secDepth == 0 && g_domainOn && sharedValue(self); }
+
 struct SectionReq { fire_atomic32 granted, done, refs; };   /* (granted/done: read by the other side while it waits) */
 typedef struct JobReq { Value lam; Value* args; uint32_t n; OwnList* holder; struct ActorReply* reply; MsgFn fn; } JobReq;   /* (fn: a method call - args[0] is the object) */
 typedef struct Req { SectionReq* sec; JobReq* job; } Req;
@@ -18727,7 +18809,7 @@ FIRE_FN Value globalsCall(Value self, MsgFn fn, const Value* args, uint32_t n, c
     g_argIn = NULL;
     for (i = 0; i < n; i++) {
         Owned* o = ownedOf(args[i]);
-        if (mainGlobalsKind(args[i], o && al && o->owner == al) == 2) { g_pendingTake = NULL; mainNeedsWord(NULL, name); return Undef(); }
+        if (mainGlobalsKind(args[i], FIRE_TRUTH(o && al && o->owner == al)) == 2) { g_pendingTake = NULL; mainNeedsWord(NULL, name); return Undef(); }
     }
     g_pendingTake = NULL;
     j = (JobReq*)fire_malloc(sizeof(JobReq));
@@ -20142,6 +20224,15 @@ Value fireCallMethod(Value self, const char* name, int argc, const Value* a, Own
     return fireNoMethod(self, name, argc);
 }
 
+Value fireMissed(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller) {
+    uint32_t k;
+    Value result;
+    const FireMethod* m = fireFindValueMethod(self, name, argc, &k);
+    if (m) return m->fn(k, self, a, list, caller);
+    if (fireCallFieldLambda(self, name, argc, a, list, caller, &result)) return result;
+    return fireNoMethod(self, name, argc);
+}
+
 static const FireField* fireFindField(uint32_t cls, const char* name, uint32_t* k) {
     const FireClassDesc* d = classDescOf(cls);
     const FireMembers* const* t;
@@ -20158,6 +20249,156 @@ static const FireField* fireFindField(uint32_t cls, const char* name, uint32_t* 
     return NULL;
 }
 
+/* The row of a field for the class `k` of its module; NULL: the class has no such field, or the name has functions. */
+static inline const FireSlot* fireSlotOf(const FireFieldDesc* f, uint32_t k) {
+    const FireSlot* s = f->slots;
+    const FireSlot* end = s + f->nslots;
+    k -= f->first;
+    for (; s != end; s++)
+        if (s->classes ? k / 32 < s->n && ((s->classes[k / 32] >> (k % 32)) & 1u) != 0 : s->n == k) return s;
+    return NULL;
+}
+static FIRE_NOINLINE bool fireSlotRefused(const FireFieldDesc* f, const FireSlot* s, Obj* o, uint32_t caller) {
+    const FireClassDesc* d;
+    char text[400];
+    /* (the usual one: the code of the object's own class; a class derived from the one that declares a private field may not) */
+    if (caller == FIRE_CALLER_ANY || ((d = classDescOf(caller)) != NULL && ((caller == o->cls && !(s->flags & 8)) || d->name == s->owner || strcmp(d->name, s->owner) == 0))) return false;
+    snprintf(text, sizeof text, "Field '%s' of '%s' is %s and cannot be accessed from here.", f->name, s->owner, s->flags & 8 ? "private" : "protected");
+    return fireRefused(caller, s->flags & 8 ? NULL : s->owner, text);
+}
+static Value fireSlotGet(const FireFieldDesc* f, const FireSlot* s, Obj* o, uint32_t base, uint32_t caller) {
+    if (s->owner && caller - base != s->ownerClass && fireSlotRefused(f, s, o, caller)) return Undef();
+    if (s->raw) return rawGetAt(objRaw(o) + s->at, s->raw, 0);
+    return fieldTaken(&o->h, objFields(o)[s->at]);
+}
+/* The checks of the declaration for a value that is not simply of the kind: false when one threw. */
+static FIRE_NOINLINE bool fireSlotCheck(const FireFieldDesc* f, const FireSlot* s, Obj* o, Value* v) {
+    static const fire_char16 letters[] = { 'u', 'n', 'i', 't', 'l', 'e', 's', 's', 0 };
+    static const Str unitless = { { IMMORTAL, R_Str }, 8, letters };
+    Value x = *v;
+    if (s->kind == K_String) { if (x.kind != K_String && x.kind != K_Undefined) x = guardStr(x); }
+    else if (s->kind != K_Undefined) {
+        x = s->flags & 1 ? guardKindNN(x, s->kind, (s->flags & 2) != 0, f->what, StrV(&unitless)) : guardKind(x, s->kind, (s->flags & 2) != 0, f->what, StrV(&unitless));
+        if (s->flags & 4) x = intProgram(x);
+    }
+    if (g_unwind.active) return false;
+    if (s->width) { x = storeWidth(x, s->width); if (g_unwind.active) return false; }
+    if (s->check) { x = s->check(x, o, f->what); if (g_unwind.active) return false; }
+    *v = x;
+    return true;
+}
+static inline void fireSlotSet(const FireFieldDesc* f, const FireSlot* s, Obj* o, Value x, uint32_t base, uint32_t caller) {
+    if (s->owner && caller - base != s->ownerClass && fireSlotRefused(f, s, o, caller)) return;
+    if (!(s->plain && x.kind == s->kind && x.unit == 0 && (x.reserved == 0 || x.kind == K_String) && x.wide == 0) && !fireSlotCheck(f, s, o, &x)) return;
+    g_unwind.gave = x;
+    if (s->raw) rawSetAt(objRaw(o) + s->at, s->raw, x);
+    else {
+        Value old = objFields(o)[s->at];
+        objFields(o)[s->at] = x;
+        FIRE_DOM_STORE(&o->h, x);
+        retain(x);
+        release(old);
+    }
+}
+/* (the description of the address of a number: made when it is first taken) */
+static Value fireSlotPtr(const FireFieldDesc* f, const FireSlot* s, Obj* o) {
+    static const fire_char16 letters[] = { 'u', 'n', 'i', 't', 'l', 'e', 's', 's', 0 };
+    static const Str unitless = { { IMMORTAL, R_Str }, 8, letters };
+    typedef struct Made { FireFieldPtr d; const FireSlot* slot; struct Made* next; } Made;
+    static Made* g_made = NULL;
+    Made* m;
+    if (!(s->flags & 1)) return PtrV(&objFields(o)[s->at]);
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_registryM);
+#endif
+    for (m = g_made; m && m->slot != s; m = m->next) { }
+    if (!m) {
+        m = (Made*)fire_calloc(1, sizeof *m);
+        if (!m) allocFailed();
+        m->d.name = f->name; m->d.raw = s->raw; m->d.declared = s->kind; m->d.unitless = (s->flags & 2) != 0; m->d.text = StrV(&unitless);
+        m->slot = s; m->next = g_made; g_made = m;
+    }
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_registryM);
+#endif
+    return fieldPtrV(s->raw ? (void*)(objRaw(o) + s->at) : (void*)&objFields(o)[s->at], &m->d);
+}
+/* (the first class of the module is not known here: `caller - base` is a number no class has, the names decide) */
+#define FIRE_NO_BASE(caller) ((caller) + 2u)
+/* ... of a row of a member table: `k` is a class of the module that has the member */
+static Value fireRowGet(const FireFieldDesc* f, uint32_t k, Value v, OwnList* list, uint32_t caller) {
+    const FireSlot* s = fireSlotOf(f, k);
+    return s ? fireSlotGet(f, s, asObj(v), FIRE_NO_BASE(caller), caller) : f->get ? f->get(k, v, list, caller) : missingField(v, f->name);
+}
+static void fireRowSet(const FireFieldDesc* f, uint32_t k, Value v, Value x, OwnList* list, uint32_t caller) {
+    const FireSlot* s = fireSlotOf(f, k);
+    if (s) fireSlotSet(f, s, asObj(v), x, FIRE_NO_BASE(caller), caller);
+    else if (f->set) f->set(k, v, x, list, caller);
+    else missingFieldSet(v, f->name);
+}
+static Value fireRowPtr(const FireFieldDesc* f, uint32_t k, Value v) {
+    const FireSlot* s = fireSlotOf(f, k);
+    if (s) return fireSlotPtr(f, s, asObj(v));
+    if (f->ptr) return f->ptr(k, v);
+    return fireFieldPtr(v, f->name);
+}
+
+Value fireFieldGet(const FireFieldDesc* f, uint32_t base, Value v, OwnList* list, uint32_t caller) {
+    const FireSlot* s;
+    uint32_t k;
+    if (FIRE_UNLIKELY(v.kind != K_Class)) return missingField(v, f->name);
+    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);
+    k = asObj(v)->cls - base;
+    if ((s = fireSlotOf(f, k)) != NULL) return fireSlotGet(f, s, asObj(v), base, caller);
+    if (f->get && k - f->first < f->count) return f->get(k, v, list, caller);
+    return fireGetField(v, f->name, list, caller);
+}
+/* (the store itself behind the probes and in a thread: from there to an object of the globals in one section, the value goes to the main program) */
+static FIRE_NOINLINE void fireFieldStore(const FireFieldDesc* f, uint32_t base, Value v, Value x, const char* name, OwnList* list, uint32_t caller) {
+    const FireSlot* s;
+    uint32_t k = asObj(v)->cls - base;
+#ifdef FIRE_THREADS
+    bool entered = false;
+    if (g_isThread) {
+        entered = sectionScopeEnterV(v);
+        if (sharedValue(v)) {
+            char what[240];
+            snprintf(what, sizeof what, "The field '%s' of an object of the globals", name);
+            if (!toMainHolder(v, &x, what)) { sectionScopeExit(entered); return; }
+        }
+    }
+#endif
+    if (f && (s = fireSlotOf(f, k)) != NULL) fireSlotSet(f, s, asObj(v), x, base, caller);
+    else if (f && f->set && k - f->first < f->count) f->set(k, v, x, list, caller);
+    else fireSetField(v, x, name, list, caller);
+#ifdef FIRE_THREADS
+    sectionScopeExit(entered);
+#endif
+}
+void fireFieldSet(const FireFieldDesc* f, uint32_t base, Value v, Value x, OwnList* list, uint32_t caller) {
+    const FireSlot* s;
+    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }
+    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }
+#ifdef FIRE_REFLECTION
+    if (FIRE_UNLIKELY(asObj(v)->h.flags & 2)) { probedSet(v, f->name, x, f, base, caller); return; }
+#endif
+#ifdef FIRE_THREADS
+    if (FIRE_UNLIKELY(g_isThread)) { fireFieldStore(f, base, v, x, f->name, list, caller); return; }
+#endif
+    if (FIRE_LIKELY((s = fireSlotOf(f, asObj(v)->cls - base)) != NULL)) fireSlotSet(f, s, asObj(v), x, base, caller);
+    else fireFieldStore(f, base, v, x, f->name, list, caller);
+}
+Value fireFieldPtrOf(const FireFieldDesc* f, uint32_t base, Value v) {
+    const FireSlot* s;
+    uint32_t k;
+    if (FIRE_UNLIKELY(v.kind != K_Class)) return fireFieldPtr(v, f->name);
+    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);
+    k = asObj(v)->cls - base;
+    if ((s = fireSlotOf(f, k)) != NULL) return fireSlotPtr(f, s, asObj(v));
+    if (f->ptr && k - f->first < f->count) return f->ptr(k, v);
+    return fireFieldPtr(v, f->name);
+}
+
 /* `obj.name(args)` on an object whose class has no method `name` (with any number of arguments) but a field or property `name` that holds a lambda: the lambda is called
  * (SPEC 4.2, the VM's OP_CallMethod) - for the dispatcher of a module, which finds the field in the tables of the class's module. false: no such field. */
 bool fireCallFieldLambda(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller, Value* result) {
@@ -20172,7 +20413,7 @@ bool fireCallFieldLambda(Value self, const char* name, int argc, const Value* a,
         for (t = d->members; *t; t++)
             for (i = 0; i < (*t)->nmethods; i++) if (strcmp((*t)->methods[i].name, name) == 0) return false;
     f = fireFindField(asObj(self)->cls, name, &k);
-    if (f) v = f->get(k, self, list, caller);
+    if (f) v = fireRowGet(f->desc, k, self, list, caller);
     else {   /* (a property) */
         char accessor[200];
         const FireMethod* m;
@@ -20197,7 +20438,7 @@ Value fireGetField(Value v, const char* name, OwnList* list, uint32_t caller) {
     if (v.kind != K_Class) return missingField(v, name);
     if (!leafAlive(v)) return destroyedError(v);
     f = fireFindField(asObj(v)->cls, name, &k);
-    if (f) return f->get(k, v, list, caller);
+    if (f) return fireRowGet(f->desc, k, v, list, caller);
     snprintf(accessor, sizeof accessor, "get_%s", name);
     m = fireFindMethod(asObj(v)->cls, accessor, 0, &k);
     if (m) { Value r = m->fn(k, v, NULL, list, caller); adopt(r, list); return r; }
@@ -20212,7 +20453,7 @@ void fireSetField(Value v, Value x, const char* name, OwnList* list, uint32_t ca
     if (v.kind != K_Class) { notObjectAssign(v); return; }
     if (!leafAlive(v)) { destroyedError(v); return; }
     f = fireFindField(asObj(v)->cls, name, &k);
-    if (f) { f->set(k, v, x, list, caller); return; }
+    if (f) { fireRowSet(f->desc, k, v, x, list, caller); return; }
     snprintf(accessor, sizeof accessor, "set_%s", name);
     m = fireFindMethod(asObj(v)->cls, accessor, 1, &k);
     if (m) { Value r = m->fn(k, v, &x, list, caller); adopt(r, list); g_unwind.gave = x; return; }
@@ -20227,7 +20468,7 @@ Value fireFieldPtr(Value v, const char* name) {
     char text[300];
     if (v.kind == K_Class && !leafAlive(v)) return destroyedError(v);
     f = v.kind == K_Class ? fireFindField(asObj(v)->cls, name, &k) : NULL;
-    if (f && f->ptr) return f->ptr(k, v);
+    if (f && (f->desc->slots || f->desc->ptr)) return fireRowPtr(f->desc, k, v);
     snprintf(text, sizeof text, "The address of '%s' cannot be taken (it is a property or does not exist).", name);
     fatal(text);
 }
@@ -20251,6 +20492,13 @@ bool fireClassIsSub(uint32_t cls, const char* name) {
     return false;
 }
 
+bool fireRefused(uint32_t caller, const char* cls, const char* text) {
+    /* (`__Tests`: the driver of `forge test` calls the tests whatever their access) */
+    if (caller == FIRE_CALLER_ANY || (cls && fireClassIsSub(caller, cls)) || fireClassIsSub(caller, "__Tests")) return false;
+    accessDenied(text);
+    return true;
+}
+
 /* The score of an object of class `cls` for a parameter of class `name` (overloads): `exact` for the class itself, one less per step to a derived class. */
 int fireClassScore(uint32_t cls, const char* name, int exact, int none) {
     const FireClassDesc* d = classDescOf(cls);
@@ -20266,20 +20514,27 @@ const TArg* fireTArgOf(Obj* o, const char* cls, int k) {
     return d && d->targOf ? d->targOf(o, cls, k) : NULL;
 }
 
-FIRE_RT_FN void fireProbeRawSet(Value obj, const char* name, Value value, OwnList* list, uint32_t caller) { fireSetField(obj, value, name, list, caller); }
+/* The write behind the probes */
+void fireProbeRawSet(const FireFieldDesc* f, uint32_t base, Value obj, const char* name, Value value, OwnList* list, uint32_t caller) {
+    if (!leafAlive(obj)) { destroyedError(obj); return; }   /* (a handler may have destroyed it) */
+    fireFieldStore(f, base, obj, value, name, list, caller);
+}
 
-/* The old value of a member a probe watches, read for the code that writes it (`caller`: its access is that of the write - a private field of a class of
- * another module, written by that class, is read by it too). */
-Value fireProbeRawGet(Value obj, const char* name, OwnList* list, uint32_t caller) {
-    uint32_t k;
-    const FireField* f = fireFindField(asObj(obj)->cls, name, &k);
+/* The old value of a member a probe watches: the field, else the getter, else undefined (no access check: the write has its own). */
+Value fireProbeRawGet(const FireFieldDesc* f, uint32_t base, Value obj, const char* name, OwnList* list) {
+    uint32_t k = asObj(obj)->cls - base;
+    const FireSlot* s = f ? fireSlotOf(f, k) : NULL;
+    const FireField* row;
     const FireMethod* m;
     char accessor[200];
-    if (f && f->index >= 0) return objFields(asObj(obj))[f->index];
-    if (f && f->get) { Value r = f->get(k, obj, list, caller); adopt(r, list); return r; }   /* (a packed field: its place is its module's) */
+    if (s) return s->raw ? rawGetAt(objRaw(asObj(obj)) + s->at, s->raw, 0) : objFields(asObj(obj))[s->at];
+    if (f && f->get && k - f->first < f->count) return f->get(k, obj, list, FIRE_CALLER_ANY);   /* (it gives `list` what it made) */
+    row = fireFindField(asObj(obj)->cls, name, &k);
+    if (row && row->index >= 0) return objFields(asObj(obj))[row->index];
+    if (row) return fireRowGet(row->desc, k, obj, list, FIRE_CALLER_ANY);   /* (a packed field: its place is its module's) */
     snprintf(accessor, sizeof accessor, "get_%s", name);
     m = fireFindMethod(asObj(obj)->cls, accessor, 0, &k);
-    if (m) { Value r = m->fn(k, obj, NULL, list, caller); adopt(r, list); return r; }
+    if (m) { Value r = m->fn(k, obj, NULL, list, FIRE_CALLER_ANY); adopt(r, list); return r; }
     return Undef();
 }
 
@@ -21590,7 +21845,7 @@ static bool fire_crashEnter(void) {
  * (deep recursion in the runtime or in C, a frame larger than the reserve). */
 static bool fire_crashOnStack(uintptr_t at) {
     uintptr_t soft = g_stackSoft;
-    return soft != 0 && soft != UINTPTR_MAX && at < soft && at + 1024u * 1024u > soft;
+    return at >= 0x10000u && soft != 0 && soft != UINTPTR_MAX && at < soft && at + 1024u * 1024u > soft;
 }
 #if defined(_WIN32)
 static LONG WINAPI fire_crashVeh(EXCEPTION_POINTERS* e) {

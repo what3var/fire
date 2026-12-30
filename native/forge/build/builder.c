@@ -743,16 +743,17 @@ static FcList* nbLinesWith(FcCtx* c, const char* path, const char* prefix, int m
     return l;
 }
 /* TinyCC for Windows (0.9.27) has no winsock2.h, ws2tcpip.h and ws2_32.def: the sockets of the runtime (fire_rt.h, fire_debug.h) and of the net package take
- * them from native/runtime/tcc - its include folder when the tcc has no winsock2.h of its own, its lib folder (ws2_32.def, for -lws2_32) when the tcc has
- * no ws2_32.def. */
-static void nbTccWinsock(FcCtx* c, const NbToolchain* t, FcBuf* args) {
+ * them from native/runtime/tcc - its include folder when the tcc has no winsock2.h of its own, its lib folder when the tcc has no ws2_32.def. The lib folder has
+ * the names of the DLLs of Windows today (ws2_32, advapi32, shell32, ole32, winmm, crypt32 ...; kernel32, user32 and gdi32 in place of TinyCC's, which are those of
+ * Windows XP) and what its msvcrt.def lacks (fire_msvcrt.def). advapi32, shell32, user32 and gdi32 are linked without being asked for, as MinGW and MSVC do. */
+static void nbTccWinsock(FcCtx* c, const NbToolchain* t, FcBuf* args, bool compileOnly) {
     const char* program = nbFindC(c, t);
     const char* home = program ? fcDirectoryName(c, program) : NULL;
     const char* own = nbCombine(c, nbCombine(c, nbNativeRoot, "runtime"), "tcc");
     if (!nbFileExists(nbCombine(c, own, "include/winsock2.h"))) return;
     if (!home || (!nbFileExists(nbCombine(c, home, "include/winsock2.h")) && !nbFileExists(nbCombine(c, home, "include/winapi/winsock2.h"))))
         fcBufFmt(args, "-I\"%s\" ", nbCombine(c, own, "include"));
-    if (!home || !nbFileExists(nbCombine(c, home, "lib/ws2_32.def"))) fcBufFmt(args, "-L\"%s\" ", nbCombine(c, own, "lib"));
+    if (!compileOnly && (!home || !nbFileExists(nbCombine(c, home, "lib/ws2_32.def")))) fcBufFmt(args, "-L\"%s\" -ladvapi32 -lshell32 -luser32 -lgdi32 -lfire_msvcrt ", nbCombine(c, own, "lib"));
 }
 /* the compiler command line for the generated file (CompilerCommand). language: "c++" or "c". */
 static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarget* target, const char* cppFile, const char* includeDir, const char* exe, bool sharedLibrary,
@@ -879,7 +880,7 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
         for (i = 0; i < extraInputs->count; i++) fcBufFmt(&args, "\"%s\" ", (const char*)extraInputs->items[i]);
         fcBufFmt(&args, "-I\"%s\" ", includeDir);
         for (i = 0; i < includes->count; i++) fcBufFmt(&args, "-I\"%s\" ", (const char*)includes->items[i]);
-        if (tcc && streq0(target->platform, "windows")) nbTccWinsock(c, t, &args);
+        if (tcc && streq0(target->platform, "windows")) nbTccWinsock(c, t, &args, compileOnly);
         fcBufFmt(&args, "-o \"%s\"", exe);
         if (compileOnly && streq0(kind, "emscripten")) for (i = 0; i < libs->count; i++) if (fcStartsWith((const char*)libs->items[i], "-s")) fcBufFmt(&args, " %s", (const char*)libs->items[i]);
         if (compileOnly) {
@@ -888,8 +889,8 @@ static NbCommand* nbCompilerCommand(FcCtx* c, const NbToolchain* t, const FgTarg
             if (isC) { k->source = cppFile; k->output = exe; }
             return k;
         }
-        /* the C library of the program: libm */
-        if (isC && !sharedLibrary && !streq0(kind, "emscripten") && !(streq0(kind, "clang") && streq0(target->platform, "windows")) && !fcListHasStr(libs, "-lm")) fcListAdd(c, libs, (void*)"-lm");
+        /* the C library of the program: libm (clang and TinyCC for Windows have none: it is part of the C runtime there) */
+        if (isC && !sharedLibrary && !streq0(kind, "emscripten") && !((streq0(kind, "clang") || tcc) && streq0(target->platform, "windows")) && !fcListHasStr(libs, "-lm")) fcListAdd(c, libs, (void*)"-lm");
         for (i = 0; i < libs->count; i++) fcBufFmt(&args, " %s", (const char*)libs->items[i]);
         /* a program without symbols and debug information is about half the size; "size" lets the linker drop what nothing uses */
         if (!sharedLibrary && !streq0(kind, "emscripten")) {

@@ -37,7 +37,8 @@ an unhandled exception or a crash shows a message box with the error and offers 
 - **Program information:** `#name`, `#description`, `#author`, `#version`, `#fileversion`, `#icon "app.ico"` go into the executable
   ([directives](../language/17-preprocessor.md)).
 - **msvc** builds with `linkage: static` at most; `shared` and plugins need MinGW (GCC or clang).
-- **TinyCC** (tcc 0.9.27 for Windows) brings only a part of the Windows headers: no `winsock2.h`/`ws2tcpip.h` and no `ws2_32.def`. forge adds
-  `native/runtime/tcc/include` (Winsock as the sockets of the runtime, the debug agent and the `net` package use it) and `native/runtime/tcc/lib`
-  (`ws2_32.def`) to a tcc that lacks them, so a program with sockets builds with it too. TLS (SChannel) needs MinGW or msvc.
+- **TinyCC** (tcc 0.9.27 for Windows) brings the Windows headers and import lists of Windows XP, and few of them. forge adds what is missing from
+  `native/runtime/tcc/include` (Winsock, SChannel, newer parts of `windows.h`, a corrected `math.h`) and `native/runtime/tcc/lib` to a tcc that lacks it, so the
+  runtime, all packages (sockets and TLS too) and `#extern` build with it. Not with it: the compiler itself - `forge.c` and the packages `forge` and `script`
+  need MinGW or msvc.
 - Cross-building from Linux works with MinGW (`x86_64-w64-mingw32-gcc` as the toolchain's compiler); the test suite runs such programs under Wine.

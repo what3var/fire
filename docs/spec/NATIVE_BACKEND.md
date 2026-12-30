@@ -403,6 +403,16 @@ Er lohnt sich bei Schnellbuilds, Debug-Builds und vielen kleinen Einheiten (rund
 
 `build/builder.c` übersetzt `.rc`-Dateien eines Projekts (Build-Aktion `build`, ohne Eintrag; [Projects](../tools/projects.md)) mit dem Ressourcen-Compiler der Toolchain (`rc`, `windres`, `llvm-rc`) und bindet sie ein. Ohne Ressourcen-Compiler ist das ein Fehler; tcc und Open Watcom lassen sie mit einer Zeile im Protokoll aus.
 
+**TinyCC unter Windows** (0.9.27, die Fassung von `forge toolchain-setup tcc`): ihre Köpfe und Importlisten sind die von Windows XP und unvollständig. `nbTccWinsock` (`build/builder.c`) stellt
+`native/runtime/tcc/include` und `/lib` davor. Die Köpfe dort nehmen mit `#include_next` den von tcc und ergänzen ihn - `windows.h` (Text, SRW-Sperren, Fasern, Stapelspur), `math.h`, `stdlib.h` -
+oder ersetzen einen fehlenden (`winsock2.h`, `wincrypt.h` für SChannel, `mmsystem.h`, ...); die `.def` nennen die Funktionen der DLLs. Fehler dieses Compilers, um die Laufzeit und Generator herumgehen:
+- Ein Vergleich (auch jede Umwandlung nach `bool`) als **letztes** Argument eines Aufrufs, der ein `Value` als Wert bekommt, überschreibt die Adresse der Kopie: solche Argumente stehen in `FIRE_TRUTH(...)`.
+- Ein Literal eines Structs, dessen letztes Mitglied eine namenlose Union ist, wird ohne Namen der Mitglieder ganz 0: die Makros der Werte nennen sie (`.kind = ...`).
+- `rint`, `lrint`, `trunc` seiner `math.h` lassen je Aufruf ein Register der FPU belegt, `fabsf`, `hypotf`, `logb` übersetzt es nicht: eigene Fassungen.
+- `__asm__("name")` an einer Deklaration bindet der Linker nicht: `#extern` holt die Funktion beim ersten Aufruf mit `GetProcAddress` (`FIRE_EXTERN_OF`).
+
+Ein Test im Repository fehlt (er brauchte das Archiv von tcc); geprüft wurde unter Wine mit der ausgelieferten Fassung.
+
 * **Symbol und Versionsinfo** aus den Einstellungen schreibt `build/peres.c` als `fire_project.rc` und `fire_project_icons.res` in den Bauordner. So hat sie auch ein Programm, das unter Linux für Windows gebaut ist. Die Bilder stehen in einer selbst geschriebenen `.res`, weil jeder Ressourcen-Compiler die Bilder einer `.rc` ab 1 zählt und sie mit denen der eigenen `.rc` zusammenstießen.
 * **Eigene Ressourcen gewinnen**: haben sie `VERSIONINFO` oder ein `ICON 1`, kommt kein erzeugtes dazu.
 * **Ohne Ressourcen-Compiler** trägt forge Symbol und Versionsinfo nach dem Binden ein (nur unter Windows).
@@ -423,6 +433,11 @@ Mit `"linkage": "source"` (Vorgabe) sieht der Generator das ganze Programm auf e
 * **Ein Modul** ist das Prelude, ein Import, eine Bibliothek des Projekts oder das Programm. Code gehört zum Modul der Quelle, in der er steht: die Methoden einer `class extends List` in `linq` gehören zu `linq`.
 * **Eine Bibliothek** entsteht in einem eigenen Lauf des Generators, der nur ihre Klassen und die der Module sieht, die sie braucht (`LibraryView`). Ihr C hängt nicht davon ab, welches Programm sie benutzt.
 * **Jedes Modul bedient seine eigenen Klassen**: seine Weichen, Feldhelfer und Typtests gehen nur über diese. Ein Objekt einer fremden Klasse geht über Tabellen der Member (`FireMembers`), die jedes Modul für seine Klassen schreibt; `fireFindMethod`, `fireGetField` und `fireIsOf` suchen darin.
+* **Feldhelfer eines Moduls** sind Daten: Ein `FireFieldDesc` (`fd_<feld>`) beschreibt das Feld je Klasse (`FireSlot`: Platz, Zahl oder Wert, Art, Breite, Besitzer eines nicht
+  öffentlichen Feldes, eine Prüffunktion je Typ, `ck_`). `gf_`, `sf_` und `fp_` sind ein Aufruf von `fireFieldGet`, `fireFieldSet` und `fireFieldPtrOf` mit dieser Beschreibung; dort
+  stehen Proben, Threads und die Suche über die Tabellen einmal für alle. Eigenschaften, Einheiten, `record` und halbe Plätze behalten eine erzeugte Funktion (`fget_`, `fset_`, `fptr_`), die
+  in der Beschreibung steht. Kennt der Generator die Klasse und beweist die Typprüfung, dass der Wert passt, setzt der Code den Platz selbst (`fieldPut`) und ruft den Helfer nur für Proben,
+  Threads und zerstörte Objekte. Eine Eigenschaft, die nur eine Zahl zurückgibt (`Count`), liest er am Ort. Ein Programm aus einem Stück hat weiter seine eigenen Helfer.
 * **Das Programm** kennt als einziges alle Klassen. Es ruft Members von Bibliotheken direkt, wo der Typ es sagt, und schreibt die Deskriptoren, JSON-Tabellen und Debug-Tabellen.
 * **Von Hand geschriebene Spezialisierungen** (`operator[]<int>` von `List`) ruft auch ein Programm, das andere erweitern (`shared`, Plugins), direkt: nach einem Test, dass das Objekt genau von dieser Klasse ist (`GuardedMethod`); sonst geht es den allgemeinen Weg. Jedes Modul hat für einen Typ wie `int` seinen eigenen Deskriptor, darum vergleicht `targSame` über Module hinweg den Typ und nicht nur die Adresse.
 * **Zahlen, die erst das Programm festlegt** (Nummern von Klassen, Einheiten, Enums, `catch`-Typen, Quellen), liest eine Bibliothek aus Tabellen des Programms (`fire_mb_<m>`, `fire_units_<m>`, `fire_enums_<m>`, `fire_exct_<m>`, `fire_dbgsrc_<m>`).

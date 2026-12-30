@@ -45,16 +45,16 @@ static const char* CFieldRead(FgGen* gg, FgCField field, const char* obj) {
     const char* raw = RawRef(gg, field.rc, field.index, obj);
     const char* place;
     int kind = KindOfType(field.type);
-    if (raw) return kind == KindBool ? fcFmt(gg->c, "(%s != 0)", raw) : raw;
+    if (raw) return kind == KindBool ? fcFmt(gg->c, "FIRE_TRUTH(%s)", raw) : raw;
     place = fcFmt(gg->c, "objFields(%s)[%d]", obj, field.slot);
     if (field.half < 0) {
         if (kind == KindFloat) return fcFmt(gg->c, "%s.f", place);
         if (kind == KindWord) return fcFmt(gg->c, "(FireWord)%s.w", place);
-        if (kind == KindBool) return fcFmt(gg->c, "(%s.i != 0)", place);
+        if (kind == KindBool) return fcFmt(gg->c, "FIRE_TRUTH(%s.i)", place);
         return fcFmt(gg->c, "(FireInt)%s.i", place);
     }
     if (kind == KindFloat) return fcFmt(gg->c, "(Real)nvGetF(&%s, %d)", place, field.half);
-    if (kind == KindBool) return fcFmt(gg->c, "(nvGetI(&%s, %d) != 0)", place, field.half);
+    if (kind == KindBool) return fcFmt(gg->c, "FIRE_TRUTH(nvGetI(&%s, %d))", place, field.half);
     return fcFmt(gg->c, "(FireInt)nvGetI(&%s, %d)", place, field.half);
 }
 static const char* CFieldWrite(FgGen* gg, FgCField field, const char* obj, const char* xv) {
@@ -401,7 +401,7 @@ static bool xIsScalar(FgSC* x, int k) { return k >= 0 && k < 64 && ((st->scalar 
 #define IsScalar(k) xIsScalar(x, (k))
 #define NarrowInt(k) IsNarrowIntType(Ty(k))
 static const char* xSN(FgSC* x, int k) { return IsScalar(k) ? ScalarName(g, f, st, k) : fcFmt(g->c, "(FireInt)%s.i", VR(k)); }
-static const char* xSB(FgSC* x, int k) { return IsScalar(k) ? ScalarName(g, f, st, k) : fcFmt(g->c, "(%s.i != 0)", VR(k)); }
+static const char* xSB(FgSC* x, int k) { return IsScalar(k) ? ScalarName(g, f, st, k) : fcFmt(g->c, "FIRE_TRUTH(%s.i)", VR(k)); }
 #define SN(k) xSN(x, (k))
 #define SB(k) xSB(x, (k))
 static bool xWordOperand(FgSC* x, int k) { return K(k) == KindWord || (NarrowInt(k) && U(k) == 0); }
@@ -723,7 +723,7 @@ static const char* xNativeArgOf(FgSC* x, int k, const char* cType) {
     if (IsScalar(k)) {
         int sk = K(k);
         const char* sh = sk == KindFloat ? SF(k) : sk == KindBool ? SB(k) : sk == KindWord ? SW(k) : SN(k);
-        return streq0(cType, "bool") ? fcFmt(g->c, "(%s != 0)", sh) : fcFmt(g->c, "(%s)%s", cType, sh);
+        return streq0(cType, "bool") ? fcFmt(g->c, "FIRE_TRUTH(%s)", sh) : fcFmt(g->c, "(%s)%s", cType, sh);
     }
     if (streq0(cType, "Real")) {
         if (K(k) == KindFloat && IsScalar(k)) return SF(k);
@@ -734,7 +734,7 @@ static const char* xNativeArgOf(FgSC* x, int k, const char* cType) {
     }
     if (streq0(cType, "bool")) {
         if (K(k) == KindBool) return SB(k);
-        return fcFmt(g->c, "(%s.i != 0)", VR(k));
+        return fcFmt(g->c, "FIRE_TRUTH(%s.i)", VR(k));
     }
     if (NarrowInt(k) && IsScalar(k)) return fcFmt(g->c, "(%s)%s", cType, SN(k));
     if (BK(k) == KindInt || BK(k) == KindBool) return fcFmt(g->c, "(%s)%s.i", cType, VR(k));

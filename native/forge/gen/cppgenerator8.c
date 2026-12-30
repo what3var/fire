@@ -330,7 +330,7 @@ static const char* xLamArg(FgSC* x, int type, int k) {
     const char* v;
     if (IsScalar(k)) return KindOfType(type) == KindFloat ? SF(k) : KindOfType(type) == KindBool ? SB(k) : SN(k);
     v = S(k);
-    return KindOfType(type) == KindFloat ? fcFmt(g->c, "%s.f", v) : KindOfType(type) == KindBool ? fcFmt(g->c, "(%s.i != 0)", v) : fcFmt(g->c, "(FireInt)%s.i", v);
+    return KindOfType(type) == KindFloat ? fcFmt(g->c, "%s.f", v) : KindOfType(type) == KindBool ? fcFmt(g->c, "FIRE_TRUTH(%s.i)", v) : fcFmt(g->c, "(FireInt)%s.i", v);
 }
 /* `f(args)` where f probably (or certainly: KindLam) is a lambda made from a literal of this program, and its arguments are plain numbers: one test that it is
  * this lambda, alive and bound to no object, then the call of its copy for numbers; else the call as everywhere. A lambda that is certainly this one gives what
@@ -916,7 +916,7 @@ static FgStep xForeachBegin(FgSC* x) {
     known = raw >= 0 && !always && xForeachKnown(x, ins, type);
     always = always || known;
     /* (known: the number alone - an array that is gone is the exception of the element that is read) */
-    test = raw >= 0 ? fcFmt(g->c, "fe%c_%d(%s, &%s_)", known ? 'n' : 'b', raw, v, n) : fcFmt(g->c, "foreachArray(%s, &%s_)", v, n);
+    test = raw >= 0 ? fcFmt(g->c, "%s%d(%s, &%s_)", ForeachName(g, known ? 'n' : 'b'), raw, v, n) : fcFmt(g->c, "foreachArray(%s, &%s_)", v, n);
     if (always) E("{ int64_t %s_ = 0; if (FIRE_UNLIKELY(!%s)) %s %s = %s_; %s = 0; }", n, test, xThrower(x, fcFmt(g->c, "foreachRefused(%s);", v)), n, n, i);
     else E("{ int64_t %s_ = -1; if (%s) { %s = %s_; %s = 0; %s = Int(0); %s = Int(0); goto L%d; } %s = -1; }", n, test, n, n, i, S(d), S(d + 1), ins->a[3], n);
     if (always) E("%s = Int(0); %s = Int(0); goto L%d;", S(d), S(d + 1), ins->a[3]);
@@ -1023,7 +1023,7 @@ static FgStep xForeachItem(FgSC* x) {
         const char* a = S(d);
         if (raw >= 0) {
             E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", v, xThrowerFix(x, fcFmt(g->c, "destroyedError(%s);", v), fcFmt(g->c, "%s++;", i)));   /* (resumed: the element is that value, the loop goes on with the next) */
-            E("%s = fea_%d(%s);", a, raw, v);
+            E("%s = %s%d(%s);", a, ForeachName(g, 'a'), raw, v);
             type = counts && exact && (streq0(exact, "int") || streq0(exact, "float") || streq0(exact, "bool")) ? TypeOf(KindArr, fgTypedElementOf(exact) & 0xFF) | NullableBit : TypeUnknown;
         }
         else {

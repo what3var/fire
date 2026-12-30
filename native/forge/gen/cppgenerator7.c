@@ -179,8 +179,8 @@ static FgStep xCallExtern(FgSC* x) {
     {
         const char* retC = !sig->returnType ? "void" : ExternCType(g, sig->returnType, externName);
         const char* locs;
-        fcDictPut(g->externDecls, externName, (void*)fcStrBeside(g->c, g->externDecls, fcFmt(g->c, "extern %s fire_ext_%s(%s) __asm__(FIRE_SYM(%s));   // library: %s", retC, Mangle(g, externName), fgJoin(g->c, ctypes, ", "), CString(g, externName), sig->libName)));
-        call = fcFmt(g->c, "fire_ext_%s(%s)", Mangle(g, externName), fgJoin(g->c, args2, ", "));
+        fcDictPut(g->externDecls, externName, (void*)fcStrBeside(g->c, g->externDecls, fcFmt(g->c, "FIRE_EXTERN(%s, fire_ext_%s, (%s), %s);   // library: %s", retC, Mangle(g, externName), fgJoin(g->c, ctypes, ", "), CString(g, externName), sig->libName)));
+        call = fcFmt(g->c, "FIRE_EXTERN_OF(fire_ext_%s, %s, %s)(%s)", Mangle(g, externName), CString(g, sig->libName), CString(g, externName), fgJoin(g->c, args2, ", "));
         freeAll = fgJoin(g->c, frees, "");
         locs = fcBufDone(g->c, &loc);
         if (!sig->returnType) { E("{ %s%s; %s}", locs, call, freeAll); E("%s = Undef();", S(first)); }
@@ -353,7 +353,10 @@ static FgStep xGetField(FgSC* x) {
     }
     else if (HasProperty(g, field) || RestrictedField(g, field)) {
         const char* s = S(d - 1);
-        E("%s = %s(%s%s);", s, FieldFn(g, "gf", field), s, xFieldTail(x, field));
+        const char* packed = fieldOwner ? PackedPropertyRead(g, fieldOwner, field, f, fcFmt(g->c, "objLive(%s)", s)) : NULL;
+        if (packed) E("if (FIRE_LIKELY(%s.kind == K_Class && leafAlive(%s) && objLive(%s)->cls == %s)) %s = %s; else %s = %s(%s%s);", s, s, s, ForeachRawId(g, (FcRtClass*)fieldOwner), s, packed,
+            s, FieldFn(g, "gf", field), s, xFieldTail(x, field));
+        else E("%s = %s(%s%s);", s, FieldFn(g, "gf", field), s, xFieldTail(x, field));
         Check();
     }
     else { const char* s = S(d - 1); E("%s = %s(%s%s);", s, FieldFn(g, "gf", field), s, Modular ? xFieldTail(x, field) : ""); Check(); }

@@ -453,6 +453,8 @@ struct FgGen {
     FcDict* libFields; FcDict* libFieldAddresses;
     bool tablesAll;
     FcDict* externTables;       /* a set of texts */
+    FcDict* fieldChecks;        /* the functions that check a value for a field by its type -> their code (FieldCheckFn) */
+    FcBuf fieldDescs;           /* the descriptions of the fields (ModFieldHelpers) */
     FcDict* libraryClassTables; /* "module\x01class" -> table name */
     FcBuf libraryTablesCode;
     FcDict* sharedNatives;      /* SortedDictionary ordinal: function -> FgSharedNative* */

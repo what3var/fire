@@ -668,6 +668,34 @@ static int fire_winb_ensureOpen(FireWinShared* s, int vsync) {
 #ifdef FIRE_TLS_SLOT   /* (TinyCC has no thread-local storage: slots on a key of the platform) */
 #define t_winbSelf (*(char*)&FIRE_TLS_SLOT(3))
 #define g_winbDisplayBusy (*(int*)&FIRE_TLS_SLOT(4))
+#elif defined(FIRE_LIBRARY) && defined(__TINYC__)   /* (... and a library of the VM has no slots: a small block of its own per thread, on a key of the system) */
+#if defined(_WIN32)
+static int* fire_winb_perThread(void) {
+    static volatile LONG key = -1;
+    int* p;
+    if (key == -1) {
+        LONG k = (LONG)TlsAlloc();
+        if (InterlockedCompareExchange(&key, k, -1) != -1) TlsFree((DWORD)k);
+    }
+    p = (int*)TlsGetValue((DWORD)key);
+    if (!p && (p = (int*)calloc(2, sizeof(int))) != NULL) TlsSetValue((DWORD)key, p);
+    return p;
+}
+#else
+#include <pthread.h>
+static pthread_key_t g_winbKey;
+static pthread_once_t g_winbKeyOnce = PTHREAD_ONCE_INIT;
+static void fire_winb_makeKey(void) { pthread_key_create(&g_winbKey, free); }
+static int* fire_winb_perThread(void) {
+    int* p;
+    pthread_once(&g_winbKeyOnce, fire_winb_makeKey);
+    p = (int*)pthread_getspecific(g_winbKey);
+    if (!p && (p = (int*)calloc(2, sizeof(int))) != NULL) pthread_setspecific(g_winbKey, p);
+    return p;
+}
+#endif
+#define t_winbSelf (*(char*)fire_winb_perThread())
+#define g_winbDisplayBusy (fire_winb_perThread()[1])
 #elif defined(FIRE_THREADS) || defined(FIRE_LIBRARY)
 static FIRE_TLS_KEYWORD char t_winbSelf;
 static FIRE_TLS_KEYWORD int g_winbDisplayBusy;   /* (this thread is in a call of the display - the pacing of a frame waits inside it: no pump then) */

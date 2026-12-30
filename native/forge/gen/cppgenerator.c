@@ -1390,6 +1390,12 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         : declaredKind != 0 && !fgDkIsString(declaredKind) ? fcFmt(g->c, "objFields(objAt(%s))[%d] = x;", obj, fieldSlot) : fcFmt(g->c, "setFieldAt(%s, %d, x);", obj, fieldSlot);
     checksThrow = onlyAlive || unit != NULL || kind != 0 || width != 0 || requiredType != NULL || (requiredArray != 0 && !arrayKnown);
     mayBeProbed = MayBeProbed(g, rc, name);
+    /* (modules: the value fits and has its slot - one call that stores it (fieldPut), the helper only for a probe, a fire thread or a destroyed object) */
+    if (Modular && !rawPut && fieldHalf < 0 && !g->setGives && !unit && kind == 0 && !cutWide && !width && !requiredType && (requiredArray == 0 || arrayKnown) && !*ofParamCheck) {
+        g->lastSetMayThrow = true;
+        return fcFmt(g->c, "if (FIRE_UNLIKELY(!%s(%s, %d, %s))) %s(%s, %s%s);", onlyAlive ? "fieldPutAlive" : "fieldPut", obj, fieldSlot, value, FieldFn(g, "sf", name), obj, value,
+            FieldTail(g, name, from, "NULL"));
+    }
     /* (threads, a library: the helper is called at the place as well, so the direct store is worth its code only where it is a plain number - ui: +2 % of code, +17 % of compile time otherwise) */
     if ((g->usesThreads || LibraryRole) && (!rawPut || checksThrow || nullable)) return NULL;
     store = checksThrow && g->usesExceptions ? fcFmt(g->c, "if (FIRE_LIKELY(!g_unwind.active)) %s", put) : put;
@@ -1495,6 +1501,30 @@ static FcProto* DirectAccessor(FgGen* g, const FcRtClass* rc, const char* name, 
         proto = found.proto;
     }
     return proto;
+}
+
+/* The start of the name of a helper of `foreach` (feb_<n>, fen_<n>, fea_<n>, ForeachHelpers): each module counts its own, one file may hold several modules. */
+static const char* ForeachName(FgGen* g, char which) { return Modular ? fcFmt(g->c, "%s_fe%c_", ModId(g), which) : fcFmt(g->c, "fe%c_", which); }
+
+/* Modules: a property whose getter only gives a packed number of the object back (`Count`), of an object of exactly the class `rc` - the number, read at the place
+ * (`o`: the C of the Obj*); NULL: another property. The layout of a class is the same for every module (RawTypeAt). */
+static const char* PackedPropertyRead(FgGen* g, const FcRtClass* rc, const char* name, FgFunc* from, const char* o) {
+    const char* method = fcFmt(g->c, "get_%s", name);
+    FgFound found;
+    FgCode code;
+    const char* field;
+    int i, index;
+    if (!Modular || fgDebugBuild(g) || fgHasField(g, rc, name) || FG_OVERLOADED(rc, method, 0)) return NULL;
+    found = FG_FIND(rc, method, 0);
+    if (!found.proto || found.proto->isStatic || (CheckAccess && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
+    code = fgDecodedOf(g, found.proto->chunk);
+    if (code.n < 3 || code.p[0].op != OP_LoadThis || code.p[1].op != OP_GetField) return NULL;
+    for (i = 2; i < code.n && code.p[i].op == OP_GuardTop; i++) { }
+    if (i == code.n || code.p[i].op != OP_Return) return NULL;
+    field = fgConstStr(found.proto->chunk, code.p[1].a[0]);
+    index = fgFieldIndexOf(g, rc, field);
+    if (index < 0 || RawTypeAt(g, rc, index) == 0) return NULL;
+    return FieldRead(g, rc, index, o);
 }
 
 /* May the code of `from` call the method `name(argc)` on an object of class `rc` (every overload the values can pick)? */
@@ -2776,6 +2806,15 @@ static bool RestrictedField(FgGen* g, const char* name) {
     return restricted;
 }
 /* The condition (over `caller`) under which the member may be used, empty when everybody may. */
+static const char* AllowedExpr(FgGen* g, const FcRtClass* declaring, int access);
+/* The statement that refuses a member that is not public (`leave`: what ends the function then, `return Undef()`), empty when everybody may. With modules the runtime
+ * asks and throws (fireRefused): only the comparison with the class itself stands in the code. */
+static const char* RefuseUnless(FgGen* g, const FcRtClass* declaring, int access, const char* textC, const char* leave) {
+    if (access == ACC_Public) return "";
+    if (Modular) return access == ACC_Private ? fcFmt(g->c, "if (FIRE_UNLIKELY(caller != %s) && fireRefused(caller, NULL, %s)) %s; ", ClassIdExpr(g, RegisterClass(g, declaring->name)), textC, leave)
+                                              : fcFmt(g->c, "if (fireRefused(caller, %s, %s)) %s; ", CString(g, declaring->name), textC, leave);
+    return fcFmt(g->c, "if (!%s) { accessDenied(%s); %s; } ", AllowedExpr(g, declaring, access), textC, leave);
+}
 static const char* AllowedExpr(FgGen* g, const FcRtClass* declaring, int access) {
     FcList* ids;
     int i;
