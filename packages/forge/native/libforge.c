@@ -49555,6 +49555,8 @@ static void RoundFieldHelpers(FgGen* g, void* name) { FieldHelpers(g, (const cha
 static void RoundRest(FgGen* g, void* arg) {
     int i;
     (void)arg;
+    /* (its rows name units, enums and the arrays of a class, whose type arguments the table of those needs) */
+    if (g->usesJson && !LibraryRole) JsonCode(g);
     if (!Modular) TArgTables(g, true);
     if ((!LibraryRole || g->plugin) && (g->usesStringCall || g->program->program->customUnits->count > 0)) {
         size_t s;

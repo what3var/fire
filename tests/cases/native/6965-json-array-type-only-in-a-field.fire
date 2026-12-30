@@ -1,0 +1,21 @@
+#import "json"
+// Types that only a field of a class for JSON names - an array of lists, of an enum, of a class, a unit: the table of the fields asks for them, no code does.
+enum Way { North, South }
+class Leaf { public int n }
+class Odd
+{
+    public float:kg weight
+    public Way way
+    public Leaf leaves[]
+    public List<Leaf> lists[]
+    public string names[]
+}
+class Holder
+{
+    public Odd odd
+    public int k = 3
+}
+
+Holder h = Json.Deserialize<Holder>("{\"k\": 5, \"odd\": {\"weight\": 2.5, \"way\": 1, \"names\": [\"a\", \"b\"], \"leaves\": [{\"n\": 7}], \"lists\": [[{\"n\": 8}]]}}")
+print(h.k)
+print(Json.Serialize(h))
