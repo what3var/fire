@@ -416,6 +416,9 @@ static FcList* NewCases(FgGen* g, const FcRtClass* rc, const FgClassInfo* info) 
             int access;
             const char* guard = "";
             if (fgFindConstructor(rc, argc) != ctor) continue;
+            /* (a library: a constructor it does not keep - of a class the program does not ask for, of the class behind `class extends char` - has no function; nothing reaches
+             * the row of such a class) */
+            if (LibraryRole && !fcDictHas(g->funcByProto, ctor)) continue;
             pre = DefaultArgsPre(g, ctor, argc, "o", "list", &defaults);
             fcBufStr(&items, "");
             for (k = 0; k < argc; k++) fcBufFmt(&items, ", items[%d]", k);
