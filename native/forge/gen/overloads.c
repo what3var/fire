@@ -24,8 +24,8 @@ static const char* ClearCallTArgs(const FcProto* proto) { return proto->typePara
 static const char* OvdFn(FgGen* g, const char* name) { return fcFmt(g->c, "%sovd_%s", Px, Mangle(g, name)); }
 
 /* The C++ expression of the score of the value `v` for a parameter with this descriptor (vmScore). */
-static const char* GenericFitsTest(FgGen* g, const char* spec, const char* ownerObj, bool generic, bool* usesOwnerOut);
-static const char* OverloadKindScoreExpr(FgGen* g, const char* v, const char* descriptor, const char* ownerObj, bool generic) {
+static const char* GenericFitsTest(FgGen* g, const char* spec, FgOwner owner, bool generic, bool* usesOwnerOut);
+static const char* OverloadKindScoreExpr(FgGen* g, const char* v, const char* descriptor, FgOwner owner, bool generic) {
     const char* orUndefined = fcFmt(g->c, "%s.kind == K_Undefined ? %d : %d", v, FGOV_UndefinedScore, FGOV_NoMatch);
 #define FG_EXACT(test) fcFmt(g->c, "(%s ? %d : %s)", (test), FGOV_ExactKind, orUndefined)
     const char* name;
@@ -60,15 +60,15 @@ static const char* OverloadKindScoreExpr(FgGen* g, const char* v, const char* de
             const char* testName;
             bool usesOwner = false;
             if (!*name) return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : %d)", v, FGOV_UndefinedScore, FGOV_GenericScore);
-            testName = GenericFitsTest(g, name, ownerObj, generic, &usesOwner);
-            return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : %s(%s, %s) ? %d : %d)", v, FGOV_UndefinedScore, testName, v, usesOwner ? ownerObj : "NULL", FGOV_GenericScore, FGOV_NoMatch);
+            testName = GenericFitsTest(g, name, owner, generic, &usesOwner);
+            return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : %s(%s, %s) ? %d : %d)", v, FGOV_UndefinedScore, testName, v, usesOwner ? owner.obj : "NULL", FGOV_GenericScore, FGOV_NoMatch);
         }
     }
     return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : %d)", v, FGOV_UndefinedScore, FGOV_AnyScore);
 }
 
 /* `ovg_N(v, own)`: the value fits the DeclaredType `spec` (a parameter of a type parameter, `g:...`; the type arguments of a parameter `List<int>`) */
-static const char* GenericFitsTest(FgGen* g, const char* spec, const char* ownerObj, bool generic, bool* usesOwnerOut) {
+static const char* GenericFitsTest(FgGen* g, const char* spec, FgOwner owner, bool generic, bool* usesOwnerOut) {
     FgSpec* parsed = FG_SPEC(spec);
     FcBuf fits = {0};
     const char* typeArg = NULL;
@@ -87,8 +87,8 @@ static const char* GenericFitsTest(FgGen* g, const char* spec, const char* owner
     }
     if (parsed->typeParamIndex >= 0) {
         int k = parsed->typeParamIndex;
-        usesOwner = *parsed->typeParamClass && !streq0(ownerObj, "NULL");
-        typeArg = *parsed->typeParamClass ? (usesOwner ? TArgOfExpr(g, parsed->typeParamClass, k, "own") : NULL)
+        usesOwner = *parsed->typeParamClass && owner.obj;
+        typeArg = *parsed->typeParamClass ? (usesOwner ? TArgOfExpr(g, parsed->typeParamClass, k, OwnerObj("own")) : NULL)
             : (generic ? fcFmt(g->c, "(g_callTArgs ? ((TArgs)g_callTArgs)[%d] : NULL)", k) : NULL);
     }
     byTypeArg = typeArg ? fcFmt(g->c, "const TArg* tga = %s; if (tga) return fitsTArg(&ovc, tga); ", typeArg) : "";
@@ -106,14 +106,14 @@ static const char* GenericFitsTest(FgGen* g, const char* spec, const char* owner
             bool anyKnown = false;
             int n = parsed->typeArgs->count;
             around.open = false; around.callTArgs = generic ? "((TArgs)g_callTArgs)" : NULL;
-            around.ownerObj = streq0(ownerObj, "NULL") ? "NULL" : "own";
+            around.owner = owner.obj ? OwnerObj("own") : fgNoOwner;
             fcBufStr(&fill, "");
             for (i = 0; i < n; i++) {
                 const char* token = (const char*)parsed->typeArgs->items[i];
-                const char* w = streq0(token, "any") ? "FIRE_TARG_ANY" : (around.open = token[0] != '$', TokenCExpr(g, token, DollarAround, &around));
-                if (!streq0(w, "NULL")) anyKnown = true;
-                if (strchr(token, '@') && !streq0(ownerObj, "NULL")) usesOwner = true;
-                fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", i, w, i, TArgOfExpr(g, declaredName, i, "objAt(ovc)"));
+                const char* w = streq0(token, "any") ? "FIRE_TARG_ANY" : (around.open = token[0] != '$', TokenCExpr(g, token, DollarAround, &around).c);
+                if (w) anyKnown = true;
+                if (strchr(token, '@') && owner.obj) usesOwner = true;
+                fcBufFmt(&fill, " tw_[%d] = %s; th_[%d] = %s;", i, OrNull(w), i, TArgOfExpr(g, declaredName, i, OwnerIn(g, "ovc")));
             }
             if (anyKnown)
                 body = fcFmt(g->c, "{ (void)own; if (!(%s)) return false; if (ovc.kind == K_Class && leafAlive(ovc)) { const TArg* tw_[%d]; const TArg* th_[%d]; int ti_;%s "
@@ -149,8 +149,8 @@ static const char* fgPlainSig(FcCtx* c, const char* text) {
     return fcBufDone(c, &b);
 }
 static const char* fgLamTypesText(FgGen* g, const char* text, void (*tparam)(void* ctx, const char* alt, FcBuf* out), void* ctx);
-static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descriptor, const char* op, const char* ownerObj, bool generic) {
-    const char* base = OverloadKindScoreExpr(g, v, descriptor, ownerObj, generic);
+static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descriptor, const char* op, FgOwner owner, bool generic) {
+    const char* base = OverloadKindScoreExpr(g, v, descriptor, owner, generic);
     if (!descriptor || !*descriptor) return base;
     if (streq0(descriptor, "k:array")) {
         if (!*op) return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovAnyArrayScore(%s))", v, FGOV_UndefinedScore, v);
@@ -195,8 +195,8 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
         if (op[0] == 'N') return fcFmt(g->c, "ovMinus(%s, %d)", base, FGOV_Loose);
         if (op[0] == 'D' || op[0] == 'P') {
             bool usesOwner = false;
-            const char* testName = GenericFitsTest(g, op + 1, ownerObj, generic, &usesOwner);
-            const char* fits = fcFmt(g->c, "(%s.kind == K_Class && !%s(%s, %s) ? %d : %s)", v, testName, v, usesOwner ? ownerObj : "NULL", FGOV_NoMatch, base);
+            const char* testName = GenericFitsTest(g, op + 1, owner, generic, &usesOwner);
+            const char* fits = fcFmt(g->c, "(%s.kind == K_Class && !%s(%s, %s) ? %d : %s)", v, testName, v, usesOwner ? owner.obj : "NULL", FGOV_NoMatch, base);
             return op[0] == 'P' ? fcFmt(g->c, "ovMinus(%s, %d)", fits, FGOV_OfParam) : fits;
         }
     }
@@ -267,15 +267,15 @@ static bool fgLambdaSigsDiffer(const FcProto* p, const FcProto* q, int i, int j)
         && !fcSameSigKey(fcOverloadSigAt(p, i), fcOverloadSigAt(q, j));
 }
 /* the score of an argument for a `ref` parameter ("&k:int"): `a` as it was passed (its address carries the type of the variable), `v` what the variable holds */
-static const char* fgRefScoreExpr(FgGen* g, const char* a, const char* v, const FcProto* p, int i, const char* ownerObj) {
+static const char* fgRefScoreExpr(FgGen* g, const char* a, const char* v, const FcProto* p, int i, FgOwner owner) {
     const char* d = fcOverloadTypeAt(p, i) + 1;
     return fcFmt(g->c, "(isPtr(%s) ? ovRefScore(%s, %s, %s, %s) : %d)", a, a, CString(g, d), CString(g, fcSigKeyOnly(g->c, fcOverloadSigAt(p, i))),
-        OverloadScoreExpr(g, v, d, fcOverloadOpAt(p, i), ownerObj, p->typeParamCount > 0), FGOV_NoMatch);
+        OverloadScoreExpr(g, v, d, fcOverloadOpAt(p, i), owner, p->typeParamCount > 0), FGOV_NoMatch);
 }
 /* maps: named arguments - per candidate the parameter of each argument, NULL: the names do not fit it; maps NULL: argument i goes to parameter i */
 #define OV_AT(c, i) (maps ? maps[c][i] : (i))
 #define OV_ARGS(c, i) (maps ? maps[c] != NULL && (i) < argc : (i) < argc && (i) < candidates[c]->paramCount)
-static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent,
+static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, FgOwner owner, const char* (*call)(void* ctx, int c), void* ctx, const char* indent,
     const char* (*argValue)(void* ctx, int i), const char* name, int** maps) {
     FcBuf sb = {0};
     int c, c2, i, fallback = 0;
@@ -297,8 +297,8 @@ static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int
         fcBufFmt(&sb, "%sdo { if (!(%s)) break; int64_t t = 0; int s; (void)s;", indent, typeCondition);
         for (i = 0; OV_ARGS(c, i); i++)
             fcBufFmt(&sb, " s = %s; if (s < 0) %s t += s;", fcOverloadTypeAt(proto, OV_AT(c, i))[0] == '&'
-                ? fgRefScoreExpr(g, fcFmt(g->c, "a%d", i), argValue ? argValue(ctx, i) : fcFmt(g->c, "derefArg(a%d)", i), proto, OV_AT(c, i), ownerObj)
-                : OverloadScoreExpr(g, argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), fcOverloadTypeAt(proto, OV_AT(c, i)), fcOverloadOpAt(proto, OV_AT(c, i)), ownerObj, proto->typeParamCount > 0), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
+                ? fgRefScoreExpr(g, fcFmt(g->c, "a%d", i), argValue ? argValue(ctx, i) : fcFmt(g->c, "derefArg(a%d)", i), proto, OV_AT(c, i), owner)
+                : OverloadScoreExpr(g, argValue ? argValue(ctx, i) : fcFmt(g->c, "a%d", i), fcOverloadTypeAt(proto, OV_AT(c, i)), fcOverloadOpAt(proto, OV_AT(c, i)), owner, proto->typeParamCount > 0), typedArrays ? "{ if (s == FIRE_OV_UNTYPED) ovU = 1; break; }" : "break;");
         if (lambdaPairs) fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; ovTie = -1; } else if (t == ovBest) ovTie = %d; } while (0);\n", c, c);
         else fcBufFmt(&sb, " if (t > ovBest) { ovBest = t; ovWin = %d; } } while (0);\n", c);
     }

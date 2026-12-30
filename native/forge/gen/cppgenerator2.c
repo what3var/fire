@@ -38,7 +38,7 @@ static const char* Nested(FgGen* g, const char* statement);
 static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text);
 static const char* FieldPtrExpr(FgGen* g, const FcRtClass* rc, int index, const char* addrOfSlot, const char* obj);
 static const FcFieldInfo* DeclaringInfo(const FcRtClass* rc, const char* name);
-static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, const char* ownerObj, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name, int** maps);
+static const char* OverloadChoice(FgGen* g, FcProto** candidates, int count, int argc, FgOwner owner, const char* (*call)(void* ctx, int c), void* ctx, const char* indent, const char* (*scoredArg)(void* ctx, int i), const char* name, int** maps);
 static const char* OverloadClassFunctions(FgGen* g, bool classScores);
 static const char* ReflectionCode(FgGen* g);
 static const char* JsonCode(FgGen* g);
@@ -1365,7 +1365,7 @@ static FgDispTargets fgDispTargetsOf(FgGen* g, FcList* classes, const char* name
 /* the overloads `set`, chosen by the values: a block */
 static void fgDispOverloads(FgDispatchCtx* d, FcBuf* sb, const FgCands* set, const FcRtClass* sample, bool extension, const char* indent) {
     d->protos = set->protos; d->declaring = set->declaring; d->sample = sample; d->extension = extension;
-    fcBufStr(sb, OverloadChoice(d->g, set->protos, set->count, d->argc, extension ? "NULL" : "objAt(self)", fgDispOverloadCall, d, indent, fgDispScoredArg, d->name, NULL));
+    fcBufStr(sb, OverloadChoice(d->g, set->protos, set->count, d->argc, extension ? fgNoOwner : OwnerIn(d->g, "self"), fgDispOverloadCall, d, indent, fgDispScoredArg, d->name, NULL));
 }
 /* the cases of the classes, by their number */
 static void fgDispClassCases(FgDispatchCtx* d, FcBuf* sb, const FgDispTargets* targets, const char* indent) {
@@ -1646,21 +1646,29 @@ static const char* FieldStoreChecks(FgGen* g, const FcRtClass* rc, const char* n
     if (unit) fcBufFmt(&sb, "x = %s;%s", AdaptUnitCall(g, "x", unit), after);
     if (kind != 0) fcBufFmt(&sb, "%s%s", FieldKindCheck(g, name, kind), after);
     if (width != 0) fcBufFmt(&sb, "x = storeWidth(x, %d);%s", width, after);   /* (the place of the store may not know it) */
-    if (type) fcBufFmt(&sb, "%s%s", ClassGuard(g, "x", type, fcFmt(g->c, "Field '%s'", name), "o", NULL, ""), after);
-    array = FieldArrayCheck(g, rc, name, "o");
+    if (type) fcBufFmt(&sb, "%s%s", ClassGuard(g, "x", type, FieldWhat(g, name), OwnerObj("o"), NULL, ""), after);
+    array = FieldArrayCheckX(g, rc, name, OwnerObj("o"));
     if (*array) fcBufFmt(&sb, "%s%s", array, after);
     return fcBufDone(g->c, &sb);
 }
+/* `idx`, the place of the field in the object `o` by its class (`missing`: what the helper does for a class without it) */
+static const char* FieldIndexCode(FgGen* g, const char* name, const char* cases, int at, const char* missing) {
+    if (!cases) return fcFmt(g->c, "    const uint32_t idx = %d;", at);
+    return fcFmt(g->c, "    uint32_t idx = 0;\n    switch (o->cls) {\n%s        default: missingField(v, %s); %s\n    }", cases, CString(g, name), missing);
+}
+/* the head of the setter of a name: with probes `sf_` is the one that looks for them, WrapProbeSetter */
+static const char* SetterHead(FgGen* g, const char* m) { return fcFmt(g->c, HelperInline "void %s_%s(", g->usesProbes ? "sfo" : "sf", m); }
 static const char* FieldHelpersCore(FgGen* g, const char* name) {
     FcList* ids = fcListNew(g->c);       /* indexByClass: the ids */
     FcList* idx = fcListNew(g->c);       /* and their indices */
     bool narrow, packed = false, nonNullAddr = false, allSame;
     const char* m;
     const char* lengthCode;
-    const char* indexCode;
+    const char* cases = NULL;   /* (the cases of the classes; NULL: the field lies at the same place in all) */
     const char* unitCode;
     const char* valueIndex;
     const char* voidIndex;
+    int at = 0;
     const char* notObject;
     FcBuf sb = {0};
     FcList* unitArms;
@@ -1686,23 +1694,23 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
     lengthCode = FieldOfValue(name);
     if (ids->count == 0) {
         fcBufFmt(&sb, "static inline Value gf_%s(Value v) {\n%s    return missingField(v, %s);\n}\n", m, lengthCode, CString(g, name));
-        fcBufFmt(&sb, "static inline void sf_%s(Value v, Value x) { (void)x; if (v.kind != K_Class) { notObjectAssign(v); return; } if (!leafAlive(v)) { destroyedError(v); return; } missingFieldSet(v, %s); }\n", m, CString(g, name));
+        fcBufFmt(&sb, "%sValue v, Value x) { (void)x; if (v.kind != K_Class) { notObjectAssign(v); return; } if (!leafAlive(v)) { destroyedError(v); return; } missingFieldSet(v, %s); }\n", SetterHead(g, m), CString(g, name));
         if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) { (void)v; fatal(\"Field '%s' not found on this object.\"); }\n", m, name);
         return fcBufDone(FG_HELPER_OUT, &sb);
     }
     allSame = true;
     for (i = 1; i < idx->count; i++) if (FC_VALI(idx->items[i]) != FC_VALI(idx->items[0])) allSame = false;
-    if (ids->count == g->classList->count && allSame) indexCode = fcFmt(g->c, "    const uint32_t idx = %d;", FC_VALI(idx->items[0]));
+    if (ids->count == g->classList->count && allSame) at = FC_VALI(idx->items[0]);
     else {
-        FcBuf cases = {0};
+        FcBuf text = {0};
         FcList* values = fcListNew(g->c);
         for (i = 0; i < idx->count; i++) { int v = FC_VALI(idx->items[i]); bool seen = false; for (k = 0; k < values->count; k++) if (FC_VALI(values->items[k]) == v) seen = true; if (!seen) fcListAdd(g->c, values, FC_IVAL(v)); }
         for (k = 0; k < values->count; k++) {
             int v = FC_VALI(values->items[k]);
-            for (i = 0; i < idx->count; i++) if (FC_VALI(idx->items[i]) == v) fcBufFmt(&cases, "        case %d:\n", FC_VALI(ids->items[i]));
-            fcBufFmt(&cases, "            idx = %d; break;\n", v);
+            for (i = 0; i < idx->count; i++) if (FC_VALI(idx->items[i]) == v) fcBufFmt(&text, "        case %d:\n", FC_VALI(ids->items[i]));
+            fcBufFmt(&text, "            idx = %d; break;\n", v);
         }
-        indexCode = fcFmt(g->c, "    uint32_t idx = 0;\n    switch (o->cls) {\n%s        default: missingField(v, %s); FIELD_MISSING_RETURN\n    }", fcBufDone(g->c, &cases), CString(g, name));
+        cases = fcBufDone(g->c, &text);
     }
     unitArms = fcListNew(g->c);
     for (i = 0; i < g->classList->count; i++) {
@@ -1716,16 +1724,16 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         if (*check) fgArmAdd(g, unitArms, cls->id, fcFmt(g->c, "%sbreak;", check));
     }
     unitCode = unitArms->count == 0 ? "" : fcFmt(g->c, "    switch (o->cls) {\n%s        default: break;\n    }\n%s", MergedCases(g, unitArms, NULL), fcFmt(g->c, "%s%s", g->usesExceptions ? "    if (FIRE_UNLIKELY(g_unwind.active)) return;\n" : "", g->usesFieldGives ? "    g_unwind.gave = x;\n" : ""));
-    valueIndex = fgReplace(g->c, indexCode, "FIELD_MISSING_RETURN", "return Undef();");
-    voidIndex = fgReplace(g->c, indexCode, "FIELD_MISSING_RETURN", "return;");
+    valueIndex = FieldIndexCode(g, name, cases, at, "return Undef();");
+    voidIndex = FieldIndexCode(g, name, cases, at, "return;");
     notObject = fcFmt(g->c, "    if (FIRE_UNLIKELY(v.kind != K_Class)) return missingField(v, %s);\n", CString(g, name));
     fcBufFmt(&sb, "static inline Value gf_%s(Value v) {\n%s%s    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    %s\n}\n", m, lengthCode, notObject, valueIndex,
         narrow ? "return nvGet(&objFields(o)[idx >> 1], (int)(idx & 1u));" : g->usesThreads ? "{ Value r_ = objFields(o)[idx]; FIRE_DOM_TAKE(&o->h, r_); return r_; }" : "return objFields(o)[idx];");
     if (g->usesThreads)
-        fcBufFmt(&sb, "static inline void sfb_%s(Value v, Value x);\nstatic inline void sf_%s(Value v, Value x) { bool ss_ = sectionScopeEnterV(v); if (FIRE_LIKELY(!g_isThread || !sharedValue(v) || toMainHolder(v, &x, %s))) sfb_%s(v, x); sectionScopeExit(ss_); }\n",
-            m, m, CString(g, fcFmt(g->c, "The field '%s' of an object of the globals", name)), m);
-    fcBufFmt(&sb, "static inline void %s%s(Value v, Value x) {\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n%s\n%s%s",
-        g->usesThreads ? "sfb_" : "sf_", m, voidIndex, unitCode,
+        fcBufFmt(&sb, "static inline void sfb_%s(Value v, Value x);\n%sValue v, Value x) { bool ss_ = sectionScopeEnterV(v); if (FIRE_LIKELY(!g_isThread || !sharedValue(v) || toMainHolder(v, &x, %s))) sfb_%s(v, x); sectionScopeExit(ss_); }\n",
+            m, SetterHead(g, m), CString(g, fcFmt(g->c, "The field '%s' of an object of the globals", name)), m);
+    fcBufFmt(&sb, "%sValue v, Value x) {\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n%s\n%s%s",
+        g->usesThreads ? fcFmt(g->c, "static inline void sfb_%s(", m) : SetterHead(g, m), voidIndex, unitCode,
         narrow ? "    nvSet(&objFields(o)[idx >> 1], (int)(idx & 1u), x);\n}\n" : "    Value old = objFields(o)[idx];\n    objFields(o)[idx] = x;\n    FIRE_DOM_STORE(&o->h, x);\n    retain(x);\n    release(old);\n}\n");
     if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    return PtrV(&objFields(o)[idx]);\n}\n", m, valueIndex);
     return fcBufDone(FG_HELPER_OUT, &sb);
@@ -1748,21 +1756,24 @@ static FcDict* DerivedFieldNames(FgGen* g) {
 static const char* FieldKindCheck(FgGen* g, const char* name, int kind) {
     return fcFmt(g->c, "x = %s;", GuardKindCall(g, "x", kind, fcDictHas(DerivedFieldNames(g), name) ? fgDerivedFieldWhat(g->c, name) : fcFmt(g->c, "Field '%s'", name)));
 }
-/* A field declared as a typed array: what is assigned is typed like by OpCode.TypeArray ("" for any other field). */
-static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* name, const char* obj) {
+/* A field declared as a typed array: what is assigned - the C of the variable `v` - is typed like by OpCode.TypeArray ("" for any other field). The copy of a defined array
+ * for a plain field belongs to the object `obj`; a static field has none: to `list`, then `*usesList`. FieldArrayCheckX: of a field, `v` is `x`. */
+static const char* FieldArrayCheck(FgGen* g, const FcRtClass* rc, const char* name, const char* v, FgOwner obj, const char* list, bool* usesList) {
     int arr = fgFieldRequiredArray(rc, name);
+    const char* demand = fgFieldArrayUnit(rc, name);
     const char* cls;
+    bool byParam = arr != 0 && fgAeTypeOf(arr) == AE_Class && ArrTextOfParam(demand);   /* (`List<T> ls[]`) */
     int k;
     if (arr != 0 && (arr >> 8) > 1)
-        return fcFmt(g->c, "(void)(typeArray(x, %d, %d, %s, 1)%s);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr),
-            TypeArrayOuter(g, "x", arr & 0xFF, arr >> 8, fgFieldArrayUnit(rc, name)));
-    if (arr != 0 && fgAeTypeOf(arr) == AE_Class && ArrTextOfParam(fgFieldArrayUnit(rc, name)))   /* (`List<T> ls[]`) */
-        return fcFmt(g->c, "x = %s;", TypeArrayOfParamText(g, "x", fgFieldArrayUnit(rc, name), arr, NULL, obj ? obj : "NULL", fcFmt(g->c, "0, %s, NULL", obj ? fcFmt(g->c, "objOwned(%s)", obj) : "FIELD_LIST_")));
-    /* (rank 1: the copy of a defined array for a plain field belongs to the object - `obj`; NULL: a static field, the caller names the list) */
-    if (arr != 0 && fgAeTypeOf(arr) != AE_Untyped)
-        return fcFmt(g->c, "x = typeArrayAt(x, %d, 1, %s, 0, %s, NULL);", fgAeTypeOf(arr), TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr), obj ? fcFmt(g->c, "objOwned(%s)", obj) : "FIELD_LIST_");
-    if (arr != 0) return fcFmt(g->c, "typeArray(x, %d, %d, %s, 1);", fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, fgFieldArrayUnit(rc, name), arr));
-    if (obj && ArrayOfParamParts(g, rc, name, &cls, &k)) return fcFmt(g->c, "{ const TArg* fta_ = %s; if (fta_ && fta_->arrElem) typeArrayOfArg(x, fta_); }", TArgOfExpr(g, cls, k, obj));
+        return fcFmt(g->c, "(void)(typeArray(%s, %d, %d, %s, 1)%s);", v, fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, demand, arr), TypeArrayOuter(g, v, arr & 0xFF, arr >> 8, demand));
+    if (byParam || (arr != 0 && fgAeTypeOf(arr) != AE_Untyped)) {
+        const char* to = obj.obj ? fcFmt(g->c, "objOwned(%s)", obj.obj) : list;
+        if (!obj.obj) *usesList = true;
+        if (byParam) return fcFmt(g->c, "%s = %s;", v, TypeArrayOfParamText(g, v, demand, arr, NULL, obj, fcFmt(g->c, "0, %s, NULL", to)));
+        return fcFmt(g->c, "%s = typeArrayAt(%s, %d, 1, %s, 0, %s, NULL);", v, v, fgAeTypeOf(arr), TypeArrayUnitArgsOf(g, demand, arr), to);
+    }
+    if (arr != 0) return fcFmt(g->c, "typeArray(%s, %d, %d, %s, 1);", v, fgAeTypeOf(arr), arr >> 8, TypeArrayUnitArgsOf(g, demand, arr));
+    if (obj.obj && ArrayOfParamParts(g, rc, name, &cls, &k)) return fcFmt(g->c, "{ const TArg* fta_ = %s; if (fta_ && fta_->arrElem) typeArrayOfArg(%s, fta_); }", TArgOfExpr(g, cls, k, obj), v);
     return "";
 }
 /* The class and index of the type parameter of a field `T items[]` (FieldInfo.ArrayOfParam); false for any other field. */
@@ -1797,9 +1808,9 @@ static const char* GuardStmt(FgGen* g, const char* v, int declared, const char* 
     kind = KindConstant(declared);
     fast = fcFmt(g->c, "%s.kind == %s%s%s%s", v, kind, unitless ? fcFmt(g->c, " && %s.unit == 0", v) : "", streq0(kind, "K_Int") ? fcFmt(g->c, " && %s.reserved == 0", v) : "", cut ? fcFmt(g->c, " && %s.wide == 0", v) : "");
     flags = (unitless ? 1 : 0) | (nn ? 2 : 0) | (cut ? 4 : 0);
-    text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, "unitless")));
+    text = StringConstant(g, UnitDemandDisplay(g, "unitless"));
     /* (by value, not guardSlot(&v): the variable's address would keep it in memory - see guardSlotV) */
-    slow = fcFmt(g->c, "%s = guardSlotV(%s, %s, %d, %s, %s);", v, v, kind, flags, CString(g, what), fcStrN(g->c, text + 5, strlen(text) - 6));
+    slow = fcFmt(g->c, "%s = guardSlotV(%s, %s, %d, %s, %s);", v, v, kind, flags, CString(g, what), text);
     return exit ? fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) { %s %s }", fast, slow, StubTest(g, exit)) : fcFmt(g->c, "if (FIRE_UNLIKELY(!(%s))) %s", fast, slow);
 }
 static const char* GuardKindCall(FgGen* g, const char* value, int declared, const char* what) {
@@ -2025,10 +2036,10 @@ static const char* PropertyHelpers(FgGen* g, const char* name) {
         HelperInline, m, lp, lengthCode, unusedLp, CString(g, name), get, CString(g, name));
     lpArgs = fcFmt(g->c, "%s%s", FieldHasList(g, name) ? ", list" : "", FieldHasCaller(g, name) ? ", caller" : "");
     if (g->usesThreads)
-        fcBufFmt(&sb, "static inline void sfb_%s(Value v, Value x%s);\n%svoid sf_%s(Value v, Value x%s) { bool ss_ = sectionScopeEnterV(v); if (FIRE_LIKELY(!g_isThread || !sharedValue(v) || toMainHolder(v, &x, %s))) sfb_%s(v, x%s); sectionScopeExit(ss_); }\n",
-            m, lp, HelperInline, m, lp, CString(g, fcFmt(g->c, "The field '%s' of an object of the globals", name)), m, lpArgs);
-    fcBufFmt(&sb, "%svoid %s%s(Value v, Value x%s) {\n    (void)x; %s\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: missingFieldSet(v, %s); return;\n    }\n}\n",
-        g->usesThreads ? "static inline " : HelperInline, g->usesThreads ? "sfb_" : "sf_", m, lp, unusedLp, set, CString(g, name));
+        fcBufFmt(&sb, "static inline void sfb_%s(Value v, Value x%s);\n%sValue v, Value x%s) { bool ss_ = sectionScopeEnterV(v); if (FIRE_LIKELY(!g_isThread || !sharedValue(v) || toMainHolder(v, &x, %s))) sfb_%s(v, x%s); sectionScopeExit(ss_); }\n",
+            m, lp, SetterHead(g, m), lp, CString(g, fcFmt(g->c, "The field '%s' of an object of the globals", name)), m, lpArgs);
+    fcBufFmt(&sb, "%sValue v, Value x%s) {\n    (void)x; %s\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: missingFieldSet(v, %s); return;\n    }\n}\n",
+        g->usesThreads ? fcFmt(g->c, "static inline void sfb_%s(", m) : SetterHead(g, m), lp, unusedLp, set, CString(g, name));
     if (fgFieldAddressTaken(g, name))
         fcBufFmt(&sb, "%sValue fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n    switch (o->cls) {\n%s        default: fatal(\"The address of '%s' cannot be taken (it is a property or does not exist).\");\n    }\n}\n", HelperInline, m, ptr, name);
     return fcBufDone(FG_HELPER_OUT, &sb);

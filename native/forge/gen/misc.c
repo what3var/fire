@@ -103,6 +103,22 @@ static const char* CString(FgGen* g, const char* s) {
     fcBufFree(&out);
     return fcBufDone(g->c, &b);
 }
+/* The C of a string of the program as a `const Str*` */
+static const char* StringConstant(FgGen* g, const char* text) {
+    void* at;
+    int index;
+    if (fcDictTry(g->stringIndex, text, &at)) index = FC_VALI(at) - 1;
+    else {
+        const char* s;
+        fgNewEntry(g, FGT_Strings, text);
+        s = fcStrBeside(g->c, g->strings, text);
+        index = g->strings->count;
+        fcListAdd(g->c, g->strings, (void*)s);
+        fcDictPut(g->stringIndex, s, FC_IVAL(index + 1));
+        g->version++;
+    }
+    return fcFmt(g->c, "&%sK%d", Px, index);
+}
 static const char* Constant(FgGen* g, const FcConst* v) {
     switch (v->kind) {
         case CK_Int: {
@@ -121,13 +137,7 @@ static const char* Constant(FgGen* g, const FcConst* v) {
         case CK_Bool: return v->i ? "Bool(true)" : "Bool(false)";
         case CK_Char: return fcFmt(g->c, "Char(%d)", (int)v->i);
         case CK_Undefined: { int unit = UnitId(g, v->unit); return unit == 0 ? "Undef()" : fcFmt(g->c, "UndefU(%s)", UnitC(g, unit)); }
-        case CK_String: {
-            void* at;
-            int index;
-            if (fcDictTry(g->stringIndex, v->s, &at)) index = FC_VALI(at) - 1;
-            else { const char* s; fgNewEntry(g, FGT_Strings, v->s); s = fcStrBeside(g->c, g->strings, v->s); index = g->strings->count; fcListAdd(g->c, g->strings, (void*)s); fcDictPut(g->stringIndex, s, FC_IVAL(index + 1)); g->version++; }
-            return fcFmt(g->c, "StrV(&%sK%d)", Px, index);
-        }
+        case CK_String: return fcFmt(g->c, "StrV(%s)", StringConstant(g, v->s));
         case CK_Word: return fcFmt(g->c, "WordV(%" PRIu64 "ULL)", v->w);
         default:
             FG_NOTSUP("constant of kind %s", "?");

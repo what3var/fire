@@ -389,8 +389,11 @@ static bool LazyScopeLists(FgGen* g, FgFunc* f, int at) {
         if ((int)(intptr_t)f->backJumps->items[i] <= at && at <= (int)(intptr_t)f->backJumps->items[i + 1]) return false;
     return true;
 }
+/* The kind of a scope list: 'f' nothing of it goes into the pool, 'p' from the mark of the pool on, 'z' the whole pool */
+static char ListKind(FgFunc* f, int i) { return IsTempId(i) ? 'f' : i < 0 ? 'p' : i >= f->chunk->len ? 'f' : 'z'; }
 static const char* ListInit(FgFunc* f, int i) {
-    return IsTempId(i) ? "scopeList(0xFFFFFFFFu)" : i < 0 ? "scopeList(poolMark())" : i >= f->chunk->len ? "scopeList(0xFFFFFFFFu)" : "scopeList(0)";
+    char kind = ListKind(f, i);
+    return kind == 'f' ? "scopeList(0xFFFFFFFFu)" : kind == 'p' ? "scopeList(poolMark())" : "scopeList(0)";
 }
 static int fgCmpRegion(const void* a, const void* b) { const FgRegion* x = *(const FgRegion* const*)a; const FgRegion* y = *(const FgRegion* const*)b; return x->template_ - y->template_; }
 static FcList* fgRegionsSorted(FgGen* g, FgFunc* f) {
@@ -685,6 +688,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcList* regionsSorted;
     FcList* members;
     FcBuf pre = {0};
+    size_t guardAt, guardLen;   /* (the guard of the stack in `pre`: a frame of the trace brings its own) */
     FcBuf decl = {0};
     FcBuf post = {0};
     FcBuf sb = {0};
@@ -890,7 +894,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     if (f->kind == FK_FireBody) fcBufStr(&pre, "    (void)args;\n");
     /* the guards at the entry (docs/spec/STACKTRACE.md section 14): the stack in its reserve (StackOverflowException) or an OutOfMemoryException pending -
      * not without the stack guard (`--stack-guard off`, Performance: FcLinked.noStackGuard - a pending OutOfMemoryException waits for a safe point then) */
+    guardAt = pre.len;
     if (!fgIsTop(f) && !g->program->noStackGuard) fcBufFmt(&pre, "    FIRE_STACK_GUARD(%s);\n", UndefReturnOf(f->cabi));
+    guardLen = pre.len - guardAt;
     if (!fgIsTop(f) && g->usesThreads) fcBufFmt(&pre, "    FIRE_POLL_GUARD(%s);\n", UndefReturnOf(f->cabi));
     if (!fgIsTop(f) && g->usesThreads && fgHasSelf(f) && f->kind == FK_Method) fcBufFmt(&pre, "    FIRE_SELF_GUARD(self, %s);\n", UndefReturnOf(f->cabi));
     if (f->kind == FK_Lambda) {
@@ -975,9 +981,8 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             FcBuf kinds = {0};
             FcBuf head = {0};
             for (i = 0; i < n; i++) {
-                const char* init = ListInit(f, ordered[i]);
                 int home = -1;
-                fcBufChar(&kinds, strstr(init, "0xFFFFFFFF") ? 'f' : strstr(init, "poolMark") ? 'p' : 'z');
+                fcBufChar(&kinds, ListKind(f, ordered[i]));
                 if (IsTempId(ordered[i])) for (k = 0; k < n; k++) if (ordered[k] == HomeOf(ordered[i])) { home = k; break; }
                 fcBufUnit(&kinds, (uint16_t)(home < 0 ? '-' : '0' + home));   /* (a UTF-16 unit: above 0x7F two bytes of UTF-8) */
             }
@@ -1053,9 +1058,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             fcBufStr(&head, "");
             fcBufPut(&head, pre.p, pre.len); fcBufPut(&head, decl.p, decl.len); fcBufPut(&head, post.p, post.len);
             if (TraceRare(g, f, head.p, &f->root->code, &f->root->tail, &calls)) {   /* (the frame where something can throw, gen/trace.c) */
-                const char* guard = fcFmt(g->c, "    FIRE_STACK_GUARD(%s);\n", UndefReturnOf(f->cabi));
-                char* at = strstr(pre.p, guard);
-                if (at) { size_t n = strlen(guard); memmove(at, at + n, pre.len - (size_t)(at - pre.p) - n + 1); pre.len -= n; }
+                if (guardLen) { memmove(pre.p + guardAt, pre.p + guardAt + guardLen, pre.len - guardAt - guardLen + 1); pre.len -= guardLen; }
                 if (calls) {
                     fcBufStr(&sb, TraceTable(g, f, traceFiles));
                     fcBufStr(&decl, "    FireTFrame TF; Value tfv_; bool tfb_; (void)tfv_; (void)tfb_;\n");

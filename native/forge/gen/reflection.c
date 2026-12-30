@@ -365,20 +365,22 @@ static FcList* ReflectionRows(FgGen* g, FcBuf* sb, const FcList* classes) {
             ptypes = RfStrings(&r, m->paramTypes);
             flags = (m->isStatic ? 1 : 0) | (m->isReadonly ? 2 : 0) | (m->canRead ? 4 : 0) | (m->canWrite ? 8 : 0);
             attrs = RfAttributes(&r, m->attributes);
-            fcListAdd(g->c, memberRows, (void*)fcFmt(g->c, "{%s, %s, %s, %s, %d, %s, %s, %s, %s, %d, %s}", CString(g, m->name), CString(g, m->kind), CString(g, m->typeName),
-                CString(g, m->access), flags, CString(g, m->unit), "\x01", pnames, ptypes, m->paramNames->count, attrs));
+            /* (the class that declares it stands between the two parts of its row) */
+            fcListAdd(g->c, memberRows, (void*)fcFmt(g->c, "{%s, %s, %s, %s, %d, %s, ", CString(g, m->name), CString(g, m->kind), CString(g, m->typeName), CString(g, m->access), flags, CString(g, m->unit)));
+            fcListAdd(g->c, memberRows, (void*)fcFmt(g->c, ", %s, %s, %d, %s}", pnames, ptypes, m->paramNames->count, attrs));
         }
         if (memberRows->count > 0) {
             /* (the class that declares the members: its name once - a constant of its own when that is shorter than the name in every row) */
             const char* className = CString(g, rc->name);
-            const char* rows = fgJoin(g->c, memberRows, ", ");
-            if ((size_t)(memberRows->count - 1) * strlen(className) > 64) {
+            FcBuf rows = {0};
+            if ((size_t)(memberRows->count / 2 - 1) * strlen(className) > 64) {
                 const char* constant = fcFmt(g->c, "%skRfN%d", Px, r.listIndex++);
                 fcBufFmt(sb, "static const char %s[] = %s;\n", constant, className);
                 className = constant;
             }
             membersName = fcFmt(g->c, "%skRfM%d", Px, r.listIndex++);
-            fcBufFmt(sb, "static const RfMember %s[] = {%s};\n", membersName, fgReplace(g->c, rows, "\x01", className));
+            for (k = 0; k < memberRows->count; k += 2) fcBufFmt(&rows, "%s%s%s%s", k ? ", " : "", (const char*)memberRows->items[k], className, (const char*)memberRows->items[k + 1]);
+            fcBufFmt(sb, "static const RfMember %s[] = {%s};\n", membersName, fcBufDone(g->c, &rows));
         }
         /* (as the VM: every interface the class reaches - also over its base classes - and the ones it names itself) */
         interfaces = fgReflectedInterfaces(g->c, rc, false);
@@ -391,7 +393,7 @@ static FcList* ReflectionRows(FgGen* g, FcBuf* sb, const FcList* classes) {
             const char* decl = RfStrings(&r, declared);
             const char* strippedList = RfStrings(&r, stripped);
             fcListAdd(g->c, classRows, (void*)fcFmt(g->c, "{%s, %s, %d, %s, %d, %s, %d, %s, %d, %s, %s, %d, NULL}", name, base, rc->isActor ? 1 : 0, ifaces, interfaces->count,
-                decl, declared->count, membersName, memberRows->count, classAttrs, strippedList, stripped->count));
+                decl, declared->count, membersName, memberRows->count / 2, classAttrs, strippedList, stripped->count));
         }
     }
     g->rfListIndex = r.listIndex;
@@ -572,7 +574,6 @@ static const char* ReflectionCode(FgGen* g) {
     /* (a program alone - no modules, no plugins: only what one of its functions calls; with modules the libraries and plugins call the functions of the program) */
     bool alone = !Modular && !g->openWorld;
     int i, k;
-    const char* text;
 
     fcBufStr(&sb, "");
     /* Reflect.New: a function per class of the program that makes its objects (`rfw_<Klasse>`: a constructor per number of arguments), named in the row of
@@ -760,9 +761,13 @@ static const char* ReflectionCode(FgGen* g) {
         "    return ArrV(all);\n"
         "}\n"
         "FIRE_MAYBE_UNUSED static Value rf_classes(OwnList* list) {\n"
-        "    Arr* names = allocArr(kRfClassCount + RF_PLUGIN_COUNT, list);\n"
-        "    for (uint32_t i = 0; i < kRfClassCount; i++) { Value s = strFromUtf8(RF_CLASS_AT(i)->name, list); arrItems(names)[i] = s; retain(s); }\n"
-        "    for (uint32_t i = 0; i < RF_PLUGIN_COUNT; i++) { Value s = strFromUtf8(((const RfClass*)g_pluginRf[i])->name, list); arrItems(names)[kRfClassCount + i] = s; retain(s); }\n"
+        "    Arr* names = allocArr(");
+    fcBufStr(&sb, g->openWorld ? "kRfClassCount + RF_PLUGIN_COUNT" : "kRfClassCount");   /* (no plugins: rf_classes lists the program's classes) */
+    fcBufStr(&sb, ", list);\n"
+        "    for (uint32_t i = 0; i < kRfClassCount; i++) { Value s = strFromUtf8(RF_CLASS_AT(i)->name, list); arrItems(names)[i] = s; retain(s); }\n");
+    if (g->openWorld) fcBufStr(&sb,
+        "    for (uint32_t i = 0; i < RF_PLUGIN_COUNT; i++) { Value s = strFromUtf8(((const RfClass*)g_pluginRf[i])->name, list); arrItems(names)[kRfClassCount + i] = s; retain(s); }");
+    fcBufStr(&sb, "\n"
         "    return ArrV(names);\n"
         "}\n"
         "FIRE_MAYBE_UNUSED static Value rf_is_sub(Value name, Value base) {\n"
@@ -1016,16 +1021,10 @@ static const char* ReflectionCode(FgGen* g) {
             "    return rfFail(t);\n"
             "}\n", fcBufDone(g->c, &newSb));
     if (g->usesProbes) fcBufStr(&sb, ProbeCode(g, fieldNames));
-    text = fcBufDone(g->c, &sb);
-    if (!g->openWorld) {
-        /* (no plugins: rf_classes lists the program's classes) */
-        text = fgReplace(g->c, text, "    for (uint32_t i = 0; i < RF_PLUGIN_COUNT; i++) { Value s = strFromUtf8(((const RfClass*)g_pluginRf[i])->name, list); arrItems(names)[kRfClassCount + i] = s; retain(s); }", "");
-        text = fgReplace(g->c, text, "allocArr(kRfClassCount + RF_PLUGIN_COUNT, list)", "allocArr(kRfClassCount, list)");
-    }
-    return text;
+    return fcBufDone(g->c, &sb);
 }
 
-/* The setter of a name that looks for probes: the setter that is generated for the name becomes `sfo_`, `sf_` checks the flag of the object first. */
+/* The setter of a name that looks for probes: the setter that is generated for the name is `sfo_` (SetterHead), `sf_` checks the flag of the object first. */
 static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text) {
     const char* m = Mangle(g, name);
     bool list = FieldHasList(g, name), caller = FieldHasCaller(g, name);
@@ -1034,7 +1033,6 @@ static const char* WrapProbeSetter(FgGen* g, const char* name, const char* text)
     FcBuf sb = {0};
     FcList* arms = fcListNew(g->c);
     int i;
-    text = fgReplace(FG_HELPER_OUT, text, fcFmt(g->c, "%svoid sf_%s(", HelperInline, m), fcFmt(g->c, "static inline void sfo_%s(", m));
     fcBufStr(&sb, text);
     fcBufFmt(&sb, "static void sfa_%s(Value v, Value x, OwnList* list, uint32_t caller) { (void)list; (void)caller; sfo_%s(v, x%s); }\n", m, m, callArgs);
     /* the old value as the probe sees it: the field, else the getter, else undefined (no access check) */

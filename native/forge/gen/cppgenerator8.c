@@ -58,10 +58,10 @@ static const char* xWhereKinds(FgSC* x, const char* tests, bool result) {
 }
 static const char* xWherePlaceTArg(FgSC* x, const char* place, const char* v) {
     if (place[0] == 'D') return fcFmt(g->c, "(const TArg*)fireWhereStep(&wo_, %s, %s)", xWherePlaceTArg(x, xWhereInner(place), v), xWhereSteps(x, place));
-    if ((place[0] & 0x5F) == 'E') return TArgOfExpr(g, "$array", 0, fcFmt(g->c, "objAt(%s)", v));
+    if ((place[0] & 0x5F) == 'E') return TArgOfExpr(g, "$array", 0, OwnerIn(g, v));
     {
         const char* k = strchr(place, ',') + 1;
-        return fcFmt(g->c, "(%s.kind == K_Class && leafAlive(%s) ? %s : NULL)", v, v, TArgOfExpr(g, strchr(k, ',') + 1, atoi(k), fcFmt(g->c, "objAt(%s)", v)));
+        return fcFmt(g->c, "(%s.kind == K_Class && leafAlive(%s) ? %s : NULL)", v, v, TArgOfExpr(g, strchr(k, ',') + 1, atoi(k), OwnerIn(g, v)));
     }
 }
 static FgStep xCheckWhere(FgSC* x) {
@@ -79,7 +79,7 @@ static FgStep xCheckWhere(FgSC* x) {
     FcList* alts = fgSplit(g->c, conds, '|');
     FgDollarAround around;
     around.open = false; around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
-    around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+    around.owner = SelfObj(f);
     fcBufStr(&fill, "");
     for (a = 0; a < alts->count; a++) {
         FcList* l = fgSplit(g->c, (const char*)alts->items[a], '&');
@@ -95,7 +95,7 @@ static FgStep xCheckWhere(FgSC* x) {
                 FcList* q = fgSplit(g->c, t + 1, '\x02');
                 const char* tok = (const char*)q->items[0];
                 const char* place = q->count > 1 ? (const char*)q->items[1] : "";
-                want = DollarAround(g, tok, &around);
+                want = TArgText(DollarAround(g, tok, &around));
                 open = true;
                 if (tok[strlen(tok) - 1] == '@') {
                     if (own) keep = fcFmt(g->c, "%s && ctargs[%d]", keep, atoi(tok + 1)); else keep = " && 0";
@@ -106,20 +106,20 @@ static FgStep xCheckWhere(FgSC* x) {
                 const char* all = "1";
                 for (s = t; (s = strchr(s, '$')) != NULL; ) {
                     size_t tl = strcspn(s, ",<>");
-                    all = fcFmt(g->c, "%s && %s", all, DollarAround(g, fcStrN(g->c, s, tl), &around));
+                    all = fcFmt(g->c, "%s && %s", all, TArgText(DollarAround(g, fcStrN(g->c, s, tl), &around)));
                     s += tl;
                 }
-                want = fcFmt(g->c, "((%s) ? %s : %s)", all, TokenCExpr(g, t + 1, DollarAround, &around), TArgRef(g, fcStrN(g->c, t + 1, strcspn(t + 1, "<"))));
+                want = fcFmt(g->c, "((%s) ? %s : %s)", all, TArgText(TokenCExpr(g, t + 1, DollarAround, &around)), TArgRef(g, fcStrN(g->c, t + 1, strcspn(t + 1, "<"))));
                 open = true;
                 keep = " && 0";
             } else if (form == 'T' && !streq0(t, "Tany")) want = TArgRef(g, t + 1);
             fcBufFmt(&fill, " w_[%d].form = '%c'; w_[%d].last = %s; w_[%d].want = %s; w_[%d].text = %s; w_[%d].unit = %s;", n, form, n, i + 1 == l->count ? "true" : "false", n, want, n, text, n, unit);
         }
     }
-    known = own ? (f->hasCallTArgs ? fcFmt(g->c, "(ctargs ? ctargs[%d] : NULL)", k) : "NULL") : token[0] != '$' ? TokenCExpr(g, token, DollarAround, &around) : fgHasSelf(f) ? TArgOfExpr(g, token + fgIndexOf(token, '@') + 1, k, SelfObj(f)) : "NULL";
+    known = own ? (f->hasCallTArgs ? fcFmt(g->c, "(ctargs ? ctargs[%d] : NULL)", k) : "NULL") : token[0] != '$' ? TArgText(TokenCExpr(g, token, DollarAround, &around)) : fgHasSelf(f) ? TArgOfExpr(g, token + fgIndexOf(token, '@') + 1, k, SelfObj(f)) : "NULL";
     fcBufFmt(&b, "{ static const void* ok_; static const FireWhereOps wo_ = { fireWhereTArgType, fireWhereTArgValue, (const void* (*)(Value))%s, fireWhereTArgDisplay, fireWhereTArgShown, %s }; const TArg* h_ = %s; const void* k_ = %s; if (FIRE_UNLIKELY(%s ok_ != k_)) { FireWhere w_[%d]; FireWhereAsk q_; int r_ = -1;%s"
         " q_.ops = &wo_; q_.w = w_; q_.n = %d; q_.method = %s; q_.param = %s; q_.says = %s;",
-        (TArgOfExpr(g, "$array", 0, "objAt(v)"), TArgOfFn(g, "$array", 0)), g->targSteps ? fcFmt(g->c, "%stargStep", Px) : "NULL", known, own && f->hasCallTArgs ? "(const void*)ctargs" : "(const void*)h_", own && !places->count ? "h_ &&" : "!h_ ||", n, fcBufDone(g->c, &fill), n, CString(g, (const char*)p->items[0]), CString(g, (const char*)p->items[1]), CString(g, (const char*)p->items[2]));
+        (TArgOfExpr(g, "$array", 0, OwnerIn(g, "v")), TArgOfFn(g, "$array", 0)), g->targSteps ? fcFmt(g->c, "%stargStep", Px) : "NULL", known, own && f->hasCallTArgs ? "(const void*)ctargs" : "(const void*)h_", own && !places->count ? "h_ &&" : "!h_ ||", n, fcBufDone(g->c, &fill), n, CString(g, (const char*)p->items[0]), CString(g, (const char*)p->items[1]), CString(g, (const char*)p->items[2]));
     fcBufFmt(&b, " if (h_) { r_ = fireWhereKnown(&q_, h_); if (r_ > 0%s) ok_ = k_; }", keep);
     if (!own) {
         if (ofArray) fcBufFmt(&b, " if (r_ < 0) fireWhereArray(&q_, self, 1, %s);", open ? "NULL" : "&ok_");
@@ -163,7 +163,7 @@ static void xLamTParam(void* ctx, const char* alt, FcBuf* out) {
     /* (`$k@$array`, the element type of the array of `class extends T[]`: like a call's type argument, not checked where the array
      * carries none at run time - an `int[][]` as an `any a[]`, as in the VM (vmLamTRes)) */
     fcBufFmt(out, "t:%c%d", alt[al - 1] == '@' || (al > 7 && streq0(alt + al - 7, "@$array")) ? 'm' : 'c', t->n);
-    fcBufFmt(&t->fb, " lt_[%d] = %s;", t->n, TokenCExpr(g, alt + 2, DollarAround, &t->around));
+    fcBufFmt(&t->fb, " lt_[%d] = %s;", t->n, TArgText(TokenCExpr(g, alt + 2, DollarAround, &t->around)));
     t->n++;
 }
 static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, int* count) {
@@ -172,7 +172,7 @@ static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, i
     memset(&t, 0, sizeof t);
     t.x = x;
     t.around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
-    t.around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
+    t.around.owner = SelfObj(f);
     fcBufStr(&t.fb, "");
     r = fgLamTypesText(g, text, xLamTParam, &t);
     *fill = fcBufDone(g->c, &t.fb);
@@ -577,7 +577,7 @@ static FgStep xTypeArray(FgSC* x) {
         Need(1);
         s = S(d - 1);
         list = OwnerList();
-        E("%s = %s;", s, TypeArrayOfParamText(g, s, fgConstStr(x->chunk, ins->a[2]), ins->a[0], f->hasCallTArgs ? "ctargs" : NULL, fgHasSelf(f) ? SelfObj(f) : "NULL",
+        E("%s = %s;", s, TypeArrayOfParamText(g, s, fgConstStr(x->chunk, ins->a[2]), ins->a[0], f->hasCallTArgs ? "ctargs" : NULL, SelfObj(f),
             fcFmt(g->c, "%d, &%s, %s", ins->a[4] & 6, list, (ins->a[4] & 1) ? fcFmt(g->c, "&%s", ScopeList()) : "NULL")));
         Check();
         return Next();
@@ -1531,7 +1531,7 @@ static FgStep StepCore4(FgSC* x) {
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
                 const char* s = S(d - 1);
                 g->deadPasses = true;   /* (also one that another thread destroys while the guard looks at it: a record lent through a channel) */
-                ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
+                ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, WhatText(g, Str(ins->a[1])), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
                 g->deadPasses = false;
                 Check();
                 SetT(d - 1, GuardedType(g, TypesHold, Str(ins->a[0]) + 1, Ty(d - 1)));
@@ -1543,7 +1543,7 @@ static FgStep StepCore4(FgSC* x) {
                 const char* s = S(d - 1);
                 const char* spec = Str(ins->a[0]) + 1;
                 const char* ta = TypeArgOfSpec(g, FG_SPEC(spec), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL);
-                const char* guard = ClassGuard(g, s, spec, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "");
+                const char* guard = ClassGuard(g, s, spec, WhatText(g, Str(ins->a[1])), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "");
                 ES(ta ? fcFmt(g->c, "if (!fireComputedOf(&%s, %s)) { %s }", s, ta, guard) : guard);
                 Check();
                 if (FG_SPEC(spec)->typeParamIndex >= 0) xAfterTypeParam(x);
@@ -1557,7 +1557,7 @@ static FgStep StepCore4(FgSC* x) {
                 const FgCond* one = parsed->altCount == 1 && parsed->alts[0].count == 1 && !parsed->alts[0].conds[0]->isUnit ? parsed->alts[0].conds[0] : NULL;
                 const char* fits = !one ? NULL : streq0(one->name, "undefined") ? "" : streq0(one->name, "string") ? fcFmt(g->c, "%s.kind == K_String", s) : streq0(one->name, "word") ? fcFmt(g->c, "%s.kind == K_Word", s) : streq0(one->name, "any[]") ? fcFmt(g->c, "arrIsAny(%s)", s)
                     : fgIsArrayText(one->name) || fgLambdaParamsOf(one->name) >= 0 ? HoldsExpr(g, s, one) : NULL;
-                if (!fits) ES(ClassGuard(g, s, spec, Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));   /* (a class, an interface, an enum: as a declaration) */
+                if (!fits) ES(ClassGuard(g, s, spec, WhatText(g, Str(ins->a[1])), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));   /* (a class, an interface, an enum: as a declaration) */
                 else ES(fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s%s%s)) guardNativeFailed(%s, %s, %s);",
                     parsed->nonNull ? "" : fcFmt(g->c, "%s.kind != K_Undefined", s), parsed->nonNull || !*fits ? "" : " && ", *fits ? "!(" : "", fits, *fits ? ")" : "", s, CString(g, parsed->display), CString(g, Str(ins->a[1]))));
                 Check();
@@ -1575,7 +1575,7 @@ static FgStep StepCore4(FgSC* x) {
             }
             {
                 const char* s = S(d - 1);
-                ES(ClassGuard(g, s, Str(ins->a[0]), Str(ins->a[1]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));
+                ES(ClassGuard(g, s, Str(ins->a[0]), WhatText(g, Str(ins->a[1])), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, ""));
             }
             Check();
             SetT(d - 1, GuardedType(g, TypesHold, Str(ins->a[0]), Ty(d - 1)));
@@ -1596,7 +1596,7 @@ static FgStep StepCore4(FgSC* x) {
                 }
             }
             g->guardOwn = fcFmt(g->c, "&%s", ScopeList());
-            ES(ClassGuard(g, v, spec, Str(ins->a[2]), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, FG_SPEC(spec)->typeParamIndex >= 0 ? fcFmt(g->c, " retain(%s); release(o_);", v) : ""));
+            ES(ClassGuard(g, v, spec, WhatText(g, Str(ins->a[2])), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, FG_SPEC(spec)->typeParamIndex >= 0 ? fcFmt(g->c, " retain(%s); release(o_);", v) : ""));
             g->guardOwn = NULL;
             Check();
             it = TypeOfSpec(g, spec);

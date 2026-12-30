@@ -286,7 +286,7 @@ static const char* fgSelArgA(void* ctx, int i) { FgSelCtx* sc = (FgSelCtx*)ctx; 
 static const char* fgSelArgValue(void* ctx, int i) { FgSelCtx* sc = (FgSelCtx*)ctx; return fcFmt(sc->g->c, fgSelIsAddress(sc->selector, i) ? "v%d" : "a%d", i); }
 static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
     FcBuf sb = {0};
-    const char* ownerObj = selector->kind == FK_Static ? "NULL" : "(self.kind == K_Class ? objAt(self) : NULL)";
+    FgOwner owner = selector->kind == FK_Static ? fgNoOwner : OwnerSelf();
     FgSelCtx ctx;
     FcProto* hintedProto;
     int** maps = NULL;
@@ -316,7 +316,7 @@ static const char* SelectorFunction(FgGen* g, const FgSelector* selector) {
             for (p = 0; p < proto->paramCount; p++) if (argOf[p] >= 0) maps[i][argOf[p]] = p;
         }
     }
-    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, ownerObj, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method, maps));
+    fcBufStr(&sb, OverloadChoice(g, selector->candidates, selector->count, selector->argc, owner, fgSelCall, &ctx, "    ", fgSelArgValue, selector->kind == FK_Ctor ? selector->rc->name : selector->method, maps));
     fcBufStr(&sb, "}\n");
     return fcBufDone(g->c, &sb);
 }

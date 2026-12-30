@@ -7,12 +7,12 @@ static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, i
 /* ---- the local functions at the end of StepCore ---- */
 /* An operator overload runs only for an object on the left */
 /* the TArg of `x is of T`, `x!T[]` ("$0@Box", "$1@", "=int" with "[]" per rank: compiler2.c ParamTypeText); NULL where it is not known */
-static const char* ParamTArg(FgGen* gg, FgFunc* fn, const char* text, int* rank) {
+static FgTArgC ParamTArg(FgGen* gg, FgFunc* fn, const char* text, int* rank) {
     FgDollarAround around;
     size_t n = strlen(text);
     for (*rank = 0; n >= 2 && text[n - 1] == ']' && text[n - 2] == '[' && !(n > 2 && text[n - 3] == '!'); n -= 2) ++*rank;   /* ("=int![]": the type argument `defined int[]`) */
     around.open = false; around.callTArgs = fn->hasCallTArgs ? "ctargs" : NULL;
-    around.ownerObj = fgHasSelf(fn) ? SelfObj(fn) : "NULL";
+    around.owner = SelfObj(fn);
     text = fcStrN(gg->c, text, n);
     return TokenCExpr(gg, text[0] == '=' ? text + 1 : text, DollarAround, &around);
 }
@@ -810,7 +810,7 @@ static FgStep StepCore2(FgSC* x) {
             castName = Str(ins->a[0]);
             if (castName[0] == '$' || castName[0] == '=') {   /* (`x!T`, `x!T[]`: vmCastToParam of the VM) */
                 int rank;
-                const char* ta = ParamTArg(g, f, castName, &rank);
+                const char* ta = TArgText(ParamTArg(g, f, castName, &rank));
                 s = S(d - 1);
                 E("%s = fireCastToTArg(%s, %s, %d);", s, s, ta, rank);
                 Check();
@@ -840,8 +840,8 @@ static FgStep StepCore2(FgSC* x) {
                 const char* wanted;
                 FgDollarAround around;
                 around.open = false; around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
-                around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
-                wanted = TokenCExpr(g, castName, DollarAround, &around);
+                around.owner = SelfObj(f);
+                wanted = TArgText(TokenCExpr(g, castName, DollarAround, &around));
                 fcSetAdd(g->isOfTypes, head);
                 s = S(d - 1);
                 E("if (FIRE_UNLIKELY(%s.kind != K_Undefined)) { const TArg* tw_ = %s; if (FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s))) destroyedError(%s); "
@@ -971,7 +971,7 @@ static FgStep StepCore2(FgSC* x) {
             typeName = Str(ins->a[0]);
             if (typeName[0] == '$' || typeName[0] == '=') {   /* (`x is of T`, `x is of T[]`: vmIsOfParam of the VM) */
                 int rank;
-                const char* ta = ParamTArg(g, f, typeName, &rank);
+                const char* ta = TArgText(ParamTArg(g, f, typeName, &rank));
                 s = S(d - 1);
                 E("%s = Bool(fireIsOfTArg(%s, %s, %d));", s, s, ta, rank);
                 SetR(d - 1, false);
@@ -1014,8 +1014,8 @@ static FgStep StepCore2(FgSC* x) {
                 const char* wanted;
                 FgDollarAround around;
                 around.open = false; around.callTArgs = f->hasCallTArgs ? "ctargs" : NULL;
-                around.ownerObj = fgHasSelf(f) ? SelfObj(f) : "NULL";
-                wanted = TokenCExpr(g, typeName, DollarAround, &around);
+                around.owner = SelfObj(f);
+                wanted = TArgText(TokenCExpr(g, typeName, DollarAround, &around));
                 fcSetAdd(g->isOfTypes, head);
                 E("%s = FIRE_UNLIKELY(%s.kind == K_Class && !leafAlive(%s)) ? destroyedError(%s) : Bool((%s.kind == K_Class || %s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String) && %s(%s) && objFitsTArgs(%s, %s));",
                   s, s, s, s, s, s, s, s, IsOfFn(g, head), s, s, wanted);

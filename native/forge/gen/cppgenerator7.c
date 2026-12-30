@@ -204,7 +204,7 @@ static FgFunc* xNumberCopy(FgSC* x, FgFunc* target, int first, int argc, int64_t
     if (argc == 0 || argc > 16) return NULL;
     for (i = 0; i < argc; i++) { int bits = (int)((mask >> (4 * i)) & 15); types[i] = bits == 0 || bits == 4 ? Ty(first + i) : TypeUnknown; }
     if (!(copy = NumberCopy(g, target, types, argc, &owner, &place))) return NULL;
-    if (owner) *test = fcFmt(g->c, "%s == NULL", TArgOfExpr(g, owner, place, fcFmt(g->c, "objAt(%s)", recv)));
+    if (owner) *test = fcFmt(g->c, "%s == NULL", TArgOfExpr(g, owner, place, OwnerIn(g, recv)));
     return copy;
 }
 /* The call of a copy for numbers: `recv` its receiver (a lambda: the lambda), NULL for a static method */
@@ -328,18 +328,18 @@ static FgStep xGetField(FgSC* x) {
             E("%s = FIRE_LIKELY(%s.kind == K_Class && leafAlive(%s)) ? %s : %s(%s%s);", t, gfObj, gfObj, read, FieldFn(g, "gf", field), gfObj, tail);
             Check();
         }
-        else if (streq0(gfObj, "self") && st->selfAlive) { E("%s = %s;", T(d - 1), read); g->selfAliveAfter = 1; }
+        else if (IsThis(gfObj) && st->selfAlive) { E("%s = %s;", T(d - 1), read); g->selfAliveAfter = 1; }
         else {
             const char* thrower = xThrower(x, fcFmt(g->c, "destroyedError(%s);", gfObj));
             E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s %s = %s;", gfObj, thrower, T(d - 1), read);
-            if (streq0(gfObj, "self")) g->selfAliveAfter = 1;
+            if (IsThis(gfObj)) g->selfAliveAfter = 1;
         }
         g->neutralAfter = true;
     }
     else if (SlotScalars() && (cgetter = CAbiGetterCallee(g, f, st, ins)) != NULL && (gabi = CAbiOf(g, cgetter)) != NULL) {
         const char* gobj = S(d - 1);
         FgCField plain = GetterField(g, cgetter, gabi->retType);
-        if (!(streq0(gobj, "self") && st->selfAlive)) { E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s);", gobj, gobj, gobj); Check(); }
+        if (!(IsThis(gobj) && st->selfAlive)) { E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s);", gobj, gobj, gobj); Check(); }
         if (plain.ok) { SetScalar(d - 1, gabi->retType, CFieldRead(g, plain, fcFmt(g->c, "objLive(%s)", gobj))); return Next(); }
         SetScalar(d - 1, gabi->retType, fcFmt(g->c, "%s(%s)", CName(g, cgetter), gobj));
         Check();
@@ -381,7 +381,7 @@ static FgStep xSetField(FgSC* x) {
     fcSetAdd(g->fieldNames, field);
     sfObj = SR(d - 2); sfValue = SR(d - 1);
     initOpen = InitOpen(g, sfObj); initClose = *initOpen ? " g_recInit = wi_.next; }" : "";
-    onSelf = streq0(sfObj, "self") && fgHasSelf(f);
+    onSelf = IsThis(sfObj) && fgHasSelf(f);
     gives = false;
     if ((direct = xDirectSetField(x, field, sfObj, onSelf && st->selfAlive)) != NULL) {
         E("%s%s%s", initOpen, direct, initClose);
@@ -813,7 +813,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
     hrecv = SR(slot);
     hargs = fcFmt(g->c, "%s%s", hrecv, CallArgs(d - argc, argc, mask, directProto->refMask));
     sctx.x = x; sctx.specCalls = specCalls; sctx.cSpecArgs = cSpecArgs; sctx.hargs = hargs; sctx.hrecv = hrecv;
-    if (SlotScalars() && streq0(hrecv, "self") && fgHasSelf(f))
+    if (SlotScalars() && IsThis(hrecv) && fgHasSelf(f))
         for (i = 0; i < n; i++) if (SpecKnownForSelf(g, f, ((FgHandSpec*)specCalls->items[i])->spec)) { known = i; break; }
     if (known >= 0 && cSpecArgs[known] && !*definedTests[known]) {
         FgHandSpec* kc = (FgHandSpec*)specCalls->items[known];

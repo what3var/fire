@@ -409,19 +409,20 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
  * reads and writes by (fireFieldGet, fireFieldSet, fireFieldPtrOf: one function for all fields). The rows of the member tables and the module's own call sites
  * (`gf_`/`sf_`/`fp_`) name it. A name with something data does not describe - a property, a unit, a record - has the functions `fget_`/`fset_`/`fptr_`. */
 
-/* The function that checks a value for a field of a class, lambda or array type - one for each type (`what`: the text of the field for the messages); NULL: the text of
- * the field stands somewhere else in the check. */
+/* The function that checks a value for a field of a class, lambda or array type - one for each type (`what`: the text of the field for the
+ * messages). */
 static const char* FieldCheckFn(FgGen* g, const FcRtClass* rc, const char* name) {
-    static const char* const mark = "\"Field @@@\"";
+    FgWhat what;
     const char* requiredType = fgFieldRequiredType(rc, name);
-    const char* arrayCheck = FieldArrayCheck(g, rc, name, "o");
-    const char* body = requiredType ? ClassGuard(g, "x", requiredType, "Field @@@", "o", NULL, "") : "";
+    const char* arrayCheck = FieldArrayCheckX(g, rc, name, OwnerObj("o"));
+    const char* body;
     const char* fn;
     const char* p;
     uint64_t hash = 14695981039346656037ull;
+    what.c = "what"; what.keeps = true;   /* (its parameter) */
+    body = requiredType ? ClassGuard(g, "x", requiredType, what, OwnerObj("o"), NULL, "") : "";
     if (*body) body = fcFmt(g->c, "%s%s", body, g->usesExceptions && *arrayCheck ? " if (FIRE_UNLIKELY(g_unwind.active)) return x;" : "");
-    body = fgReplace(g->c, fcFmt(g->c, "%s%s%s", body, *body && *arrayCheck ? " " : "", arrayCheck), mark, "what");
-    if (strstr(body, "Field @@@")) return NULL;
+    body = fcFmt(g->c, "%s%s%s", body, *body && *arrayCheck ? " " : "", arrayCheck);
     /* (the name of the function: from what it checks - a string constant by its text, its number changes with the rest of the module) */
     for (p = body; *p; p++) {
         hash = (hash ^ (unsigned char)*p) * 1099511628211ull;
@@ -455,7 +456,7 @@ static const char* FieldSlots(FgGen* g, const char* name, FcList* classes, int* 
         FgClassInfo* cls = (FgClassInfo*)classes->items[i];
         int index = fgFieldIndexOf(g, cls->rc, name), access = ACC_Public, kind, width, slot, half, raw, flags = 0;
         const FcRtClass* declaring;
-        const char* check = "NULL";
+        const char* check = NULL;
         const char* row;
         if (index < 0) {
             FcProto* get = FG_FIND(cls->rc, fcFmt(FG_TMP, "get_%s", name), 0).proto;
@@ -478,12 +479,13 @@ static const char* FieldSlots(FgGen* g, const char* name, FcList* classes, int* 
         declaring = CheckAccess ? fgFieldAccess(cls->rc, name, &access) : NULL;
         if (!declaring) access = ACC_Public;
         if (access == ACC_Private) flags |= 8;
-        if (fgFieldRequiredType(cls->rc, name) || *FieldArrayCheck(g, cls->rc, name, "o")) {
-            if (derivedText || (check = FieldCheckFn(g, cls->rc, name)) == NULL) return NULL;
+        if (fgFieldRequiredType(cls->rc, name) || *FieldArrayCheckX(g, cls->rc, name, OwnerObj("o"))) {
+            if (derivedText) return NULL;
+            check = FieldCheckFn(g, cls->rc, name);
         }
         row = fcFmt(g->c, "%d, %s, %s, %d, %d, %d, %s, %s, %s", raw ? RawLayoutOf(g, cls->rc)->off[index] : slot,
             raw == 0 ? "0" : KindOfType(raw) == KindFloat ? "FIRE_RAW_REAL" : KindOfType(raw) == KindBool ? "FIRE_RAW_BOOL" : KindOfType(raw) == KindWord ? "FIRE_RAW_WORD" : "FIRE_RAW_INT",
-            kind == 0 ? "K_Undefined" : fgDkIsString(kind) ? "K_String" : KindConstant(kind), flags, kind != 0 && !width && streq0(check, "NULL") ? 1 : 0, width, access == ACC_Public ? "NULL" : CString(g, declaring->name), OwnerNumber(g, access == ACC_Public ? NULL : declaring), check);
+            kind == 0 ? "K_Undefined" : fgDkIsString(kind) ? "K_String" : KindConstant(kind), flags, kind != 0 && !width && !check ? 1 : 0, width, access == ACC_Public ? "NULL" : CString(g, declaring->name), OwnerNumber(g, access == ACC_Public ? NULL : declaring), OrNull(check));
         for (k = 0; k < rows->count && !streq0((const char*)rows->items[k], row); k++) { }
         if (k == rows->count) { fcListAdd(g->c, rows, (void*)row); fcListAdd(g->c, members, fcListNew(g->c)); }
         fcListAdd(g->c, (FcList*)members->items[k], FC_IVAL(cls->id - (LibraryRole ? 0 : (int)g->progBase)));
@@ -656,7 +658,7 @@ static const char* ModClassScore(FgGen* g, const char* name) {
 static const char* TArgCaseExpr(FgGen* g, const FcRtClass* ci, const char* cls, int k, const char* obj) {
     const char* token = ViewToken(g, ci, cls, k);
     if (!token) return NULL;
-    return TokenCExpr(g, token, DollarOfObj, (void*)(obj ? obj : "o"));
+    return TArgText(TokenCExpr(g, token, DollarOfObj, (void*)(obj ? obj : "o")));
 }
 
 static const char* ModTArgOf(FgGen* g, const char* cls, int k) {

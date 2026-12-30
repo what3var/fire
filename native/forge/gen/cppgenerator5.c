@@ -117,7 +117,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
 #define CF_NUMBER(k) (KindOfType(ct) == KindFloat ? SF(k) : KindOfType(ct) == KindBool ? SB(k) : KindOfType(ct) == KindWord ? SW(k) : SN(k))
         if (ins->op == OP_GetField) {
             const char* o = SR(d - 1);
-            bool ofThis = streq0(o, "self");   /* (`this` that was just seen to live needs no second look: as the other fields, xGetField) */
+            bool ofThis = IsThis(o);   /* (`this` that was just seen to live needs no second look: as the other fields, xGetField) */
             if (!(ofThis && st->selfAlive)) E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", o, xThrower(x, fcFmt(g->c, "destroyedError(%s);", o)));
             if (ofThis) g->selfAliveAfter = 1;
             g->neutralAfter = true;
@@ -127,7 +127,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
         {
             bool onThis = ins->op == OP_SetFieldOnThis;
             const char* o = onThis ? "self" : SR(d - 2);
-            bool ofThis = streq0(o, "self");
+            bool ofThis = IsThis(o);
             const char* probed;
             int width = OpenWidth(g, f, ins, cfield.rc, fieldName, Ty(d - 1)), bits = width & 0xFF;
             {
@@ -503,6 +503,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* sfVar;
             const char* staticClass;
             const char* staticArray;
+            bool ofProgram = false;
             int access, staticKind, staticWidth;
             Need(1);
             setRc = FindClass(g, Str(ins->a[0]));
@@ -542,17 +543,12 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             if (owner && (staticClass = fgFieldRequiredType(owner, Str(ins->a[1]))) != NULL) {
                 const char* sv = S(d - 1);
                 if (FitsClassType(g, Ty(d - 1), staticClass)) E("if (%s.kind == K_Class && FIRE_UNLIKELY(!leafAlive(%s))) destroyedError(%s);", sv, sv, sv);   /* (as DirectSetField) */
-                else ES(ClassGuard(g, S(d - 1), staticClass, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), "NULL", NULL, ""));
+                else ES(ClassGuard(g, S(d - 1), staticClass, FieldWhat(g, Str(ins->a[1])), fgNoOwner, NULL, ""));
                 Check();
             }
-            if (owner && *(staticArray = FieldArrayCheck(g, owner, Str(ins->a[1]), NULL))) {
-                if (strstr(staticArray, "FIELD_LIST_")) {   /* (the copy of a defined array for a plain static field belongs to the program) */
-                    if (!g->usesGlobalOwn) { g->usesGlobalOwn = true; g->version++; }
-                    if (ArrTextOfParam(fgFieldArrayUnit(owner, Str(ins->a[1]))))   /* (`static List<T> ls[]`, `static T a[][]`) */
-                        staticArray = fcFmt(g->c, "%s = %s;", S(d - 1), TypeArrayOfParamText(g, S(d - 1), fgFieldArrayUnit(owner, Str(ins->a[1])), fgFieldRequiredArray(owner, Str(ins->a[1])), NULL, "NULL", "0, FIELD_LIST_, NULL"));
-                    staticArray = fgReplace(g->c, fgReplace(g->c, staticArray, "FIELD_LIST_", "g_globalOwn"), "x = typeArrayAt(x,", fcFmt(g->c, "%s = typeArrayAt(%s,", S(d - 1), S(d - 1)));
-                }
-                ES(fgReplace(g->c, staticArray, "typeArray(x,", fcFmt(g->c, "typeArray(%s,", S(d - 1))));
+            if (owner && *(staticArray = FieldArrayCheck(g, owner, Str(ins->a[1]), S(d - 1), fgNoOwner, "g_globalOwn", &ofProgram))) {   /* (the copy of a defined array for a plain static field belongs to the program) */
+                if (ofProgram && !g->usesGlobalOwn) { g->usesGlobalOwn = true; g->version++; }
+                ES(staticArray);
                 Check();
             }
             StoreVar(sfVar, d - 1);

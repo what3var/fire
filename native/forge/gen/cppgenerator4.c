@@ -142,7 +142,7 @@ static const char* RawAddEntry(FgGen* gg, FgFunc* fn) {
         if (!ScalarVarOf(gg, fn, "P0")) scalar = "P0_c";
         value = ScalarValueOf(gg, KindOfType(fn->cabi->paramType[0]), UnitOfType(fn->cabi->paramType[0]), scalar);
     }
-    targ = add->a[2] >= 0xFE ? "NULL" : TArgOfExpr(gg, rc->name, add->a[2], "o_");
+    targ = add->a[2] >= 0xFE ? "NULL" : TArgOfExpr(gg, rc->name, add->a[2], OwnerObj("o_"));
     /* (a thread at an object of the globals, a probed field: the method) */
     there = fcFmt(gg->c, "%s%s", gg->usesThreads ? " && !(FIRE_DOM_THREAD && sharedValue(self))" : "", MayBeProbed(gg, rc, itemsName) || MayBeProbed(gg, rc, countName) ? " && !(o_->h.flags & 2)" : "");
     /* (a copy for numbers is only called where the type parameter is `any`: xNumberCopy) */
