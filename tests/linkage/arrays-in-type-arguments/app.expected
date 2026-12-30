@@ -22,3 +22,12 @@ on: on 1
 on cat: An array of (undefined lambda<Cat>) cannot be stored where an array of (undefined lambda<Dog>) is declared.
 grid: grid 2
 grid of cats: An array of Cat[] cannot be stored where an array of Dog[] is declared.
+where: 2
+sum: 17
+list: True
+where a cat: The lambda takes 'Cat' as parameter 1, its declaration passes 'Pet' - a lambda must take every value its declaration passes.
+any unit: 10cm
+one of two: two False
+both: two True
+map dog: map
+map cat: 'Map' asks 'where T is of Dog' - here 'T' is 'Cat'.

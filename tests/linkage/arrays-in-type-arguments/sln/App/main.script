@@ -1,3 +1,4 @@
+#import "linq"
 #import "Reader"
 class Animal { }
 class Dog : Animal { }
@@ -52,3 +53,21 @@ P.Try("on", () => new Reader.Shelf<Dog>().On(onDog, new Dog()))
 P.Try("on cat", () => new Reader.Shelf<Dog>().On(anyOnCat, new Dog()))
 P.Try("grid", () => new Reader.Shelf<Dog>().Fill(grid))
 P.Try("grid of cats", () => new Reader.Shelf<Dog>().Fill(anyGrid))
+// linq on an array of a class only the program knows: `T` of its `class extends IEnumerable<T>` is the class of the elements
+class Pet { public string name; public int age; public construct(string name, int age) { this.name = name; this.age = age } }
+Pet pets[] = [new Pet("rex", 3), new Pet("bo", 5), new Pet("tom", 9)]
+P.Try("where", () => "" + pets.Where((Pet p) => p.age > 4).Count())
+P.Try("sum", () => "" + pets.Sum((Pet p) => p.age))
+P.Try("list", () => "" + (pets.ToList() is of List<Pet>))
+P.Try("where a cat", () => { any f = (Cat c) => true; return "" + pets.Where(f).Count() })
+P.Try("any unit", () => { any x = 5cm; return "" + [x!int].Select((int:any n) => n * 2).First() })
+// the type arguments of a call through `any`, all of them or only the first; the condition of a type parameter that a lambda decides
+class Kennel {
+	public string Two<A, B>(A a, B b) { return "two " + (B is of string) }
+	public string Map<T>(int lambda<T> f) where T is of Dog { return "map" }
+}
+any kennel = new Kennel()
+P.Try("one of two", () => kennel.Two<int>(1, "b"))
+P.Try("both", () => kennel.Two<int, string>(1, "b"))
+P.Try("map dog", () => { any f = (Dog x) => 1; return kennel.Map(f) })
+P.Try("map cat", () => { any f = (Cat x) => 1; return kennel.Map(f) })

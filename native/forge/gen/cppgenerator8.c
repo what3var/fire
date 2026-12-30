@@ -31,7 +31,7 @@ static const char* xWhereSteps(FgSC* x, const char* place) {
     return CString(g, fcStrN(g->c, place + 1, strcspn(place, "\x03") - 1));
 }
 /* The kinds of a lambda's parameter (or result) for a condition (compiler.c WhereLambdaKinds) as the generated code tests them: the classes that are of the class or the interface, and
- * for a parameter those it derives from; `c?` in a module, which does not know the classes of the others. */
+ * for a parameter those it derives from; `c?Dog` in a module, which does not know the classes of the others. */
 static const char* xWhereKinds(FgSC* x, const char* tests, bool result) {
     FcBuf b = {0};
     const char* s = tests;
@@ -48,7 +48,7 @@ static const char* xWhereKinds(FgSC* x, const char* tests, bool result) {
                 const FcRtClass* rc = ((FgClassInfo*)g->classList->items[i])->rc;
                 if (!streq0(rc->name, cls) && ViewToken(g, rc, cls, 0) != NULL) fcBufFmt(&b, ",c:%s", rc->name);
             }
-            if (Modular) fcBufStr(&b, ",c?");
+            if (Modular) fcBufFmt(&b, ",c?%s", cls);
         }
         s += n;
         if (*s == '\x07') { n = strcspn(s, "&|"); fcBufStr(&b, fcStrN(g->c, s, n)); s += n; }

@@ -1946,9 +1946,13 @@ enum { E_W64 = 15 };
 #endif
 /* (`isA`: like TArg.isA - a Dog array goes where an Animal array is declared and keeps its element type) */
 typedef struct ArrClass { bool (*fits)(Value v); const char* display; Value (*zero)(void); const char* const* isA;
-    const struct TArg* targ; /* (an entry fire_arrClassOfComposed made: the type arguments an element has to have too; else NULL) */ } ArrClass;
+    const struct TArg* targ; /* (an entry fire_arrClassOfComposed made: the type arguments an element has to have too; else NULL) */
+    const struct TArg* elem;   /* (programs of modules: the type of the elements as a type argument, for a module that does not know the class - `T` in its
+                                * `class extends T[]`; else NULL) */ } ArrClass;
 extern FIRE_RT_DATA const ArrClass* g_arrClasses;
 extern FIRE_RT_DATA uint32_t g_arrClassCount;   /* (its entries; a plugin adds its own) */
+/* what `T` is for the elements of an array of the entry `id` (NULL: not known) */
+static inline const struct TArg* arrClassTArg(uint32_t id) { const ArrClass* c = &g_arrClasses[id - 1]; return c->targ ? c->targ : c->elem; }
 
 /* What a typed array has more than an untyped one. Its elements are usually packed: one C number per element (int8_t ... int64_t, float, Real, bool as
  * uint8_t, char as uint16_t) instead of a Value. `undefined` is a rarely used value of the type (the hint: INT8_MIN ..., a NaN with a fixed payload, 0xFF for
@@ -4241,6 +4245,9 @@ FIRE_RT_FN void fireFieldSet(const FireFieldDesc* f, uint32_t base, Value v, Val
 FIRE_RT_FN Value fireFieldPtrOf(const FireFieldDesc* f, uint32_t base, Value v);
 FIRE_RT_FN bool fireIsOf(uint32_t cls, const char* name);
 FIRE_RT_FN bool fireClassIsSub(uint32_t cls, const char* name);
+/* A lambda takes (or `result`: gives) the class `have`: can it be used where the class or interface `want` is asked for? By the classes of the running program; one that
+ * is not there passes. */
+FIRE_RT_FN bool fireNamesFit(const char* have, size_t n, const char* want, size_t wn, bool result);
 /* A member that is not public, used by code of the class `caller`: true when it may not be (the AccessDeniedException is thrown). `cls`: a protected member - the class
  * whose derived classes may use it; NULL: a private one, and `caller` is not its class. FIRE_CALLER_ANY: the runtime itself reads (the old value for a probe). */
 #define FIRE_CALLER_ANY 0xFFFFFFFEu
@@ -4257,7 +4264,7 @@ FIRE_RT_FN Value fireProbeRawGet(const FireFieldDesc* f, uint32_t base, Value ob
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
  * modules it needs - ROADMAP 9.6: the hashes only), gives its classes the next ids (g_classDescs grows), maps its catch types and enums to the program's by name and
  * runs its static initialisers. Only a program with linkage "shared" can load one: it fills g_pluginHost. ---- */
-#define FIRE_PLUGIN_FORMAT 10   /* (8: with the feature level, 9: with F_PLAIN of an array, 10: with its resources) */
+#define FIRE_PLUGIN_FORMAT 11   /* (8: with the feature level, 9: with F_PLAIN of an array, 10: with its resources, 11: with ArrClass.elem) */
 /* The feature level of this runtime (native/tables/features.def): the generated head of a program of modules says it; a plugin or shared library of a higher one
  * is refused with what to do (docs/spec/NATIVE_BACKEND.md "Plugins"). */
 #ifndef FIRE_FEATURE_LEVEL
@@ -8446,7 +8453,7 @@ FIRE_FN uint32_t fire_arrClassOfComposed(const TArg* ta) {
     if (!head) return 0;
     entry = g_arrClasses[head - 1];
     entry.display = display;
-    entry.targ = ta;
+    entry.targ = ta; entry.elem = ta;
     return fire_arrClassAdd(entry);
 }
 FIRE_FN const TArg* fireTArgComposeN(const TArg* tmpl, const TArg* const* items, uint32_t n) {
@@ -10894,7 +10901,7 @@ FIRE_FN bool targNamesOpen(const TArg* t) {
 }
 FIRE_FN Value typeArrayOfTArgAt(Value v, const TArg* ta, const TArg* has, uint32_t head, uint8_t flags, int mode, OwnList* list, const OwnList* callOwn) {
     if (targNamesOpen(ta)) {
-        if (!has && v.kind == K_Array && leafAlive(v) && arrOf(v)->typed && (arrOf(v)->typed->flags & TU_CLASS)) has = g_arrClasses[arrOf(v)->typed->unit - 1].targ;
+        if (!has && v.kind == K_Array && leafAlive(v) && arrOf(v)->typed && (arrOf(v)->typed->flags & TU_CLASS)) has = arrClassTArg(arrOf(v)->typed->unit);
         typeArrayOpen(v, has != NULL && targSameAt(ta, has, 0), ta->display, head);
         return v;
     }
@@ -11573,7 +11580,7 @@ FIRE_FN bool fireWhereDeep(const FireWhereAsk* q, Value v, const void* h, const 
 }
 /* `T` is the i-th parameter (-1: the result) of the lambda v: is there a `T` that satisfies the conditions with which this lambda fits? `tests`: per alternative (`|`) and
  * condition (`&`) the kinds a lambda may have there (`,`; "" every; "c:" every class) and behind \x07 the full type (compiler.c WhereLambdaKinds). What the lambda does not
- * say of itself passes; the call checks it. `isOf`: as in lambdaSigFits (the native code passes NULL and lists the classes in `tests`; "c?": there may be more of them). */
+ * say of itself passes; the call checks it. `isOf`: as in lambdaSigFits (the native code passes NULL and lists the classes in `tests`; "c?Dog": there may be more of them, the running program knows - fireNamesFit). */
 FIRE_FN bool fireWhereLambdaOne(const char* t, size_t tn, const char* actual, const char* mine, bool result, bool (*isOf)(void* ctx, const char* a, const char* b), void* ctx) {
     const char* sig = (const char*)memchr(t, '\x07', tn);
     const char* end = sig ? sig : t + tn;
@@ -11594,7 +11601,9 @@ FIRE_FN bool fireWhereLambdaOne(const char* t, size_t tn, const char* actual, co
             a += n; if (*a) a++;
         }
         if (k == 2 && alt[1] == ':' && alt[0] == actual[0]) return true;                                     /* ("c:": every class) */
-        if (actual[0] == 'c' && k == 2 && alt[0] == 'c' && alt[1] == '?') return true;
+#ifdef FIRE_MODULES
+        if (actual[0] == 'c' && k > 2 && alt[0] == 'c' && alt[1] == '?' && fireNamesFit(actual + 2, an - 2, alt + 2, k - 2, result)) return true;
+#endif
         if (actual[0] == 'i' && (alt[0] == 'c' || alt[0] == 'i')) return true;                              /* (an interface: a class of both may be there) */
         if (!result && actual[0] == 'c' && alt[0] == 'i') return true;
         if (isOf && actual[0] == 'c' && (alt[0] == 'c' || alt[0] == 'i') && k > 2) {
@@ -20481,6 +20490,22 @@ bool fireIsOf(uint32_t cls, const char* name) {
     if (d->isa) for (n = d->isa; *n; n++) if (strcmp(*n, name) == 0) return true;
     if (d->ifaces) for (n = d->ifaces; *n; n++) if (strcmp(*n, name) == 0) return true;
     return false;
+}
+
+bool fireNamesFit(const char* have, size_t n, const char* want, size_t wn, bool result) {
+    bool known = false;
+    uint32_t c;
+    char h[160], w[160];
+    if (n >= sizeof h || wn >= sizeof w) return true;
+    memcpy(h, have, n); h[n] = 0;
+    memcpy(w, want, wn); w[wn] = 0;
+    for (c = 0; c < g_classDescCount; c++) {
+        const char* name = g_classDescs[c].name;
+        if (!name) continue;
+        if (!strcmp(name, h)) { known = true; if (fireIsOf(c, w)) return true; }
+        if (!result && !strcmp(name, w) && fireIsOf(c, h)) return true;
+    }
+    return !known;
 }
 
 /* The class is `name` or derived from it (the access to a protected member). */

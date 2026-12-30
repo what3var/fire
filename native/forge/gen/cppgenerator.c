@@ -899,9 +899,10 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
                 if (!ps) continue;
                 spec = SpecFunc(g, f, fcFmt(g->c, "m:%s", text), text, ps);
                 fcBufStr(&targs, "");
-                for (k = 0; k < parts->count; k++) {
-                    const char* t = (const char*)parts->items[k];
-                    if (*t) fcBufFmt(&targs, " && ((TArgs)g_callTArgs)[%d] == %s", k, TArgRef(g, t));
+                for (k = 0; k < parts->count || k < proto->typeParamCount; k++) {
+                    const char* t = k < parts->count ? (const char*)parts->items[k] : "";
+                    /* (one the text does not name - `f.Two<int>(1, "b")` through `any` - is not known in that copy: only for a call that does not know it) */
+                    fcBufFmt(&targs, " && ((TArgs)g_callTArgs)[%d] == %s", k, *t ? TArgRef(g, t) : "NULL");
                 }
                 fcBufFmt(&lines, "    if (g_callTArgs%s%s) return %s%s(%s);\n", fcBufDone(g->c, &targs), ParamTests(g, ps), spec->name, Wrapped ? "_b" : "", args);
             }
@@ -2327,11 +2328,16 @@ static const char* ArrayTArgOf(FgGen* g, int k) {
     fcBufStr(&sb, "    if (v.kind != K_Array || (t_ = arrOf(v)->typed) == NULL) return NULL;\n");
     fcBufStr(&sb, "    if (t_->flags & TU_CLASS) {\n");
     for (i = 0; i < refs->count; i++) fcBufFmt(&sb, "        if (t_->unit == (uint32_t)%s) return %s;\n", ArrClassC(g, FC_VALI(ids->items[i])), (const char*)refs->items[i]);
-    fcBufStr(&sb, "        return g_arrClasses[t_->unit - 1].targ;\n    }\n");   /* (arrays of an array type made at run time: `[[u!int]].ToList()`) */
+    fcBufStr(&sb, "        return arrClassTArg(t_->unit);\n    }\n");   /* (arrays of an array type made at run time: `[[u!int]].ToList()`) */
     fcBufStr(&sb, "    if (t_->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) {\n");
     {
         FcList* units = fgSortedKeys(g->c, g->arrUnitTArgs, true);
         for (i = 0; i < units->count; i++) fcBufFmt(&sb, "        if (%s) return %s;\n", (const char*)fcDictGet(g->arrUnitTArgs, units->items[i]), TArgRef(g, (const char*)units->items[i]));
+    }
+    /* (a library module does not see which arrays the program makes: one of any unit of every number) */
+    if (LibraryRole) for (i = AE_I8; i <= AE_F64; i++) {
+        const char* any = fcFmt(g->c, "%s:any", ArrNumberTArg(i));
+        if (!fcDictHas(g->arrUnitTArgs, any)) fcBufFmt(&sb, "        if (t_->elem == %d && (t_->flags & TU_ANY)) return %s;\n", i, TArgRef(g, any));
     }
     /* (a unit the program does not name in a type argument: `[u!int].ToList()`) */
     if (g->program->intWidth < 64) fcBufFmt(&sb, "        if (t_->elem == E_W64 && !(t_->flags & (TU_DIMONLY | TU_ANY))) return fireTArgUnit(%s, t_->unit);\n", TArgRef(g, "int[64]"));
@@ -2366,6 +2372,14 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
     while (changed) {
         FcList* targOfs = fcListNew(g->c);
         changed = false;
+        /* (the table of the arrays names the type arguments of their elements: ArrClassTable, written later) */
+        if (Modular && (!LibraryRole || g->plugin)) {
+            FcList* names = fgSortedKeys(g->c, g->arrClasses, true);
+            for (i = 0; i < names->count; i++) {
+                const char* elem = ArrKeyTArgText(g, (const char*)names->items[i]);
+                if (elem && *elem) TArgRef(g, elem);
+            }
+        }
         if (withTargOf) { FC_DICT_EACH(g->targOfs, e) if (!fcDictHas(targOfDone, e->key)) { fcListAdd(g->c, targOfs, e->value); fcSetAdd(targOfDone, e->key); } }
         if (targOfs->count > 1) qsort(targOfs->items, (size_t)targOfs->count, sizeof(void*), fgCmpTargOf);
         if (targOfs->count) changed = true;
@@ -3356,7 +3370,8 @@ static const char* ArrClassTable(FgGen* g) {
     for (i = 0; i < byId->count; i++) {
         FcDictEntry* e = (FcDictEntry*)byId->items[i];
         int id = FC_VALI(e->value);
-        fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%sacf_%d, %s, %sacz_%d, %s, NULL}", Px, id, CString(g, ArrClassDisplay(g, (const char*)e->key)), Px, id, (const char*)isA->items[i]));
+        const char* elem = Modular ? ArrKeyTArgText(g, (const char*)e->key) : NULL;
+        fcListAdd(g->c, rows, (void*)fcFmt(g->c, "{%sacf_%d, %s, %sacz_%d, %s, NULL, %s}", Px, id, CString(g, ArrClassDisplay(g, (const char*)e->key)), Px, id, (const char*)isA->items[i], elem && *elem ? TArgRef(g, elem) : "NULL"));
     }
     fcBufFmt(&sb, "static const ArrClass %skArrClasses[] = {%s};\n", Px, fgJoin(g->c, rows, ", "));
     return fcBufDone(g->c, &sb);
