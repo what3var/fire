@@ -219,6 +219,18 @@ method of `Account` may use the `private` members of any other `Account`, and a 
 with `on`: the members of its target need the access of the class the lambda is written in). Code outside of every class (the top level of a
 program) may use only public members.
 
+A base class can leave a step to the classes derived from it: it calls its own `protected` method, and the override of the object's class runs.
+
+```fire
+class Shape {
+    protected int Size() { return 1 }
+    public string Describe() { return "size " + this.Size() }
+}
+class Square : Shape { protected override int Size() { return 2 } }
+
+print(new Square().Describe())   // size 2
+```
+
 > Write `public` on what other classes, the top level, markup bindings or
 > serializers use; an override and the implementation of an interface method write their modifier (`public override ...`, `public int Area()`).
 

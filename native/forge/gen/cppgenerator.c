@@ -1461,7 +1461,7 @@ static FcProto* DirectMethod(FgGen* g, const FcRtClass* rc, const char* name, in
         if (c->rc->isActor || FG_OVERLOADED(c->rc, name, argc)) return NULL;
         found = FG_FIND(c->rc, name, argc);
         if (!found.proto || found.proto->isStatic || (proto && proto != found.proto)) return NULL;
-        if (restricted && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access)) return NULL;
+        if (restricted && !AccessAllowed(from->chunk->ownerClass, found.grants, found.access)) return NULL;
         proto = found.proto;
     }
     return proto;
@@ -1475,7 +1475,7 @@ static FcProto* GuardedMethod(FgGen* g, const FcRtClass* rc, const char* name, i
     FgClassInfo* cls = (FgClassInfo*)fcDictGet(g->classes, rc->name);
     if (LibraryRole || !g->openWorld || !cls || rc->isActor || OwnMethodIdKind(name, argc) != 0 || FG_OVERLOADED(rc, name, argc)) return NULL;
     found = FG_FIND(rc, name, argc);
-    if (!found.proto || found.proto->isStatic || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
+    if (!found.proto || found.proto->isStatic || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found.grants, found.access))) return NULL;
     *guard = fcFmt(g->c, "%sleafAlive(%s) && objAt(%s)->cls == %s && ", g->usesThreads ? "!g_isThread && " : "", recv, recv, ClassIdExpr(g, cls));
     return found.proto;
 }
@@ -1520,7 +1520,7 @@ static const char* OpenCall(FgGen* g, const FcRtClass* rc, const char* name, int
         fcDictPut(g->openMethods, fcStr(g->c, key), found);
         fgPermOut(g);
     }
-    if (!found->proto || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found->declaring, found->access))) return NULL;
+    if (!found->proto || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found->grants, found->access))) return NULL;
     target = GetFunc(g, found->proto, FK_Method, 0);
     fn = fcFmt(FG_TMP, "%so%s%s%s", Px, target->name, own ? "" : "_", own ? "" : Mangle(g, rc->name));
     if (!fcDictHas(g->openCalls, fn)) {
@@ -1612,7 +1612,7 @@ static FcProto* DirectAccessor(FgGen* g, const FcRtClass* rc, const char* name, 
         if (fgHasField(g, c->rc, name) || FG_OVERLOADED(c->rc, method, argc)) return NULL;
         found = FG_FIND(c->rc, method, argc);
         if (!found.proto || found.proto->isStatic || (proto && proto != found.proto)) return NULL;
-        if (restricted && CheckAccess && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access)) return NULL;
+        if (restricted && CheckAccess && !AccessAllowed(from->chunk->ownerClass, found.grants, found.access)) return NULL;
         proto = found.proto;
     }
     return proto;
@@ -1631,7 +1631,7 @@ static const char* PackedPropertyRead(FgGen* g, const FcRtClass* rc, const char*
     int i, index;
     if (!Modular || fgDebugBuild(g) || fgHasField(g, rc, name) || FG_OVERLOADED(rc, method, 0)) return NULL;
     found = FG_FIND(rc, method, 0);
-    if (!found.proto || found.proto->isStatic || (CheckAccess && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
+    if (!found.proto || found.proto->isStatic || (CheckAccess && !AccessAllowed(from->chunk->ownerClass, found.grants, found.access))) return NULL;
     code = fgDecodedOf(g, found.proto->chunk);
     if (code.n < 3 || code.p[0].op != OP_LoadThis || code.p[1].op != OP_GetField) return NULL;
     for (i = 2; i < code.n && code.p[i].op == OP_GuardTop; i++) { }
@@ -1649,11 +1649,11 @@ static bool MethodAllowedOn(FgGen* g, const FcRtClass* rc, const char* name, int
     if (FG_OVERLOADED(rc, name, argc)) {
         FgCands* set = fgCandidates(g->c, g->rtCands, rc, name, argc);
         int i;
-        for (i = 0; i < set->count; i++) if (!AccessAllowed(from->chunk->ownerClass, set->declaring[i], fgAccessOf(set->protos[i]))) return false;
+        for (i = 0; i < set->count; i++) if (!AccessAllowed(from->chunk->ownerClass, set->grants[i], fgAccessOf(set->protos[i]))) return false;
         return true;
     }
     found = FG_FIND(rc, name, argc);
-    return !found.proto || AccessAllowed(from->chunk->ownerClass, found.declaring, found.access);
+    return !found.proto || AccessAllowed(from->chunk->ownerClass, found.grants, found.access);
 }
 
 /* ---- the static types of fields ---- */

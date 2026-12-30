@@ -1208,8 +1208,13 @@ stored, as at a property, a parameter or a variable: `Field 'F' is of type (int 
   compile error `E4063` (8.5 "`interface`").
 - **`override`** writes its access modifier (`public override ...`), and it is the access of the member it overrides: without one `E4085`, another one
   `E4086` - as in C#. A **private member cannot be overridden** (`E4087`): every method is virtual, so the code of the base class would call the override,
-  which is not its own private member. (A `protected` member called through the code of the base class is checked against the class that declares
-  the override - an open point of [the roadmap](../ROADMAP.md).)
+  which is not its own private member.
+- **A `protected` override:** which method runs is decided by the object (the override of its class, else the nearest one up the base chain), who may
+  use it by the declaration seen at the place of the call: the nearest one from the type known there upwards. The base class calls `this.Size()` on
+  every object, also where a derived class overrides `Size`; a sister class may use it through the base class (`Shape s`), not through the class that
+  overrides it (`Square s`: `TC012`). Where the type is not known (`any`, reflection) the class of the calling code has to be the class that
+  declares the member first, or derived from it. (Until 30.12.2026 the run time asked the class of the override: an `AccessDeniedException` from the
+  code of the base class.)
 - **Checked:** at compile time wherever the class of the object is known (`TC012`, in lax mode too); for a value of type `any`, a member a bound lambda
   reaches through its target, and the reflection (`Reflect.Get/Set/Call/New`, `Member.Get/Set/Call`) at run time: `AccessDeniedException`
   (`#performance` leaves the run-time checks out). `Member.Access` of the reflection says `"public"`, `"private"` or `"protected"` - a member without a

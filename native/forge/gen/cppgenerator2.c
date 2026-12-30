@@ -44,7 +44,7 @@ static const char* ReflectionCode(FgGen* g);
 static const char* JsonCode(FgGen* g);
 static const char* DebugProgramTables(FgGen* g);
 static FcProto* LambdaPropertyGetter(FgGen* g, const FcRtClass* rc, const char* name, FgFound* found);
-static const char* fgAccessorGuard(FgGen* g, const char* method, const FcRtClass* decl, int access, bool isSetter);
+static const char* fgAccessorGuard(FgGen* g, const char* method, const FgFound* found, bool isSetter);
 static void RegisterReflectionTargets(FgGen* g);
 static void RegisterKeptTargets(FgGen* g);
 static void RegisterJsonTargets(FgGen* g);
@@ -1289,16 +1289,16 @@ static const char* fgDispStaticImpl(FgDispatchCtx* d, FcProto* proto) {
 static const char* fgDispAccessCheck(FgDispatchCtx* d, FcProto* proto, const FcRtClass* sample, bool extension, const FcRtClass* declaringOverload) {
     FgGen* g = d->g;
     FgFound found;
-    if (declaringOverload) { found.proto = proto; found.declaring = declaringOverload; found.access = fgAccessOf(proto); }
+    if (declaringOverload) { found.proto = proto; found.declaring = declaringOverload; found.grants = fgGrantingClass(declaringOverload, d->name, proto); found.access = fgAccessOf(proto); }
     else if (sample) found = FG_FIND(sample, d->name, d->argc);
-    else { found.proto = NULL; found.declaring = NULL; found.access = ACC_Public; }
+    else { found.proto = NULL; found.declaring = found.grants = NULL; found.access = ACC_Public; }
     if (d->restricted && sample && found.proto && found.access != ACC_Public) {
         const char* message = extension
             ? fcFmt(g->c, "Method '%s' of the extension of '%s' is %s and cannot be called from here.", d->name, sample->name + 1, DescribeAccess(found.access))
             : fcFmt(g->c, (d->argc == 0 && strncmp(d->name, "get_", 4) == 0) || (d->argc == 1 && strncmp(d->name, "set_", 4) == 0)
                 ? "'%s' of '%s' is %s and cannot be accessed from here."   /* (a property: the text of fgAccessorGuard and of the VM) */
                 : "Method '%s' of '%s' is %s and cannot be called from here.", d->name, found.declaring->name, DescribeAccess(found.access));
-        return RefuseUnless(g, found.declaring, found.access, CString(g, message), "return Undef()");
+        return RefuseUnless(g, found.grants, found.access, CString(g, message), "return Undef()");
     }
     return "";
 }
@@ -1501,7 +1501,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
                     FcProto* getter = LambdaPropertyGetter(g, c->rc, name, &found);
                     FgFunc* read = getter ? (FgFunc*)fcDictGet(g->funcByProto, getter) : NULL;
                     if (read) fgArmAdd(g, arms, c->id, fcFmt(g->c, "%sf_ = %s(self); adopt(f_, list); if (g_unwind.active) return Undef(); break;",
-                        fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), found.declaring, found.access, false), read->name));
+                        fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), &found, false), read->name));
                     continue;
                 }
                 FieldPlace(g, c->rc, fgFieldIndexOf(g, c->rc, name), &slotAt, &halfAt);
@@ -1881,11 +1881,11 @@ static bool HasProperty(FgGen* g, const char* name) {
     return fcDictHas(g->propertyNames, name);
 }
 
-static const char* fgAccessorGuard(FgGen* g, const char* method, const FcRtClass* decl, int access, bool isSetter) {
+static const char* fgAccessorGuard(FgGen* g, const char* method, const FgFound* found, bool isSetter) {
     const char* text;
-    if (!CheckAccess || access == ACC_Public) return "";
-    text = CString(g, fcFmt(g->c, "'%s' of '%s' is %s and cannot be accessed from here.", method, decl->name, DescribeAccess(access)));
-    return RefuseUnless(g, decl, access, text, isSetter ? "return" : "return Undef()");
+    if (!CheckAccess || found->access == ACC_Public) return "";
+    text = CString(g, fcFmt(g->c, "'%s' of '%s' is %s and cannot be accessed from here.", method, found->declaring->name, DescribeAccess(found->access)));
+    return RefuseUnless(g, found->grants, found->access, text, isSetter ? "return" : "return Undef()");
 }
 /* The arms of the field helpers of `name` for these classes: read, write and the address - a field of the class, otherwise its property. */
 static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getArms, FcList* setArms, FcList* ptrArms) {
@@ -1935,11 +1935,11 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             bool foreignGet = getter && ForeignPrivate(g, getter), foreignSet = setter && ForeignPrivate(g, setter);
             if (getter && !foreignGet) GetFunc(g, getter, FK_Method, 0);
             if (setter && !foreignSet) GetFunc(g, setter, FK_Method, 0);
-            if (foreignGet) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sreturn fireGetField(v, %s, list, caller); }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), gf.declaring, gf.access, false), CString(g, name)));
-            else if (getter) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sValue r = %s(v); adopt(r, list); return r; }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), gf.declaring, gf.access, false), ((FgFunc*)fcDictGet(g->funcByProto, getter))->name));
+            if (foreignGet) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sreturn fireGetField(v, %s, list, caller); }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), &gf, false), CString(g, name)));
+            else if (getter) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sValue r = %s(v); adopt(r, list); return r; }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), &gf, false), ((FgFunc*)fcDictGet(g->funcByProto, getter))->name));
             else if (setter) fgArmAdd(g, getArms, label, fcFmt(g->c, "return missingField(v, %s);", CString(g, name)));
-            if (foreignSet) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sfireSetField(v, x, %s, list, caller); return; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), sf.declaring, sf.access, true), CString(g, name)));
-            else if (setter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sValue r = %s(v, x); adopt(r, list); %sreturn; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), sf.declaring, sf.access, true), ((FgFunc*)fcDictGet(g->funcByProto, setter))->name, g->usesFieldGives || Modular ? "g_unwind.gave = x; " : ""));
+            if (foreignSet) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sfireSetField(v, x, %s, list, caller); return; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), &sf, true), CString(g, name)));
+            else if (setter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sValue r = %s(v, x); adopt(r, list); %sreturn; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), &sf, true), ((FgFunc*)fcDictGet(g->funcByProto, setter))->name, g->usesFieldGives || Modular ? "g_unwind.gave = x; " : ""));
             else if (getter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ noSetterError(v, %s); return; }", CString(g, name)));
         }
     }

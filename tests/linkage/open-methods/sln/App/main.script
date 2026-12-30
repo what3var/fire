@@ -1,7 +1,7 @@
 #nowarn TC014
 #import "Base"
 class Square : Base.Shape {
-    public override int Size(int by) { return by * 100 }
+    protected override int Size(int by) { return by * 100 }
     public override string Kind() { return "square" }
     public string Secret() { return "secret of the program" }
     public override int Failing(int max) { return base.Failing(max) + 1000 }

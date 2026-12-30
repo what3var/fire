@@ -3446,7 +3446,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 VmClass* ext = recv.kind < 16 ? prog->extClass[recv.kind] : NULL;
                 /* a base-type extension (`class extends string`): like an object call, `this` is the value */
                 if (ext && (m = vmFindMethodEx(vm, ext, name, (int)argc, sp - argc, recv, &declaring, exact)) != NULL) {
-                    if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) {
+                    if (!PERF && !vmMethodAllowed(fr->chunk, declaring, m)) {
                         char text[300];
                         snprintf(text, sizeof text, "Method '%s' of the extension of '%s' is %s and cannot be called from here.", name, ext->name + 1, vmAccessName(vmProtoAccess(m)));
                         RAISE(argc + 1, accessDenied(text));
@@ -3546,9 +3546,9 @@ static void vmRun(Vm* vm, int32_t base) {
                 VmCands* cs = vmCandidates(prog, c, name, (int)argc);
                 m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, recv, &declaring, exact);
                 if (m && !cs->runtimeChoice && !vm->pendingArgNames) {
-                    if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) RAISE(argc + 1, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
+                    if (!PERF && !vmMethodAllowed(fr->chunk, declaring, m)) RAISE(argc + 1, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
                     vmIcSet(fr->chunk, at, asObj(recv)->cls, m);
-                } else if (m && !PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) RAISE(argc + 1, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
+                } else if (m && !PERF && !vmMethodAllowed(fr->chunk, declaring, m)) RAISE(argc + 1, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
             }
             if (FIRE_UNLIKELY(!m)) {
                 /* the built-in ownership methods of every object, ToString() of every object (DECISIONS D14) */
@@ -3594,7 +3594,7 @@ static void vmRun(Vm* vm, int32_t base) {
                         getter = vmFindMethod(vm, c, vmName(prog, acc), 0, NULL, recv, &gdecl);
                         if (getter) {
                             Value f;
-                            if (!PERF && !vmAccessAllowed(fr->chunk, gdecl, vmProtoAccess(getter))) {
+                            if (!PERF && !vmMethodAllowed(fr->chunk, gdecl, getter)) {
                                 char text[400];
                                 snprintf(text, sizeof text, "'%s' of '%s' is %s and cannot be accessed from here.", acc, gdecl->name, vmAccessName(vmProtoAccess(getter)));
                                 RAISE(argc + 1, fireError("AccessDeniedException", text));
@@ -3638,7 +3638,7 @@ static void vmRun(Vm* vm, int32_t base) {
             m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, fr->self, &declaring, exact);
             if (!m && !strcmp(name, "ToString") && argc == 0) { PUSH(toStringValue(fr->self, &fr->scope->temp)); CHECK(); break; }
             if (!m) RAISE(argc, vmMethodNotFound(c, name, (int)argc));
-            if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) RAISE(argc, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
+            if (!PERF && !vmMethodAllowed(fr->chunk, declaring, m)) RAISE(argc, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
             vmPushCall(vm, m, (int)argc, 0, fr->self, FR_CALL);
             if (g_unwind.active) goto unwind;
             RELOAD();
@@ -3662,7 +3662,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (!c) { char text[300]; snprintf(text, sizeof text, "Class '%s' not found.", ch->kname[U16(at + 1)]); RAISE(argc, fireError("MissingMemberException", text)); }
                 m = vmFindMethodEx(vm, c, name, (int)argc, sp - argc, Undef(), &declaring, exact);
                 if (!m) RAISE(argc, vmMethodNotFound(c, name, (int)argc));
-                if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(m))) RAISE(argc, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
+                if (!PERF && !vmMethodAllowed(fr->chunk, declaring, m)) RAISE(argc, vmAccessDenied("Method", name, declaring, vmProtoAccess(m), "called"));
                 if (!vmCandidates(prog, c, name, (int)argc)->runtimeChoice && !vm->pendingArgNames) vmIcSet(ch, at, 0, m);
             }
             if (FIRE_LIKELY(vmPushQuick(vm, fr, m, argc, 0, Undef(), FR_CALL))) { ENTER(); NEXT; }
@@ -3831,7 +3831,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 snprintf(gname, sizeof gname, "get_%s", name);
                 g = c ? vmFindMethod(vm, c, vmName(prog, gname), 0, NULL, v, &declaring) : NULL;
                 if (!g) RAISE(1, missingField(v, name));
-                if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(g))) {
+                if (!PERF && !vmMethodAllowed(fr->chunk, declaring, g)) {
                     char text[300];
                     snprintf(text, sizeof text, "'%s' of '%s' is %s and cannot be accessed from here.", gname, declaring->name, vmAccessName(vmProtoAccess(g)));
                     RAISE(1, accessDenied(text));
@@ -3925,7 +3925,7 @@ static void vmRun(Vm* vm, int32_t base) {
                         else missingFieldSet(v, name);
                         goto setFailed;
                     }
-                    if (!PERF && !vmAccessAllowed(fr->chunk, declaring, vmProtoAccess(s))) {
+                    if (!PERF && !vmMethodAllowed(fr->chunk, declaring, s)) {
                         char text[300];
                         snprintf(text, sizeof text, "'%s' of '%s' is %s and cannot be accessed from here.", sname, declaring->name, vmAccessName(vmProtoAccess(s)));
                         accessDenied(text);

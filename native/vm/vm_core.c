@@ -165,6 +165,11 @@ static FIRE_NOINLINE void vmMemberFind(VmMemberMemo* m, VmClass* c, const char* 
     for (i = 0; i < c->nlayout; i++) if (c->layout[i] == name) { m->index = (int32_t)i; break; }
     for (; c && !m->info; c = c->base)
         for (i = 0; i < c->nfinfo; i++) if (c->finfo[i].name == name) { m->info = &c->finfo[i]; m->declaring = c; break; }
+    /* (a protected field declared once more is the same field: it is the one of the class that declares it first, for its code too) */
+    if (m->info && m->info->access == 2)
+        for (; c; c = c->base)
+            for (i = 0; i < c->nfinfo; i++)
+                if (c->finfo[i].name == name) { if (c->finfo[i].access != 2) return; m->declaring = c; break; }
 }
 FIRE_ALWAYS_INLINE FIRE_FN const VmMemberMemo* vmMemberOf(VmClass* c, const char* name) {
     VmMemberMemo* m = &g_vmMembers[(((uintptr_t)c >> 5) ^ ((uintptr_t)name >> 2) ^ ((uintptr_t)name >> 9)) & (VM_MEMBERS - 1)];
@@ -664,6 +669,27 @@ static bool vmAccessAllowed(VmChunk* caller, VmClass* declaring, uint8_t access)
 static const char* vmAccessName(uint8_t access) { return access == 1 ? "private" : access == 2 ? "protected" : "public"; }
 /* a proto's access as FieldInfo counts it (0 public, 1 private, 2 protected) */
 static uint8_t vmProtoAccess(VmProto* p) { return p->access <= 1 ? 0 : (uint8_t)(p->access - 1); }
+/* May the code of `caller` use the method `m` of `declaring`? A protected override belongs to the class that declares the member first (SPEC 5.1.1): the code of that class
+ * calls it on every object, and the override runs. Looked for only where the class that declares the override says no. */
+static bool vmMethodAllowed(VmChunk* caller, VmClass* declaring, VmProto* m) {
+    uint8_t access = vmProtoAccess(m);
+    const char* name = NULL;
+    VmClass* rc;
+    uint32_t i, k;
+    if (vmAccessAllowed(caller, declaring, access)) return true;
+    if (access != 2 || m->isStatic || !caller || !caller->owner || !declaring) return false;
+    for (i = 0; i < declaring->nmethods && !name; i++) for (k = 0; k < declaring->methods[i].nov; k++) if (declaring->methods[i].ov[k] == m) name = declaring->methods[i].name;
+    if (!name) return false;
+    for (rc = declaring->base; rc; rc = rc->base) {
+        VmProto* over = NULL;
+        for (i = 0; i < rc->nmethods; i++)
+            if (rc->methods[i].name == name) for (k = 0; k < rc->methods[i].nov && !over; k++) if (vmOverrides(m, rc->methods[i].ov[k])) over = rc->methods[i].ov[k];
+        if (!over) continue;
+        if (over->isStatic || vmProtoAccess(over) != 2) return false;
+        if (vmAccessAllowed(caller, rc, 2)) return true;
+    }
+    return false;
+}
 
 /* ---- calls ---- */
 static Value vmCallNested(Vm* vm, VmProto* p, int argc, const Value* args, Value self, uint8_t kind);

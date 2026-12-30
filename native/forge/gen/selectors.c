@@ -151,7 +151,7 @@ struct FgSelector {
     const char** denied; uint32_t addresses; const char* method; FgHint* hint;
     FcList* names;   /* (named arguments: of the last ones) */
 };
-typedef const char* (*FgDeniedFn)(void* ctx, const FcRtClass* declaring, int access);
+typedef const char* (*FgDeniedFn)(void* ctx, const FcRtClass* declaring, const FcRtClass* grants, int access);
 static int* fgNameMap(FgGen* gg, const FcProto* proto, int argc, FcList* names);
 static const char* NamedMismatch(FgGen* gg, const FcProto* proto, int argc, FcList* names);
 /* `Value dvN = ...;` of a parameter without an argument, in a selector */
@@ -164,6 +164,7 @@ static void fgDefaultArg(FgGen* g, FcProto* proto, int p, FcBuf* pre, bool* call
 static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFuncKind kind, FgDeniedFn denied, void* ctx, uint32_t addresses, FgHint* hint, FcList* names) {
     FcProto** protos;
     const FcRtClass** declaring;
+    const FcRtClass** grants;
     int n, i, p, hinted = -1;
     const char** deniedMessages;
     FcBuf key = {0};
@@ -175,12 +176,13 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
         protos = (FcProto**)fcAlloc(g->c, sizeof(FcProto*) * (size_t)(n + 1));
         declaring = (const FcRtClass**)fcAlloc(g->c, sizeof(FcRtClass*) * (size_t)(n + 1));
         for (i = 0; i < n; i++) { protos[i] = (FcProto*)cands->items[i]; declaring[i] = rc; }
+        grants = declaring;
     } else {
         FgCands* set = fgCandidates(g->c, g->rtCands, rc, name, argc);
-        n = set->count; protos = set->protos; declaring = set->declaring;
+        n = set->count; protos = set->protos; declaring = set->declaring; grants = set->grants;
     }
     deniedMessages = (const char**)fcAlloc(g->c, sizeof(char*) * (size_t)(n + 1));
-    for (i = 0; i < n; i++) { const char* m = denied(ctx, declaring[i], protos[i]->access < 0 ? ACC_Public : protos[i]->access); deniedMessages[i] = m ? m : ""; }
+    for (i = 0; i < n; i++) { const char* m = denied(ctx, declaring[i], grants[i], protos[i]->access < 0 ? ACC_Public : protos[i]->access); deniedMessages[i] = m ? m : ""; }
     if (hint && addresses == 0 && (target = HintTarget(g, hint, rc)) != NULL) { for (i = 0; i < n; i++) if (protos[i] == target) { hinted = i; break; } }
     if (hinted < 0) hint = NULL;
     fcBufFmt(&key, "%s|%s|%d|%s|%u|", rc->name, kind == FK_Ctor ? "#new" : name, argc, kind == FK_Ctor ? "Ctor" : kind == FK_Static ? "Static" : kind == FK_Method ? "Method" : "Other", addresses);

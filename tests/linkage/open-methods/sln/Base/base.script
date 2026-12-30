@@ -3,7 +3,7 @@ namespace Base {
     class Shape {
         public int calls = 0
         private string Secret() { return "secret of the library" }
-        public int Size(int by) { this.calls = this.calls + 1; return by * 2 }
+        protected int Size(int by) { this.calls = this.calls + 1; return by * 2 }
         public string Kind() { return "shape" }
         public string Describe(int by) { return this.Kind() + " " + this.Size(by) + " " + this.Secret() + " " + this.calls }
         public int Failing(int max) { if (max < 3) { throw new Exception("too small: " + max) } return max }

@@ -410,7 +410,16 @@ static const char* fgFieldWhat(FcCtx* c, const FcRtClass* rc, const char* name) 
 }
 /* FindFieldAccess: the declaring class and the access; NULL: none */
 static const FcRtClass* fgFieldAccess(const FcRtClass* rc, const char* name, int* access) {
-    for (; rc; rc = rc->base) { FcFieldInfo* f = fgOwnField(rc, name); if (f) { *access = f->access; return rc; } }
+    for (; rc; rc = rc->base) {
+        FcFieldInfo* f = fgOwnField(rc, name);
+        const FcRtClass* b;
+        if (!f) continue;
+        *access = f->access;
+        /* (a protected field declared once more is the same field: it is the one of the class that declares it first, for its code too) */
+        if (f->access == ACC_Protected && !f->isStatic)
+            for (b = rc->base; b; b = b->base) { FcFieldInfo* of = fgOwnField(b, name); if (of && (of->isStatic || of->access != ACC_Protected)) break; if (of) rc = b; }
+        return rc;
+    }
     return NULL;
 }
 static bool fgIsNoCopy(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->noCopy) return true; return false; }
@@ -418,7 +427,7 @@ static bool fgIsNotSerializable(const FcRtClass* rc) { for (; rc; rc = rc->base)
 static bool fgHasMethodNamed(const FcRtClass* rc, const char* name) { for (; rc; rc = rc->base) if (fcDictHas(rc->methods, name)) return true; return false; }
 
 /* the caches of the queries of the classes (FlattenedFieldNames, FieldIndex, Candidates): per context */
-typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; int count; bool runtimeChoice; FcList* methodsFor; } FgCands;   /* methodsFor: MethodsFor (gen/overloads.c), made once */
+typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; const FcRtClass** grants; int count; bool runtimeChoice; FcList* methodsFor; } FgCands;   /* methodsFor: MethodsFor (gen/overloads.c), made once */
 static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* rc) {
     FcList* names = (FcList*)fcDictGet(cache, rc);
     int i;
@@ -468,6 +477,23 @@ static bool fgOverrides(const FcProto* derived, const FcProto* baseProto) {
     }
     return true;
 }
+/* The class whose code, and that of the classes derived from it, may use the method `proto` of `declaring`: with a protected override the first class that declares the
+ * member (SPEC 5.1.1) - its code calls it on every object, and the override runs. */
+static const FcRtClass* fgGrantingClass(const FcRtClass* declaring, const char* name, const FcProto* proto) {
+    const FcRtClass* grants = declaring;
+    const FcRtClass* rc;
+    int k;
+    if (proto->access != ACC_Protected || proto->isStatic) return declaring;
+    for (rc = declaring->base; rc; rc = rc->base) {
+        FcList* overloads = (FcList*)fcDictGet(rc->methods, name);
+        const FcProto* over = NULL;
+        for (k = 0; overloads && k < overloads->count && !over; k++) if (fgOverrides(proto, (FcProto*)overloads->items[k])) over = (FcProto*)overloads->items[k];
+        if (!over) continue;
+        if (over->isStatic || over->access != ACC_Protected) break;
+        grants = rc;
+    }
+    return grants;
+}
 static bool fgAllTrailingHaveDefaults(const FcProto* proto, int supplied) {
     int i;
     for (i = supplied; i < proto->paramCount; i++)
@@ -504,7 +530,7 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
             int was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
             r = (FgCands*)fcAlloc(c, sizeof *r);
             r->protos = (FcProto**)fcAlloc(c, sizeof(void*));
-            r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*));
+            r->declaring = r->grants = (const FcRtClass**)fcAlloc(c, sizeof(void*));
             fcDictPut(cache, "\x01none", r);
             fcScratchResume(c, was);
         }
@@ -556,7 +582,11 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     r->count = protos->count;
     r->protos = (FcProto**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
     r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
-    for (i = 0; i < protos->count; i++) { r->protos[i] = (FcProto*)protos->items[i]; r->declaring[i] = (const FcRtClass*)declaring->items[i]; }
+    r->grants = (const FcRtClass**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
+    for (i = 0; i < protos->count; i++) {
+        r->protos[i] = (FcProto*)protos->items[i]; r->declaring[i] = (const FcRtClass*)declaring->items[i];
+        r->grants[i] = fgGrantingClass(r->declaring[i], name, r->protos[i]);
+    }
     r->runtimeChoice = fgNeedsRuntimeChoice(r->protos, r->count, argc);
     fcDictPut(cache, key == small ? fcStr(c, small) : key, r);
     fcScratchResume(c, was);
@@ -564,12 +594,12 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
 }
 static int fgAccessOf(const FcProto* p) { return p->access < 0 ? ACC_Public : p->access; }
 /* FindMethodWithAccess(name, argc): the first candidate */
-typedef struct FgFound { FcProto* proto; const FcRtClass* declaring; int access; } FgFound;
+typedef struct FgFound { FcProto* proto; const FcRtClass* declaring; const FcRtClass* grants; int access; } FgFound;   /* grants: fgGrantingClass, for the access check */
 static FgFound fgFindMethodWithAccess(FcCtx* c, FcDict* cache, const FcRtClass* rc, const char* name, int argc) {
     FgCands* set = fgCandidates(c, cache, rc, name, argc);
     FgFound r;
-    if (set->count == 0) { r.proto = NULL; r.declaring = NULL; r.access = ACC_Public; return r; }
-    r.proto = set->protos[0]; r.declaring = set->declaring[0]; r.access = fgAccessOf(set->protos[0]);
+    if (set->count == 0) { r.proto = NULL; r.declaring = r.grants = NULL; r.access = ACC_Public; return r; }
+    r.proto = set->protos[0]; r.declaring = set->declaring[0]; r.grants = set->grants[0]; r.access = fgAccessOf(set->protos[0]);
     return r;
 }
 static FcProto* fgFindMethod(FcCtx* c, FcDict* cache, const FcRtClass* rc, const char* name, int argc) { return fgFindMethodWithAccess(c, cache, rc, name, argc).proto; }

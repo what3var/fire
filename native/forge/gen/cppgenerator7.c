@@ -59,10 +59,10 @@ static const char* xProbedSetter(FgSC* x, const FcRtClass* rc, const char* obj, 
 }
 static const char* ExactNewTArgs(FgGen* gg, const FcRtClass* rc, const char* text);
 typedef struct FgDenyCtx { FgSC* x; const FcRtClass* rc; const char* method; FgFuncKind kind; const char* what; } FgDenyCtx;
-static const char* fgDenied(void* ctx, const FcRtClass* declaring, int access) {
+static const char* fgDenied(void* ctx, const FcRtClass* declaring, const FcRtClass* grants, int access) {
     FgDenyCtx* dc = (FgDenyCtx*)ctx;
     FgSC* x = dc->x;
-    if (!CheckAccess || AccessAllowed(f->chunk->ownerClass, declaring, access)) return NULL;
+    if (!CheckAccess || AccessAllowed(f->chunk->ownerClass, grants, access)) return NULL;
     return dc->kind == FK_Ctor ? fcFmt(g->c, "Constructor of '%s' is %s and cannot be called from here.", dc->rc->name, DescribeAccess(access))
         : fcFmt(g->c, "%s '%s' of '%s' is %s and cannot be called from here.", dc->what, dc->method, declaring->name, DescribeAccess(access));
 }
@@ -681,7 +681,7 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
         if (fgCandidates(g->c, g->rtCands, c->rc, method, argc)->count > 1) { fcBufFmt(&line, "case %d: %s = %s; break; ", c->id, S(slot), xNamedChoice(x, c->rc, method, argc, slot, nmask, methodNames)); continue; }
         namedFound = FG_FIND(c->rc, method, argc);
         if (!namedFound.proto) continue;
-        if (CheckAccess && !AccessAllowed(f->chunk->ownerClass, namedFound.declaring, namedFound.access)) {
+        if (CheckAccess && !AccessAllowed(f->chunk->ownerClass, namedFound.grants, namedFound.access)) {
             fcBufFmt(&line, "case %d: %s = accessDenied(%s); break; ", c->id, S(slot), CString(g, fcFmt(g->c, "Method '%s' of '%s' is %s and cannot be called from here.", method, namedFound.declaring->name, DescribeAccess(namedFound.access))));
             continue;
         }

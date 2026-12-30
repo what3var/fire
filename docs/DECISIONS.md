@@ -3575,3 +3575,9 @@ Stand: umgesetzt (SPEC 8.10b, 5.8). Damit sind das `new K()` von selbst (Nachtra
 wenn das Array nicht mit Threads geteilt ist, (4) direkte Aufrufe in Bibliotheken.
 **Antwort des Besitzers, 30.12.2026** (wörtlich): **"Punkte 1 bis 4 bauen"** Stand: umgesetzt, gemessen in [TYPED_CODEGEN](spec/TYPED_CODEGEN.md#programme-mit-threads-und-bibliotheken) (Fälle 6966 und `linkage/open-methods`). Berichtigt gegenüber dem Vorschlag:
 eine private Methode lässt sich in einer Bibliothek nicht ungeprüft direkt rufen, denn eine abgeleitete Klasse kann eine gleichnamige haben, und die läuft dann.
+
+**Frage** (30.12.2026): Ruft die Basisklasse eine `protected`-Methode, die eine abgeleitete Klasse überschreibt, wirft es eine `AccessDeniedException`: geprüft wurde gegen die Klasse mit dem `override`. Unser erster Vorschlag war, immer
+die oberste Deklaration zu nehmen.
+**Antwort des Besitzers, 30.12.2026** (wörtlich): **"Müsste nicht der override zählen, der in der Anleitung oder möglichst nah in der Basiskette steht?"**, dazu **"Ableitung meinte ich natürlich"** und auf den angepassten Vorschlag
+**"Zugriff so anpassen"** Stand: umgesetzt in VM, Generator und Reflection (SPEC 5.1.1; Fälle 6967, `types/6968`, `linkage/open-methods`). Es läuft der `override` der Ableitung, sonst der nächste in der Basiskette; rufen darf, wer die Deklaration
+vom bekannten Typ aus nach oben sieht, wie der Compiler schon vorher prüfte. Bei `any` und in der Reflection zählt die Klasse des rufenden Codes. Dasselbe gilt für ein `protected`-Feld, das eine abgeleitete Klasse noch einmal deklariert.

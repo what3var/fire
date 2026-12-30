@@ -45122,7 +45122,16 @@ static const char* fgFieldWhat(FcCtx* c, const FcRtClass* rc, const char* name) 
 }
 /* FindFieldAccess: the declaring class and the access; NULL: none */
 static const FcRtClass* fgFieldAccess(const FcRtClass* rc, const char* name, int* access) {
-    for (; rc; rc = rc->base) { FcFieldInfo* f = fgOwnField(rc, name); if (f) { *access = f->access; return rc; } }
+    for (; rc; rc = rc->base) {
+        FcFieldInfo* f = fgOwnField(rc, name);
+        const FcRtClass* b;
+        if (!f) continue;
+        *access = f->access;
+        /* (a protected field declared once more is the same field: it is the one of the class that declares it first, for its code too) */
+        if (f->access == ACC_Protected && !f->isStatic)
+            for (b = rc->base; b; b = b->base) { FcFieldInfo* of = fgOwnField(b, name); if (of && (of->isStatic || of->access != ACC_Protected)) break; if (of) rc = b; }
+        return rc;
+    }
     return NULL;
 }
 static bool fgIsNoCopy(const FcRtClass* rc) { for (; rc; rc = rc->base) if (rc->noCopy) return true; return false; }
@@ -45130,7 +45139,7 @@ static bool fgIsNotSerializable(const FcRtClass* rc) { for (; rc; rc = rc->base)
 static bool fgHasMethodNamed(const FcRtClass* rc, const char* name) { for (; rc; rc = rc->base) if (fcDictHas(rc->methods, name)) return true; return false; }
 
 /* the caches of the queries of the classes (FlattenedFieldNames, FieldIndex, Candidates): per context */
-typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; int count; bool runtimeChoice; FcList* methodsFor; } FgCands;   /* methodsFor: MethodsFor (gen/overloads.c), made once */
+typedef struct FgCands { FcProto** protos; const FcRtClass** declaring; const FcRtClass** grants; int count; bool runtimeChoice; FcList* methodsFor; } FgCands;   /* methodsFor: MethodsFor (gen/overloads.c), made once */
 static FcList* fgFlattenedFieldNames(FcCtx* c, FcDict* cache, const FcRtClass* rc) {
     FcList* names = (FcList*)fcDictGet(cache, rc);
     int i;
@@ -45180,6 +45189,23 @@ static bool fgOverrides(const FcProto* derived, const FcProto* baseProto) {
     }
     return true;
 }
+/* The class whose code, and that of the classes derived from it, may use the method `proto` of `declaring`: with a protected override the first class that declares the
+ * member (SPEC 5.1.1) - its code calls it on every object, and the override runs. */
+static const FcRtClass* fgGrantingClass(const FcRtClass* declaring, const char* name, const FcProto* proto) {
+    const FcRtClass* grants = declaring;
+    const FcRtClass* rc;
+    int k;
+    if (proto->access != ACC_Protected || proto->isStatic) return declaring;
+    for (rc = declaring->base; rc; rc = rc->base) {
+        FcList* overloads = (FcList*)fcDictGet(rc->methods, name);
+        const FcProto* over = NULL;
+        for (k = 0; overloads && k < overloads->count && !over; k++) if (fgOverrides(proto, (FcProto*)overloads->items[k])) over = (FcProto*)overloads->items[k];
+        if (!over) continue;
+        if (over->isStatic || over->access != ACC_Protected) break;
+        grants = rc;
+    }
+    return grants;
+}
 static bool fgAllTrailingHaveDefaults(const FcProto* proto, int supplied) {
     int i;
     for (i = supplied; i < proto->paramCount; i++)
@@ -45216,7 +45242,7 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
             int was = fcScratchPause(c, cache);   /* (a cache of the whole generation) */
             r = (FgCands*)fcAlloc(c, sizeof *r);
             r->protos = (FcProto**)fcAlloc(c, sizeof(void*));
-            r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*));
+            r->declaring = r->grants = (const FcRtClass**)fcAlloc(c, sizeof(void*));
             fcDictPut(cache, "\x01none", r);
             fcScratchResume(c, was);
         }
@@ -45268,7 +45294,11 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
     r->count = protos->count;
     r->protos = (FcProto**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
     r->declaring = (const FcRtClass**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
-    for (i = 0; i < protos->count; i++) { r->protos[i] = (FcProto*)protos->items[i]; r->declaring[i] = (const FcRtClass*)declaring->items[i]; }
+    r->grants = (const FcRtClass**)fcAlloc(c, sizeof(void*) * (size_t)(protos->count + 1));
+    for (i = 0; i < protos->count; i++) {
+        r->protos[i] = (FcProto*)protos->items[i]; r->declaring[i] = (const FcRtClass*)declaring->items[i];
+        r->grants[i] = fgGrantingClass(r->declaring[i], name, r->protos[i]);
+    }
     r->runtimeChoice = fgNeedsRuntimeChoice(r->protos, r->count, argc);
     fcDictPut(cache, key == small ? fcStr(c, small) : key, r);
     fcScratchResume(c, was);
@@ -45276,12 +45306,12 @@ static FgCands* fgCandidates(FcCtx* c, FcDict* cache, const FcRtClass* self, con
 }
 static int fgAccessOf(const FcProto* p) { return p->access < 0 ? ACC_Public : p->access; }
 /* FindMethodWithAccess(name, argc): the first candidate */
-typedef struct FgFound { FcProto* proto; const FcRtClass* declaring; int access; } FgFound;
+typedef struct FgFound { FcProto* proto; const FcRtClass* declaring; const FcRtClass* grants; int access; } FgFound;   /* grants: fgGrantingClass, for the access check */
 static FgFound fgFindMethodWithAccess(FcCtx* c, FcDict* cache, const FcRtClass* rc, const char* name, int argc) {
     FgCands* set = fgCandidates(c, cache, rc, name, argc);
     FgFound r;
-    if (set->count == 0) { r.proto = NULL; r.declaring = NULL; r.access = ACC_Public; return r; }
-    r.proto = set->protos[0]; r.declaring = set->declaring[0]; r.access = fgAccessOf(set->protos[0]);
+    if (set->count == 0) { r.proto = NULL; r.declaring = r.grants = NULL; r.access = ACC_Public; return r; }
+    r.proto = set->protos[0]; r.declaring = set->declaring[0]; r.grants = set->grants[0]; r.access = fgAccessOf(set->protos[0]);
     return r;
 }
 static FcProto* fgFindMethod(FcCtx* c, FcDict* cache, const FcRtClass* rc, const char* name, int argc) { return fgFindMethodWithAccess(c, cache, rc, name, argc).proto; }
@@ -47429,7 +47459,7 @@ static FcProto* DirectMethod(FgGen* g, const FcRtClass* rc, const char* name, in
         if (c->rc->isActor || FG_OVERLOADED(c->rc, name, argc)) return NULL;
         found = FG_FIND(c->rc, name, argc);
         if (!found.proto || found.proto->isStatic || (proto && proto != found.proto)) return NULL;
-        if (restricted && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access)) return NULL;
+        if (restricted && !AccessAllowed(from->chunk->ownerClass, found.grants, found.access)) return NULL;
         proto = found.proto;
     }
     return proto;
@@ -47443,7 +47473,7 @@ static FcProto* GuardedMethod(FgGen* g, const FcRtClass* rc, const char* name, i
     FgClassInfo* cls = (FgClassInfo*)fcDictGet(g->classes, rc->name);
     if (LibraryRole || !g->openWorld || !cls || rc->isActor || OwnMethodIdKind(name, argc) != 0 || FG_OVERLOADED(rc, name, argc)) return NULL;
     found = FG_FIND(rc, name, argc);
-    if (!found.proto || found.proto->isStatic || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
+    if (!found.proto || found.proto->isStatic || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found.grants, found.access))) return NULL;
     *guard = fcFmt(g->c, "%sleafAlive(%s) && objAt(%s)->cls == %s && ", g->usesThreads ? "!g_isThread && " : "", recv, recv, ClassIdExpr(g, cls));
     return found.proto;
 }
@@ -47488,7 +47518,7 @@ static const char* OpenCall(FgGen* g, const FcRtClass* rc, const char* name, int
         fcDictPut(g->openMethods, fcStr(g->c, key), found);
         fgPermOut(g);
     }
-    if (!found->proto || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found->declaring, found->access))) return NULL;
+    if (!found->proto || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found->grants, found->access))) return NULL;
     target = GetFunc(g, found->proto, FK_Method, 0);
     fn = fcFmt(FG_TMP, "%so%s%s%s", Px, target->name, own ? "" : "_", own ? "" : Mangle(g, rc->name));
     if (!fcDictHas(g->openCalls, fn)) {
@@ -47580,7 +47610,7 @@ static FcProto* DirectAccessor(FgGen* g, const FcRtClass* rc, const char* name, 
         if (fgHasField(g, c->rc, name) || FG_OVERLOADED(c->rc, method, argc)) return NULL;
         found = FG_FIND(c->rc, method, argc);
         if (!found.proto || found.proto->isStatic || (proto && proto != found.proto)) return NULL;
-        if (restricted && CheckAccess && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access)) return NULL;
+        if (restricted && CheckAccess && !AccessAllowed(from->chunk->ownerClass, found.grants, found.access)) return NULL;
         proto = found.proto;
     }
     return proto;
@@ -47599,7 +47629,7 @@ static const char* PackedPropertyRead(FgGen* g, const FcRtClass* rc, const char*
     int i, index;
     if (!Modular || fgDebugBuild(g) || fgHasField(g, rc, name) || FG_OVERLOADED(rc, method, 0)) return NULL;
     found = FG_FIND(rc, method, 0);
-    if (!found.proto || found.proto->isStatic || (CheckAccess && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
+    if (!found.proto || found.proto->isStatic || (CheckAccess && !AccessAllowed(from->chunk->ownerClass, found.grants, found.access))) return NULL;
     code = fgDecodedOf(g, found.proto->chunk);
     if (code.n < 3 || code.p[0].op != OP_LoadThis || code.p[1].op != OP_GetField) return NULL;
     for (i = 2; i < code.n && code.p[i].op == OP_GuardTop; i++) { }
@@ -47617,11 +47647,11 @@ static bool MethodAllowedOn(FgGen* g, const FcRtClass* rc, const char* name, int
     if (FG_OVERLOADED(rc, name, argc)) {
         FgCands* set = fgCandidates(g->c, g->rtCands, rc, name, argc);
         int i;
-        for (i = 0; i < set->count; i++) if (!AccessAllowed(from->chunk->ownerClass, set->declaring[i], fgAccessOf(set->protos[i]))) return false;
+        for (i = 0; i < set->count; i++) if (!AccessAllowed(from->chunk->ownerClass, set->grants[i], fgAccessOf(set->protos[i]))) return false;
         return true;
     }
     found = FG_FIND(rc, name, argc);
-    return !found.proto || AccessAllowed(from->chunk->ownerClass, found.declaring, found.access);
+    return !found.proto || AccessAllowed(from->chunk->ownerClass, found.grants, found.access);
 }
 
 /* ---- the static types of fields ---- */
@@ -49596,7 +49626,7 @@ static const char* ReflectionCode(FgGen* g);
 static const char* JsonCode(FgGen* g);
 static const char* DebugProgramTables(FgGen* g);
 static FcProto* LambdaPropertyGetter(FgGen* g, const FcRtClass* rc, const char* name, FgFound* found);
-static const char* fgAccessorGuard(FgGen* g, const char* method, const FcRtClass* decl, int access, bool isSetter);
+static const char* fgAccessorGuard(FgGen* g, const char* method, const FgFound* found, bool isSetter);
 static void RegisterReflectionTargets(FgGen* g);
 static void RegisterKeptTargets(FgGen* g);
 static void RegisterJsonTargets(FgGen* g);
@@ -50841,16 +50871,16 @@ static const char* fgDispStaticImpl(FgDispatchCtx* d, FcProto* proto) {
 static const char* fgDispAccessCheck(FgDispatchCtx* d, FcProto* proto, const FcRtClass* sample, bool extension, const FcRtClass* declaringOverload) {
     FgGen* g = d->g;
     FgFound found;
-    if (declaringOverload) { found.proto = proto; found.declaring = declaringOverload; found.access = fgAccessOf(proto); }
+    if (declaringOverload) { found.proto = proto; found.declaring = declaringOverload; found.grants = fgGrantingClass(declaringOverload, d->name, proto); found.access = fgAccessOf(proto); }
     else if (sample) found = FG_FIND(sample, d->name, d->argc);
-    else { found.proto = NULL; found.declaring = NULL; found.access = ACC_Public; }
+    else { found.proto = NULL; found.declaring = found.grants = NULL; found.access = ACC_Public; }
     if (d->restricted && sample && found.proto && found.access != ACC_Public) {
         const char* message = extension
             ? fcFmt(g->c, "Method '%s' of the extension of '%s' is %s and cannot be called from here.", d->name, sample->name + 1, DescribeAccess(found.access))
             : fcFmt(g->c, (d->argc == 0 && strncmp(d->name, "get_", 4) == 0) || (d->argc == 1 && strncmp(d->name, "set_", 4) == 0)
                 ? "'%s' of '%s' is %s and cannot be accessed from here."   /* (a property: the text of fgAccessorGuard and of the VM) */
                 : "Method '%s' of '%s' is %s and cannot be called from here.", d->name, found.declaring->name, DescribeAccess(found.access));
-        return RefuseUnless(g, found.declaring, found.access, CString(g, message), "return Undef()");
+        return RefuseUnless(g, found.grants, found.access, CString(g, message), "return Undef()");
     }
     return "";
 }
@@ -51053,7 +51083,7 @@ static const char* Dispatcher(FgGen* g, const char* name, int argc) {
                     FcProto* getter = LambdaPropertyGetter(g, c->rc, name, &found);
                     FgFunc* read = getter ? (FgFunc*)fcDictGet(g->funcByProto, getter) : NULL;
                     if (read) fgArmAdd(g, arms, c->id, fcFmt(g->c, "%sf_ = %s(self); adopt(f_, list); if (g_unwind.active) return Undef(); break;",
-                        fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), found.declaring, found.access, false), read->name));
+                        fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), &found, false), read->name));
                     continue;
                 }
                 FieldPlace(g, c->rc, fgFieldIndexOf(g, c->rc, name), &slotAt, &halfAt);
@@ -51433,11 +51463,11 @@ static bool HasProperty(FgGen* g, const char* name) {
     return fcDictHas(g->propertyNames, name);
 }
 
-static const char* fgAccessorGuard(FgGen* g, const char* method, const FcRtClass* decl, int access, bool isSetter) {
+static const char* fgAccessorGuard(FgGen* g, const char* method, const FgFound* found, bool isSetter) {
     const char* text;
-    if (!CheckAccess || access == ACC_Public) return "";
-    text = CString(g, fcFmt(g->c, "'%s' of '%s' is %s and cannot be accessed from here.", method, decl->name, DescribeAccess(access)));
-    return RefuseUnless(g, decl, access, text, isSetter ? "return" : "return Undef()");
+    if (!CheckAccess || found->access == ACC_Public) return "";
+    text = CString(g, fcFmt(g->c, "'%s' of '%s' is %s and cannot be accessed from here.", method, found->declaring->name, DescribeAccess(found->access)));
+    return RefuseUnless(g, found->grants, found->access, text, isSetter ? "return" : "return Undef()");
 }
 /* The arms of the field helpers of `name` for these classes: read, write and the address - a field of the class, otherwise its property. */
 static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getArms, FcList* setArms, FcList* ptrArms) {
@@ -51487,11 +51517,11 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             bool foreignGet = getter && ForeignPrivate(g, getter), foreignSet = setter && ForeignPrivate(g, setter);
             if (getter && !foreignGet) GetFunc(g, getter, FK_Method, 0);
             if (setter && !foreignSet) GetFunc(g, setter, FK_Method, 0);
-            if (foreignGet) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sreturn fireGetField(v, %s, list, caller); }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), gf.declaring, gf.access, false), CString(g, name)));
-            else if (getter) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sValue r = %s(v); adopt(r, list); return r; }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), gf.declaring, gf.access, false), ((FgFunc*)fcDictGet(g->funcByProto, getter))->name));
+            if (foreignGet) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sreturn fireGetField(v, %s, list, caller); }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), &gf, false), CString(g, name)));
+            else if (getter) fgArmAdd(g, getArms, label, fcFmt(g->c, "{ %sValue r = %s(v); adopt(r, list); return r; }", fgAccessorGuard(g, fcFmt(g->c, "get_%s", name), &gf, false), ((FgFunc*)fcDictGet(g->funcByProto, getter))->name));
             else if (setter) fgArmAdd(g, getArms, label, fcFmt(g->c, "return missingField(v, %s);", CString(g, name)));
-            if (foreignSet) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sfireSetField(v, x, %s, list, caller); return; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), sf.declaring, sf.access, true), CString(g, name)));
-            else if (setter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sValue r = %s(v, x); adopt(r, list); %sreturn; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), sf.declaring, sf.access, true), ((FgFunc*)fcDictGet(g->funcByProto, setter))->name, g->usesFieldGives || Modular ? "g_unwind.gave = x; " : ""));
+            if (foreignSet) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sfireSetField(v, x, %s, list, caller); return; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), &sf, true), CString(g, name)));
+            else if (setter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ %sValue r = %s(v, x); adopt(r, list); %sreturn; }", fgAccessorGuard(g, fcFmt(g->c, "set_%s", name), &sf, true), ((FgFunc*)fcDictGet(g->funcByProto, setter))->name, g->usesFieldGives || Modular ? "g_unwind.gave = x; " : ""));
             else if (getter) fgArmAdd(g, setArms, label, fcFmt(g->c, "{ noSetterError(v, %s); return; }", CString(g, name)));
         }
     }
@@ -55304,7 +55334,7 @@ struct FgSelector {
     const char** denied; uint32_t addresses; const char* method; FgHint* hint;
     FcList* names;   /* (named arguments: of the last ones) */
 };
-typedef const char* (*FgDeniedFn)(void* ctx, const FcRtClass* declaring, int access);
+typedef const char* (*FgDeniedFn)(void* ctx, const FcRtClass* declaring, const FcRtClass* grants, int access);
 static int* fgNameMap(FgGen* gg, const FcProto* proto, int argc, FcList* names);
 static const char* NamedMismatch(FgGen* gg, const FcProto* proto, int argc, FcList* names);
 /* `Value dvN = ...;` of a parameter without an argument, in a selector */
@@ -55317,6 +55347,7 @@ static void fgDefaultArg(FgGen* g, FcProto* proto, int p, FcBuf* pre, bool* call
 static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFuncKind kind, FgDeniedFn denied, void* ctx, uint32_t addresses, FgHint* hint, FcList* names) {
     FcProto** protos;
     const FcRtClass** declaring;
+    const FcRtClass** grants;
     int n, i, p, hinted = -1;
     const char** deniedMessages;
     FcBuf key = {0};
@@ -55328,12 +55359,13 @@ static FgSelector* OverloadSelectorFor(FgGen* g, const FcRtClass* rc, const char
         protos = (FcProto**)fcAlloc(g->c, sizeof(FcProto*) * (size_t)(n + 1));
         declaring = (const FcRtClass**)fcAlloc(g->c, sizeof(FcRtClass*) * (size_t)(n + 1));
         for (i = 0; i < n; i++) { protos[i] = (FcProto*)cands->items[i]; declaring[i] = rc; }
+        grants = declaring;
     } else {
         FgCands* set = fgCandidates(g->c, g->rtCands, rc, name, argc);
-        n = set->count; protos = set->protos; declaring = set->declaring;
+        n = set->count; protos = set->protos; declaring = set->declaring; grants = set->grants;
     }
     deniedMessages = (const char**)fcAlloc(g->c, sizeof(char*) * (size_t)(n + 1));
-    for (i = 0; i < n; i++) { const char* m = denied(ctx, declaring[i], protos[i]->access < 0 ? ACC_Public : protos[i]->access); deniedMessages[i] = m ? m : ""; }
+    for (i = 0; i < n; i++) { const char* m = denied(ctx, declaring[i], grants[i], protos[i]->access < 0 ? ACC_Public : protos[i]->access); deniedMessages[i] = m ? m : ""; }
     if (hint && addresses == 0 && (target = HintTarget(g, hint, rc)) != NULL) { for (i = 0; i < n; i++) if (protos[i] == target) { hinted = i; break; } }
     if (hinted < 0) hint = NULL;
     fcBufFmt(&key, "%s|%s|%d|%s|%u|", rc->name, kind == FK_Ctor ? "#new" : name, argc, kind == FK_Ctor ? "Ctor" : kind == FK_Static ? "Static" : kind == FK_Method ? "Method" : "Other", addresses);
@@ -63854,10 +63886,10 @@ static const char* xProbedSetter(FgSC* x, const FcRtClass* rc, const char* obj, 
 }
 static const char* ExactNewTArgs(FgGen* gg, const FcRtClass* rc, const char* text);
 typedef struct FgDenyCtx { FgSC* x; const FcRtClass* rc; const char* method; FgFuncKind kind; const char* what; } FgDenyCtx;
-static const char* fgDenied(void* ctx, const FcRtClass* declaring, int access) {
+static const char* fgDenied(void* ctx, const FcRtClass* declaring, const FcRtClass* grants, int access) {
     FgDenyCtx* dc = (FgDenyCtx*)ctx;
     FgSC* x = dc->x;
-    if (!CheckAccess || AccessAllowed(f->chunk->ownerClass, declaring, access)) return NULL;
+    if (!CheckAccess || AccessAllowed(f->chunk->ownerClass, grants, access)) return NULL;
     return dc->kind == FK_Ctor ? fcFmt(g->c, "Constructor of '%s' is %s and cannot be called from here.", dc->rc->name, DescribeAccess(access))
         : fcFmt(g->c, "%s '%s' of '%s' is %s and cannot be called from here.", dc->what, dc->method, declaring->name, DescribeAccess(access));
 }
@@ -64476,7 +64508,7 @@ static FgStep xCallMethodNamed(FgSC* x, const char* method, int argc, int slot, 
         if (fgCandidates(g->c, g->rtCands, c->rc, method, argc)->count > 1) { fcBufFmt(&line, "case %d: %s = %s; break; ", c->id, S(slot), xNamedChoice(x, c->rc, method, argc, slot, nmask, methodNames)); continue; }
         namedFound = FG_FIND(c->rc, method, argc);
         if (!namedFound.proto) continue;
-        if (CheckAccess && !AccessAllowed(f->chunk->ownerClass, namedFound.declaring, namedFound.access)) {
+        if (CheckAccess && !AccessAllowed(f->chunk->ownerClass, namedFound.grants, namedFound.access)) {
             fcBufFmt(&line, "case %d: %s = accessDenied(%s); break; ", c->id, S(slot), CString(g, fcFmt(g->c, "Method '%s' of '%s' is %s and cannot be called from here.", method, namedFound.declaring->name, DescribeAccess(namedFound.access))));
             continue;
         }

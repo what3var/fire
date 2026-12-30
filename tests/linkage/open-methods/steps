@@ -1,4 +1,4 @@
-title: A library and a program with linkage shared call the methods of their own classes directly; an object of a class of the program that overrides one - a private one too -, a class derived from List, a destroyed object and an object of the globals on a thread take the dispatcher (source, static, shared: as the VM)
+title: A library and a program with linkage shared call the methods of their own classes directly; an object of a class of the program that overrides one - a private one too, a protected one -, a class derived from List, a destroyed object and an object of the globals on a thread take the dispatcher (source, static, shared: as the VM)
 needs: gcc
 env FIRE_NATIVE_CACHE=$OUT/cache
 sh mkdir -p $OUT/source $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln

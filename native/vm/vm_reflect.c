@@ -281,7 +281,7 @@ static Value vmReflRead(Vm* vm, VmChunk* caller, Value obj, const char* name, Ow
         VmProto* g = c ? vmReflAccessor(vm, c, "get_", name, 0, NULL, obj, &declaring) : NULL;
         Value r;
         if (!g) return Undef();
-        if (caller && !vmPerf(vm) && !vmAccessAllowed(caller, declaring, vmProtoAccess(g))) {
+        if (caller && !vmPerf(vm) && !vmMethodAllowed(caller, declaring, g)) {
             char text[400];
             snprintf(text, sizeof text, "'get_%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, vmAccessName(vmProtoAccess(g)));
             accessDenied(text);
@@ -307,7 +307,7 @@ static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name,
             else missingFieldSet(obj, name);
             return false;
         }
-        if (caller && !vmPerf(vm) && !vmAccessAllowed(caller, declaring, vmProtoAccess(s))) {
+        if (caller && !vmPerf(vm) && !vmMethodAllowed(caller, declaring, s)) {
             char text[400];
             snprintf(text, sizeof text, "'set_%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, vmAccessName(vmProtoAccess(s)));
             accessDenied(text);
@@ -564,7 +564,7 @@ static Value vmReflCall(Vm* vm, Value obj, const char* name, Value args, OwnList
     if (cands->protos[0]->isStatic) { snprintf(text, sizeof text, "'%s' is a static method - Reflect.Call only calls instance methods.", name); return vmReflFail(text); }
     p = vmFindMethod(vm, c, name, argc, items, obj, &declaring);
     if (!p) { p = cands->protos[0]; declaring = cands->declaring[0]; }
-    if (!vmPerf(vm) && !vmAccessAllowed(caller, declaring, vmProtoAccess(p))) {
+    if (!vmPerf(vm) && !vmMethodAllowed(caller, declaring, p)) {
         snprintf(text, sizeof text, "'%s' of '%s' is %s and cannot be accessed from here.", name, declaring->name, vmAccessName(vmProtoAccess(p)));
         return accessDenied(text);
     }

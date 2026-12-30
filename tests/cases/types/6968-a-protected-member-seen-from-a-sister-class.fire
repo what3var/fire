@@ -1,0 +1,16 @@
+// SPEC 5.1.1: the nearest declaration from the type at the place of the call upwards decides who may use a protected member
+class Shape {
+    protected int Size() { return 1 }
+    public int Ask() { return this.Size() }
+}
+class Square : Shape { protected override int Size() { return 2 } }
+class Small : Square { }
+class Round : Shape {
+    public int OfShape(Shape s) { return s.Size() }
+    public int OfSquare(Square s) { return s.Size() }
+    public int OfSmall(Small s) { return s.Size() }
+}
+print(new Round().OfShape(new Small()))
+print(new Square().Size())
+//# modes: Release
+//# name: types: a protected override is used through the base class, not from a sister class of the one that overrides
