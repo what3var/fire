@@ -1,4 +1,6 @@
 # a defined float array is read with one load into a C number, a C number is stored in its place (through the cached data of the parameter P0) (no Value, no claimToHolder, no list per round)
+# (made of modules no function has a copy for numbers: docs/spec/TYPED_CODEGEN.md, "Was Module noch verlieren")
+%one piece
 @static Real f*_c(*)
 ((Real*)P0_d)[
 ] = cv_;

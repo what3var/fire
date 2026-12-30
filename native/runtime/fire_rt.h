@@ -543,11 +543,12 @@ typedef struct VmTls {
 #endif
 /* The pool of the small objects (see "The memory of small objects" at objMemAlloc) - with tasks: the part of a strand. For each size a list that is taken from
  * and added to (`n` of them), and a full one of FIRE_OBJ_BATCH as a reserve: a strand that makes and destroys at a border does not go to the shared part each
- * time. `bump`: the piece of a block new objects are cut from, `next`: the size of the next piece. */
-#if (!defined(FIRE_THREADS) || defined(FIRE_TASK_STATE)) && !defined(FIRE_NO_OBJ_POOL) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) \
+ * time. `bump`: the piece of a block new objects are cut from, `next`: the size of the next piece. ThreadSanitizer sees the pool as it is; AddressSanitizer
+ * gets malloc (it finds a use after the end only there). */
+#if (!defined(FIRE_THREADS) || defined(FIRE_TASK_STATE)) && !defined(FIRE_NO_OBJ_POOL) && !defined(__SANITIZE_ADDRESS__) \
     && (defined(__linux__) || defined(__APPLE__) || defined(_WIN32) || defined(__FreeBSD__)) && SIZE_MAX > 0xFFFFu
 #if defined(__clang__) && defined(__has_feature)
-#if !__has_feature(address_sanitizer) && !__has_feature(thread_sanitizer) && !__has_feature(memory_sanitizer)
+#if !__has_feature(address_sanitizer) && !__has_feature(memory_sanitizer)
 #define FIRE_OBJ_POOL 1
 #endif
 #else
@@ -2703,6 +2704,7 @@ FIRE_COLD FIRE_FN void refShareSlow(Ref* r) {
             Value x = ((Value*)((char*)l + FIRE_HDR(Lam)))[c];
             if (isRef(x) && refOf(x)->rc != IMMORTAL && !(refOf(x)->type & R_SHARED)) refShareSlow(refOf(x));
         }
+        if (l->on.kind == K_String && refOf(l->on)->rc != IMMORTAL && !(refOf(l->on)->type & R_SHARED)) refShareSlow(refOf(l->on));
     }
 }
 FIRE_FN void refShare(Value v) { if (isRef(v) && !(refOf(v)->type & R_SHARED) && refOf(v)->rc != IMMORTAL) refShareSlow(refOf(v)); }
@@ -5170,9 +5172,11 @@ FIRE_COLD FIRE_FN Value strTooLong(uint64_t length) {
 }
 FIRE_FN fire_char16* strChars(Str* s) { return (fire_char16*)s->data; }
 /* What a string becomes when it goes to another thread (FIRE_STR_CROSS, see struct Ref): a copy that no scope holds yet (count 0 - the place it goes to
- * takes the first count); a literal (immortal) stays itself. Without FIRE_STR_CROSS: the string itself. Anything else: itself. */
+ * takes the first count); a literal (immortal) stays itself. A lambda stays itself too, but from now on its counts are atomic (refShare), like those of
+ * what it holds: the thread that sends it lets go of its own counts when the other one has it already. Without FIRE_STR_CROSS: the value itself. */
 FIRE_FN Value strCross(Value v) {
 #ifdef FIRE_STR_CROSS
+    if (v.kind == K_Lambda) { refShare(v); return v; }
     if (v.kind == K_String && refOf(v)->rc != IMMORTAL) {
         const Str* src = strOf(v);
         Str* c = (Str*)fire_malloc(blockSize(sizeof(Str), src->length + 1, sizeof(fire_char16)));
@@ -5473,7 +5477,7 @@ FIRE_FN Value callLam(Value callee, int argc, const Value* args, OwnList* list) 
     return r;
 #elif defined(FIRE_NO_GIL)
     /* (a callback of a native the main program is away in: it is back for the callback) */
-    if (FIRE_UNLIKELY(g_awayDepth != 0) && !g_isThread) {
+    if (FIRE_UNLIKELY(!g_isThread && g_awayDepth != 0)) {   /* (g_awayDepth is the main program's: a thread does not look at it) */
         int32_t away = fire_awayPause();
         Value r = callLamV(callee, argc, args, list);
         fire_awayResume(away);
@@ -9884,62 +9888,107 @@ typedef struct ProbeNode {
     const char* running[8]; uint32_t nrunning;
     struct ProbeNode* next;
 } ProbeNode;
-extern FIRE_RT_DATA ProbeNode* g_probeNodes;
+/* The nodes by the address of their object. Fire threads have objects with probes of their own (the pages of http.pages: a tree of controls per visitor): the
+ * lists, the numbers and the changes of the entries are under g_probeM. The node of an object is found by whoever may touch the object - it reads the entries
+ * without the lock, nobody else changes them (`silence <handle>` looks through all of them, under it). No fire code runs under the lock. */
+#if SIZE_MAX > 0xFFFFFFFFu
+#define FIRE_PROBE_LISTS 256u
+#else
+#define FIRE_PROBE_LISTS 8u
+#endif
+extern FIRE_RT_DATA ProbeNode* g_probeNodes[FIRE_PROBE_LISTS];
 extern FIRE_RT_DATA int64_t g_probeNextId;
+#ifdef FIRE_NO_GIL
+extern FIRE_RT_DATA fire_mutex g_probeM;
+#define FIRE_PROBE_LOCK() fire_mutex_lock(&g_probeM)
+#define FIRE_PROBE_UNLOCK() fire_mutex_unlock(&g_probeM)
+#else
+#define FIRE_PROBE_LOCK() ((void)0)
+#define FIRE_PROBE_UNLOCK() ((void)0)
+#endif
+FIRE_FN ProbeNode** probeListOf(const Obj* o) { uintptr_t p = (uintptr_t)o; return &g_probeNodes[(uint32_t)((p >> 4) ^ (p >> 12)) % FIRE_PROBE_LISTS]; }
 
 FIRE_FN ProbeNode* probeNodeOf(Obj* o, bool create) {
+    ProbeNode** list = probeListOf(o);
     ProbeNode* p;
-    for (p = g_probeNodes; p; p = p->next) if (p->obj == o) return p;
-    if (!create) return NULL;
+    FIRE_PROBE_LOCK();
+    for (p = *list; p; p = p->next) if (p->obj == o) break;
+    FIRE_PROBE_UNLOCK();
+    if (p || !create) return p;
     p = (ProbeNode*)fire_calloc(1, sizeof(ProbeNode));
     if (!p) allocFailed();
     p->obj = o;
-    p->next = g_probeNodes;
-    g_probeNodes = p;
+    FIRE_PROBE_LOCK();
+    p->next = *list;
+    *list = p;
+    FIRE_PROBE_UNLOCK();
     o->h.flags |= 2;
     return p;
 }
-FIRE_FN void probeRemoveAt(ProbeNode* node, uint32_t i) {
+/* (under the lock: the entry leaves the node; probeEntryFree behind it, without the lock - what the handler holds may go with it) */
+FIRE_FN ProbeEntry probeTakeAt(ProbeNode* node, uint32_t i) {
+    ProbeEntry e = node->entries[i];
     uint32_t k;
-    release(node->entries[i].handler);
-    release(node->entries[i].last);
-    free(node->entries[i].member);
     for (k = i + 1; k < node->n; k++) node->entries[k - 1] = node->entries[k];
     node->n--;
+    return e;
+}
+FIRE_FN void probeEntryFree(ProbeEntry* e) {
+    release(e->handler);
+    release(e->last);
+    free(e->member);
+}
+FIRE_FN void probeRemoveAt(ProbeNode* node, uint32_t i) {
+    ProbeEntry e;
+    FIRE_PROBE_LOCK();
+    e = probeTakeAt(node, i);
+    FIRE_PROBE_UNLOCK();
+    probeEntryFree(&e);
 }
 FIRE_FN void probeFree(Obj* o) {
     ProbeNode** at;
-    for (at = &g_probeNodes; *at; at = &(*at)->next)
-        if ((*at)->obj == o) {
-            ProbeNode* p = *at;
-            *at = p->next;
-            while (p->n) probeRemoveAt(p, p->n - 1);
-            free(p->entries);
-            free(p);
-            return;
-        }
+    ProbeNode* p = NULL;
+    FIRE_PROBE_LOCK();
+    for (at = probeListOf(o); *at; at = &(*at)->next)
+        if ((*at)->obj == o) { p = *at; *at = p->next; break; }
+    FIRE_PROBE_UNLOCK();
+    if (!p) return;
+    while (p->n) { ProbeEntry e = p->entries[--p->n]; probeEntryFree(&e); }   /* (nobody finds the node any more) */
+    free(p->entries);
+    free(p);
 }
 /* A probe on `member` (null: every member); `deps`, `getter` and `last` only for a computed property (else null, null, Undef()). */
 FIRE_FN int64_t probeAddEntryFull(Obj* o, const char* member, bool changing, Value handler, const char* const* deps, ProbeRawGet getter, Value last) {
     ProbeNode* node = probeNodeOf(o, true);
-    ProbeEntry* e;
-    if (node->n == node->cap) {
-        node->cap = node->cap ? node->cap * 2 : 4;
-        node->entries = (ProbeEntry*)fire_realloc(node->entries, node->cap * sizeof(ProbeEntry));
-        if (!node->entries) allocFailed();
+    ProbeEntry e;
+    ProbeEntry* more = NULL;
+    ProbeEntry* old = NULL;
+    uint32_t cap = node->n == node->cap ? (node->cap ? node->cap * 2 : 4) : 0;   /* (only this thread adds: it stays so) */
+    if (cap) {
+        more = (ProbeEntry*)fire_malloc(cap * sizeof(ProbeEntry));
+        if (!more) allocFailed();
     }
-    e = &node->entries[node->n++];
-    e->id = g_probeNextId++;
-    e->member = NULL;
-    if (member) { size_t l = strlen(member); e->member = (char*)fire_malloc(l + 1); if (!e->member) allocFailed(); memcpy(e->member, member, l + 1); }
-    e->changing = changing;
-    e->handler = lamKeep(handler);
+    e.member = NULL;
+    if (member) { size_t l = strlen(member); e.member = (char*)fire_malloc(l + 1); if (!e.member) allocFailed(); memcpy(e.member, member, l + 1); }
+    e.changing = changing;
+    e.handler = lamKeep(handler);
     retain(handler);
-    e->deps = deps;
-    e->getter = getter;
-    e->last = last;
+    e.deps = deps;
+    e.getter = getter;
+    e.last = last;
     retain(last);
-    return e->id;
+    FIRE_PROBE_LOCK();
+    e.id = g_probeNextId++;
+    if (more) {
+        old = node->entries;
+        if (node->n) memcpy(more, old, node->n * sizeof(ProbeEntry));
+        node->entries = more;
+        node->cap = cap;
+    }
+    node->entries[node->n++] = e;
+    FIRE_PROBE_UNLOCK();
+    free(old);
+    return e.id;
 }
 FIRE_FN int64_t probeAddEntry(Obj* o, const char* member, bool changing, Value handler) { return probeAddEntryFull(o, member, changing, handler, NULL, NULL, Undef()); }
 /* `silence obj.member` (member null: all probes of the object). */
@@ -9953,9 +10002,15 @@ FIRE_FN void probeSilence(Obj* o, const char* member) {
 /* `silence <handle>`: that probe only (a handle that is gone is no error). */
 FIRE_FN void probeSilenceHandle(int64_t id) {
     ProbeNode* p;
-    uint32_t i;
-    for (p = g_probeNodes; p; p = p->next)
-        for (i = 0; i < p->n; i++) if (p->entries[i].id == id) { probeRemoveAt(p, i); return; }
+    ProbeEntry e;
+    uint32_t l, i;
+    bool found = false;
+    FIRE_PROBE_LOCK();
+    for (l = 0; l < FIRE_PROBE_LISTS && !found; l++)
+        for (p = g_probeNodes[l]; p && !found; p = p->next)
+            for (i = 0; i < p->n; i++) if (p->entries[i].id == id) { e = probeTakeAt(p, i); found = true; break; }
+    FIRE_PROBE_UNLOCK();
+    if (found) probeEntryFree(&e);
 }
 
 /* The handler gets (new), (old, new), (object, old, new) or (object, name, old, new) by its number of parameters. */
@@ -16781,6 +16836,7 @@ FIRE_FN void markActor(Value v) {
     ptrMapPut(&g_mailboxes, o, b);
     fire_mutex_unlock(&g_mailboxM);
 }
+FIRE_FN void replyCrossTree(Owned* h);
 /* A call of an actor's method: it does not run, it is queued (the arguments travel with the message and are released after it ran). */
 FIRE_FN bool actorPost(Value self, MsgFn fn, const Value* args, uint32_t n, ActorReply* reply) {
     Mailbox* b = mailboxOf(asObj(self));
@@ -16802,6 +16858,7 @@ FIRE_FN bool actorPost(Value self, MsgFn fn, const Value* args, uint32_t n, Acto
             if (!m.own) { m.own = (OwnList*)fire_malloc(sizeof(OwnList)); if (!m.own) allocFailed(); *m.own = scopeList(0xFFFFFFFFu); }
             ownUnlink(o);
             ownLink(m.own, o);
+            replyCrossTree(o);   /* (the sender may hold its strings too: the actor gets copies, as with `handover`) */
         }
     }
     fire_mutex_lock(&g_mailboxM);
@@ -16890,6 +16947,7 @@ FIRE_FN void replyCrossTree(Owned* h) {
     FireLen n = 0;
     if (h->okind == O_Object) { items = objFields((Obj*)h); n = ((Obj*)h)->nfields; }
     else if (h->okind == O_Array && arrValues((Arr*)h)) { items = arrItems((Arr*)h); n = ((Arr*)h)->length; }
+    else if (h->okind == O_Lambda) { Lam* l = lamOfOwned(h); (void)strCross(LamV(l)); items = lamCaps(l); n = l->ncaps; }
     for (k = 0; k < n; k++) {
         Owned* c;
         strCrossAt(&items[k]);
@@ -18678,7 +18736,7 @@ FIRE_FN Value fire_lambdaHandover(Value v, OwnList* temps) {
     Value out = v;
     Owned* o = ownedOf(v);
     if (!o) return v;
-    if (v.kind == K_Lambda) { if (o->owner) ownUnlink(o); ownLink(temps, o); return v; }   /* (a lambda moves as it is) */
+    if (v.kind == K_Lambda) { if (o->owner) ownUnlink(o); ownLink(temps, o); replyCrossTree(o); return v; }   /* (a lambda moves as it is) */
     if (!handoverFree(&v, 1)) return Undef();   /* (refused: the exception is set) */
     handOverAll(&v, &out, 1, temps);
     return out;
@@ -18698,7 +18756,7 @@ FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* tra
         out[i] = vs[i];
         if (vs[i].kind == K_String) { out[i] = strCross(vs[i]); retain(out[i]); }
         else {
-            if (vs[i].kind == K_Lambda) retain(vs[i]);   /* (the thread's count; the lambda itself moves like a part) */
+            if (vs[i].kind == K_Lambda) { retain(vs[i]); (void)strCross(vs[i]); }   /* (the thread's count; the lambda itself moves like a part) */
             handoverDiscover(vs[i], &seen, &parts, &count, &cap);
         }   /* (checked before: handoverFree) */
     }
@@ -18802,6 +18860,7 @@ FIRE_FN bool moveToMain(Value* v, OwnList* target, bool share) {
     if (v->kind == K_Lambda) {
         if (o->owner) ownUnlink(o);
         ownLink(target, o);
+        replyCrossTree(o);   /* (the thread may hold its strings too) */
     } else {
         if (!handoverFree(v, 1)) return false;
         handOverAll(v, &out, 1, target);
@@ -18948,6 +19007,7 @@ typedef struct ChanNode {
     OwnList hold;
     struct ChanNode* nextMain;   /* made by the main program: in g_mainChans (closed at its end when the threads that are left stand still) */
     struct ChanNode** prevMain;
+    bool ofMain;     /* in g_mainChans; never changes (prevMain does, when a neighbour goes: to be read under g_mainChansM only) */
 } ChanNode;
 /* The end of the program (the user: "Stillstand + Zeitlimit"): the channels the main program made (under g_mainChansM), the fire threads that wait in a
  * channel or for a socket (g_idleThreads: when it is all of them, nobody goes on), the limit of the wait (`#endwait`, ms; -1: none). */
@@ -18989,6 +19049,7 @@ FIRE_FN Value fire_chan_new(Value cap) {
         n->nextMain = g_mainChans;
         if (g_mainChans) g_mainChans->prevMain = &n->nextMain;
         n->prevMain = &g_mainChans;
+        n->ofMain = true;
         g_mainChans = n;
         fire_mutex_unlock(&g_mainChansM);
     }
@@ -19002,7 +19063,7 @@ FIRE_FN Value fire_chan_release(Value h) {
     /* (the last end: what was not received is destroyed - had a receiver taken it, it would be gone with it too) */
     for (i = 0; i < n->n; i++) { Value v = n->buf[(n->head + i) % n->room]; if (v.kind == K_String) release(v); }
     destroyList(&n->hold);
-    if (n->prevMain) {
+    if (n->ofMain) {
         fire_mutex_lock(&g_mainChansM);
         *n->prevMain = n->nextMain;
         if (n->nextMain) n->nextMain->prevMain = n->prevMain;
@@ -19119,7 +19180,7 @@ FIRE_FN Value fire_chan_send(Value h, Value v, Value owned, OwnList* list) {
     if (moves) {
         Value out = v;
         bool record = v.kind == K_Class && recordDesc(v) != NULL;
-        if (v.kind == K_Lambda) { if (o->owner) ownUnlink(o); ownLink(&n->hold, o); retain(v); }
+        if (v.kind == K_Lambda) { if (o->owner) ownUnlink(o); ownLink(&n->hold, o); retain(v); replyCrossTree(o); }   /* (its strings as copies) */
         else handOverAllEx(&v, &out, 1, &n->hold, !record || lentIs(v));   /* (a lent record that moves: the readers' references end) */
         v = out;
     } else if (v.kind == K_String) { v = strCross(v); retain(v); }
@@ -19376,7 +19437,7 @@ FIRE_FN void terminateRequest(Value v) {
     if (first) {
         if (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) {   /* the value outlives the scope that created it */
             Owned* o = ownedOf(v);
-            if (o) { if (o->owner) ownUnlink(o); ownLink(&g_terminateOwn, o); }
+            if (o) { if (o->owner) ownUnlink(o); ownLink(&g_terminateOwn, o); replyCrossTree(o); }
         } else { v = strCross(v); retain(v); }   /* (the main program reads it) */
         g_terminate.value = v;
         fire_atomic_store(&g_terminate.requested, 1);
@@ -19814,6 +19875,9 @@ FIRE_FN void fire_threadsInit(void) {
     fire_mutex_init(&g_thrM);
     fire_mutex_init(&g_reqM);
     fire_mutex_init(&g_mailboxM);
+#if defined(FIRE_REFLECTION) && defined(FIRE_NO_GIL)
+    fire_mutex_init(&g_probeM);
+#endif
     fire_mutex_init(&g_cancelM);
     fire_mutex_init(&g_originM);
     fire_mutex_init(&g_lentM);
@@ -20220,7 +20284,10 @@ fire_TArgsEntry* g_targsHead = NULL;
 fire_TArgComposed* g_targsComposed = NULL;
 fire_KeptText* g_keptTexts = NULL;   /* fireImmortalText */
 #ifdef FIRE_REFLECTION
-ProbeNode* g_probeNodes = NULL;
+ProbeNode* g_probeNodes[FIRE_PROBE_LISTS];
+#ifdef FIRE_NO_GIL
+fire_mutex g_probeM;
+#endif
 int64_t g_probeNextId = 1;
 #endif
 int64_t g_defaultTimeoutTicks = 30LL * 10000000;

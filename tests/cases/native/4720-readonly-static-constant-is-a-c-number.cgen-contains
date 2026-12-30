@@ -1,4 +1,6 @@
 # Word.Bits (a readonly static field with a constant initializer) is that constant in the C: no read of a Value, the computation stays in C numbers
+# (made of modules no function has a copy for numbers: docs/spec/TYPED_CODEGEN.md, "Was Module noch verlieren")
+%one piece
 @static FireInt f*_c(void)
 (FireInt)64LL
 !SF(

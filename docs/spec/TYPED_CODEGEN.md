@@ -588,6 +588,28 @@ Millionen Instruktionen (Callgrind, RELEASE, gcc -O2) der Programme aus `tests/b
   gestartet 53,7 -> 37,4 (**-30 %**), gestartet 54,9 -> 38,9 (**-29 %**); `tree` 12,3 -> 11,4 und 17,0 -> 16,0; die übrigen gleich (±2 %). Vier Threads, die zugleich je 5 Millionen Objekte anlegen: 0,53 statt 1,35 s.
 - **Was bleibt:** Läuft ein Thread, kostet jede Frage „lebt das Objekt?“ an ein Objekt der Globalen etwa 15 Instruktionen mehr (`leafAliveDom`); davon kommt der Rest bei `list` und `method`.
 
+#### Was Module noch verlieren
+
+Ein Programm aus Modulen (`--linkage static/shared`, `FIRE_MODULES=1`) kennt weniger als eines in einem Stück. Millionen Instruktionen (Callgrind, wie oben; `FIRE_MODULES=1`; Programme mit einem Thread, der nie startet -
+Module rechnen immer mit Threads):
+
+| Programm | ein Stück | Module | | Programm | ein Stück | Module |
+|---|---|---|---|---|---|---|
+| `lambda` | 12,8 | 49,1 (+282 %) | | `fib` | 4,9 | 6,5 (+33 %) |
+| `array` | 42,4 | 78,8 (+86 %) | | `shapes` | 5,0 | 6,0 (+19 %) |
+| `list` | 11,7 | 21,6 (+85 %) | | `string` | 48,9 | 54,3 (+11 %) |
+| `method` | 18,2 | 30,3 (+66 %) | | `alloc`, `tree` | | gleich |
+| `words` | 30,2 | 48,1 (+59 %) | | | | |
+
+Nicht alles davon ist nötig. Was der Generator dort heute auslässt (die Muster dazu stehen in den `.cgen-contains` unter `%one piece`):
+
+1. **Kopien für Zahlen** (`_c`, `ScalarFunction`; Fälle 4720, 4730, 4740, 6203): in Modulen ganz abgeschaltet, auch für Funktionen, die das Modul nicht verlassen. Dort weiß der Generator so viel wie sonst; das ist der Punkt mit dem größten Nutzen.
+2. **Bekannte Lambdas** (`lamIs`, Fall 6203): ebenso ganz aus. **Kleine Funktionen** (Fall 6566) haben dort Trace-Frame, Stack-Prüfung und Haltestelle; ob das nötig ist, ist noch nicht untersucht.
+3. **`foreach` über eine Liste** (Fälle 5550, 5556, 6563): gezählt wird auch in Modulen, aber der Weg über den Enumerator bleibt daneben stehen, und die Schleife hat eine Liste für Temporäre. `List` ließe sich an ihrer Klasse erkennen wie bei den direkten Aufrufen (`OpenCall`).
+4. **Konstanten anderer Module** (`Word.Bits`, Fall 4720): ein Feld des Moduls `core`, das beim Start gesetzt wird; der Wert könnte in der Schnittstelle des Moduls stehen.
+5. **Schreiben einer Globalen** (Fall 5510): immer ein Abschnitt, denn ein anderes Modul kann Threads haben. In einem Programm in einem Stück ohne Threads entfällt er zu Recht.
+6. **Verteiler für ein Interface** (Fall 4710): ein anderes Modul kann das Interface auch erfüllen, der Weg über den Namen muss bleiben; die eigenen Klassen ließen sich davor erkennen.
+
 #### Wie viele `return` hat eine Methode?
 
 In ui (1754 Funktionen ohne die Helfer der Enums) im Schnitt 1,6; 64 % haben genau eines, 23 % zwei, 5 % vier oder mehr. Jedes wiederholt das Aufräumen der Funktion. Ein gemeinsamer Ausgang für gleiche Folgen

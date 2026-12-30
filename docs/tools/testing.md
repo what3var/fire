@@ -266,7 +266,8 @@ the generator relies on; a value that is something else ends the program with `F
 (the checks of the generator): a line is a text the C contains (`*` is any text within a line, `\b` at the start: the match
 starts a word), `!<text>` one it does not, `=<n> <text>` one it contains exactly n times; `@<text>` makes the lines that follow look only at the function
 whose definition starts there (to its `}`), `/<text>` leaves the lines with that text out of what they look at (the rare paths a function keeps), `@` alone
-goes back to the whole C. The check runs with the case (`[cgen]` in the list):
+goes back to the whole C. Made of modules (`FIRE_MODULES=1`) a program has other C: the lines after `%one piece` count for a program in one piece only,
+those after `%modules` for one of modules only, `%` alone ends that. The check runs with the case (`[cgen]` in the list):
 
 ```
 # the call through the interface: its own dispatcher over the implementing classes

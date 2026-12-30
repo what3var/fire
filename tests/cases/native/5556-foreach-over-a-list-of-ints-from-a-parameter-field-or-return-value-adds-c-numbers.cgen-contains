@@ -1,5 +1,11 @@
 # foreach over a List<int> from a parameter or a field: one test of the element per round (the check of `int v = element`), the sum a C number;
 # from a return value: the list `Ints` made itself, its elements are ints without a test (docs/spec/TYPED_CODEGEN.md: `l` keeps the type it was declared with)
+# (made of modules the list may be a class of its own of another module: the way over the enumerator stays beside the count)
+%one piece
 =2 = guardSlotV(s*, K_Int, 1, "Variable 'v'"
 =3 = (FireInt)s*.i; goto L
 =1 aget_gs(s*, s*, NULL); } } goto L
+%modules
+# a list is counted all the same, an int is read as one
+_feb_0(s0, &fe*_n_)
+= foreachInt(s*

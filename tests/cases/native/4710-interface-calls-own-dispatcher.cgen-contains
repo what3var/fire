@@ -1,4 +1,6 @@
 # the call through the interface: its own dispatcher over the implementing classes
+# (made of modules a class of another module may implement the interface: the call goes through the dispatcher by name)
+%one piece
 = icall_IShape_Area_1(s*, s*);
 @static Value icall_IShape_Area_1(Value self, Value a0)
 !accessDenied

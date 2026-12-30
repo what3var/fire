@@ -752,6 +752,8 @@ static bool cfUnmet(CfRunner* R, const char* needs, FcBuf* why) {
  *   @<pattern>       the rules that follow look at the definition that starts there only (a line that is a declaration - it ends with ';' - is passed
  *                    over), up to the end of that function (the next line `}`); `@` alone: at the whole C again
  *   /<text>          the rules that follow leave out the lines that contain the text (the rare paths a function keeps, a `Value m_ = divide(...)`)
+ *   %one piece       the rules that follow count for a program in one piece only, `%modules` for one made of modules only (FIRE_MODULES=1: there the
+ *                    generator knows less, what a pattern asks for is not there); `%` alone: for both again
  *   # ...            a comment ---- */
 /* the pattern matches exactly at a (* within the line); *me: where the match ends */
 static bool cfMatchAt(const char* a, const char* end, const char* pat, size_t pn, const char** me) {
@@ -798,6 +800,8 @@ static void cfCgenCase(CfRunner* R, CfJob* j) {
     size_t len = 0;
     FcBuf view;              /* what the rules look at: the C, or a part of it (@), without some lines (/) */
     bool part = false;
+    const char* modular = getenv("FIRE_MODULES");
+    bool modules = modular && !strcmp(modular, "1"), skip = false;
     const char* p = k->cgen;
     int line = 0;
     argv[0] = (char*)R->self; argv[1] = "native"; argv[2] = name; argv[3] = "-o"; argv[4] = out; argv[5] = NULL;
@@ -822,6 +826,14 @@ static void cfCgenCase(CfRunner* R, CfJob* j) {
         if (qn > 0 && q[qn - 1] == '\r') qn--;
         p += n + (p[n] == '\n');
         if (qn == 0 || q[0] == '#') continue;
+        if (q[0] == '%') {
+            if (qn == 1) skip = false;
+            else if (qn == 10 && !strncmp(q, "%one piece", 10)) skip = modules;
+            else if (qn == 8 && !strncmp(q, "%modules", 8)) skip = !modules;
+            else { cfAddBad(j, "cgen", ""); fcBufFmt(&j->detail, "    .cgen-contains, line %d: '%.*s' is not %%one piece, %%modules or %%\n", line, (int)qn, q); }
+            continue;
+        }
+        if (skip) continue;
         if (q[0] == '@') {
             const char* at;
             const char* e2 = NULL;

@@ -530,6 +530,11 @@ gilt die Regel der Sektionen nicht:
 - **ThreadSanitizer:** die Elementzugriffe sind unter TSan ohne GIL relaxed atomics (`FIRE_BUF_LD`/`FIRE_BUF_ST`; sonst einfaches C, dieselben
   Lade-/Speicherbefehle): der beabsichtigte Wettlauf wird nicht gemeldet, die Thread-Fälle bleiben ohne Data Race. Natives und Kopien der
   Runtime über einen Puffer, den ein anderer Thread gleichzeitig schreibt, meldet TSan weiterhin (beabsichtigt, aber nicht markiert).
+  Geprüft mit `forge conformance native --sanitize thread` (die Stackwechsel der Tasks und der Vorrat der kleinen Objekte sind dabei an). Er
+  hängt an `__SANITIZE_THREAD__`: wer es abschaltet, lässt TSan die Stackwechsel nicht sehen, und das Programm stürzt darin ab.
+- **Zeichenketten und Lambdas, die den Thread wechseln:** ihr Zähler ist nicht atomar. Eine Zeichenkette wird darum kopiert (`strCross`), auch die in
+  einem Objekt, das mitgeht (`replyCrossTree`: Antworten, Nachrichten an Aktoren, `handover`, Kanäle); ein Lambda bleibt dasselbe und zählt von da an
+  atomar (`refShare`), denn der Absender gibt seine Zählungen noch zurück, wenn der andere es schon hat (Fall 6972).
 - Puffer, die ein Thread selbst besitzt, mit `taking` (Kopie) oder `handover` bekam: unverändert seine. Ein Puffer des Bereichs kann ein Thread nicht
   per `handover` weitergeben (er besitzt ihn nicht).
 

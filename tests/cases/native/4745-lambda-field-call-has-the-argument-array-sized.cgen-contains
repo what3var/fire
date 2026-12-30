@@ -1,3 +1,7 @@
 # the dispatcher of a field that can hold a lambda: `Value args_[N] = {...}` - the size is written (tcc 0.9.27: "index too large" without it)
+%one piece
 Value args_[2] = { a0, a1 }
+%modules
+Value av_[2]; av_[0] = a0; av_[1] = a1;
+%
 !Value args_[] =

@@ -1,4 +1,6 @@
 # the helper behind a sum pushes the frame with its line, and looks at the stack
+# (made of modules a small function that adds has its frame: see "Was Module noch verlieren" in docs/spec/TYPED_CODEGEN.md)
+%one piece
 : (FIRE_TF_RARE(TF, &kFI_f*[0], 7, FIRE_STACK_LOW()) ? Undef() : (tfv_ = add(s*, s*), FIRE_TF_LEAVE(TF), tfv_));
 # the DestroyedException of `this`
 if (FIRE_UNLIKELY(!leafAliveP(&self))) (FIRE_TF_RARE(TF, &kFI_f*[0], 6, FIRE_STACK_LOW()) ? Undef() : (tfv_ = destroyedErrorP(&self), FIRE_TF_LEAVE(TF), tfv_));

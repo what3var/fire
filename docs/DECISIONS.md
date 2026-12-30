@@ -3586,3 +3586,13 @@ vom bekannten Typ aus nach oben sieht, wie der Compiler schon vorher prüfte. Be
 (2) Felder im Konstruktor direkt schreiben, (3) Tabellen für die Helfer der Enums; keinen gemeinsamen Ausgang je Funktion, er brächte nur 1,8 % weniger Maschinencode.
 **Antwort des Besitzers, 30.12.2026** (wörtlich): **"Alle drei bauen"** Stand: umgesetzt, gemessen in [TYPED_CODEGEN](spec/TYPED_CODEGEN.md#programme-mit-threads-und-bibliotheken) (Fälle 6969 bis 6971). Eine Abweichung bleibt bei den Enums: wirft das
 `operator==` eines Objekts, das man an `Name` oder `IsDefined` gibt, und wird mit `resume` fortgesetzt, fragt das native Programm die übrigen Mitglieder nicht mehr; die VM tut es.
+
+**Frage** (30.12.2026): Zwölf Prüfungen des erzeugten C sind mit Modulen immer rot, weil es dort anders aussieht. Vorschlag: was nur anders heißt, bekommt für Module ein eigenes Muster; was wirklich allgemeiner ist, wird dort
+übersprungen und als mögliche Optimierung notiert.
+**Antwort des Besitzers, 30.12.2026** (wörtlich): **"Ja, räum die 12 Fälle bitte so auf"** Stand: umgesetzt (`%one piece` und `%modules` in den `.cgen-contains`, [testing](tools/testing.md)); die Liste mit Messung steht in
+[TYPED_CODEGEN](spec/TYPED_CODEGEN.md#was-module-noch-verlieren).
+
+**Auftrag** (30.12.2026): Der ThreadSanitizer stürzte mit unseren Tasks ab.
+**Der Besitzer, 30.12.2026** (wörtlich): **"Außerdem sollten wir unseren eigenen scheduler nochmal angehen, wenn der probleme bereitet. Das klang zumindest so."** Stand: Der Absturz war ein Fehler unserer Messung, der Scheduler ist
+in Ordnung. Die richtige Prüfung aller Fälle mit einem fire-Thread fand aber echte Fehler neben ihm, alle behoben: Zeichenketten in einem Objekt, das an einen Aktor geht, und Lambdas in Kanälen wurden von zwei Threads ohne
+Schutz gezählt (Zugriff auf freigegebenen Speicher, Fall 6972); die Liste der `probe`-Einträge hatte keine Sperre (http.pages mit mehreren Besuchern); dazu Kleinigkeiten beim Freigeben von Kanälen und beim Fenster ohne Bildschirm.

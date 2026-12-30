@@ -66,7 +66,7 @@ Die Regeln der Sprache stehen in [SPEC.md](SPEC.md) Abschnitt 2. So setzt der er
   Wo ein Platz sicher keine Referenz ist, entsteht kein Zählcode.
 * **Der Speicher kleiner Objekte**: ein Objekt bis 256 Bytes kommt aus einem Pool (`FIRE_OBJ_POOL`), der leere Blöcke erst zurückgibt, wenn der Speicher ausgeht (`objPoolTrim`); das spart malloc seine Verwaltung (ein Punkt aus zwei `int`: 64 statt 80 Bytes).
   Mit Threads hat jeder fire-Thread darin einen eigenen Teil ohne Sperre. Ein Objekt darf in einem anderen Thread sterben als dem, der es angelegt hat: es bleibt dann dort, und was ein Thread zu viel hat, geht in Stapeln von 64 an die anderen; endet er, gibt er alles ab.
-  Mit einem Sanitizer, auf kleinen Zielen und mit GIL bleibt es bei malloc.
+  Mit dem AddressSanitizer, auf kleinen Zielen und mit GIL bleibt es bei malloc.
 * **Was erst beim Gebrauch Speicher wird**: Puffer kommen mit `calloc`, ihre Seiten zählen erst, wenn etwas darin steht. Eine `List` wächst um die Hälfte.
 
 Abweichung von der VM: Buchstabenklassen und Groß-/Kleinschreibung gehen nur für Latein, Griechisch und Kyrillisch.
