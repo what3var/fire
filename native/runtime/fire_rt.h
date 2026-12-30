@@ -4201,7 +4201,7 @@ typedef struct FireFieldDesc {
     const FireSlot* slots;
     FireFieldGetFn get; FireFieldSetFn set; FireFieldPtrFn ptr;
 } FireFieldDesc;
-typedef struct FireField { const char* name; int32_t index; const FireFieldDesc* desc; } FireField;
+typedef struct FireField { const char* name; int32_t index; int32_t buffer; /* (1: `byte f[]`, 2: `word f[]`) */ const FireFieldDesc* desc; } FireField;
 typedef struct FireMembers { uint32_t k; uint32_t nmethods; const FireMethod* methods; uint32_t nfields; const FireField* fields; } FireMembers;
 #endif
 
@@ -4239,6 +4239,8 @@ FIRE_RT_FN bool fireCallFieldLambda(Value self, const char* name, int argc, cons
 FIRE_RT_FN Value fireGetField(Value v, const char* name, OwnList* list, uint32_t caller);
 FIRE_RT_FN void fireSetField(Value v, Value x, const char* name, OwnList* list, uint32_t caller);
 FIRE_RT_FN Value fireFieldPtr(Value v, const char* name);
+/* Reflect.Set: an array for a field `byte f[]`/`word f[]` becomes the buffer a store in the program converts it to; false: the exception is set */
+FIRE_RT_FN bool fireFieldBuffer(Value v, Value* x, const char* name, OwnList* list);
 /* The field `f` of an object, for the code of its module (`base`: the number of the first class of the module) */
 FIRE_RT_FN Value fireFieldGet(const FireFieldDesc* f, uint32_t base, Value v, OwnList* list, uint32_t caller);
 FIRE_RT_FN void fireFieldSet(const FireFieldDesc* f, uint32_t base, Value v, Value x, OwnList* list, uint32_t caller);
@@ -4264,7 +4266,7 @@ FIRE_RT_FN Value fireProbeRawGet(const FireFieldDesc* f, uint32_t base, Value ob
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
  * modules it needs - ROADMAP 9.6: the hashes only), gives its classes the next ids (g_classDescs grows), maps its catch types and enums to the program's by name and
  * runs its static initialisers. Only a program with linkage "shared" can load one: it fills g_pluginHost. ---- */
-#define FIRE_PLUGIN_FORMAT 11   /* (8: with the feature level, 9: with F_PLAIN of an array, 10: with its resources, 11: with ArrClass.elem) */
+#define FIRE_PLUGIN_FORMAT 12   /* (8: with the feature level, 9: with F_PLAIN of an array, 10: with its resources, 11: with ArrClass.elem, 12: with FireField.buffer) */
 /* The feature level of this runtime (native/tables/features.def): the generated head of a program of modules says it; a plugin or shared library of a higher one
  * is refused with what to do (docs/spec/NATIVE_BACKEND.md "Plugins"). */
 #ifndef FIRE_FEATURE_LEVEL
@@ -9937,7 +9939,7 @@ FIRE_FN void probedSet(Value obj, const char* name, Value value, ProbeRawSet raw
         if (!e.changing || (e.member && strcmp(e.member, name) != 0)) continue;
         verdict = probeRun(&e, obj, name, oldValue, value, &local);
         if (g_unwind.active) break;
-        if (verdict.kind == K_Bool && !verdict.i) { cancelled = true; break; }
+        if (verdict.kind == K_Bool && !verdict.i) { cancelled = true; g_acc.handOff = NULL; break; }   /* (nobody keeps the value: accHandEnd does not give it back) */
     }
     if (!g_unwind.active && !cancelled) {
         g_unwind.gave = value;
@@ -20469,6 +20471,17 @@ void fireSetField(Value v, Value x, const char* name, OwnList* list, uint32_t ca
     accessor[0] = 'g';
     if (fireFindMethod(asObj(v)->cls, accessor, 0, &k)) { noSetterError(v, name); return; }
     missingFieldSet(v, name);
+}
+
+bool fireFieldBuffer(Value v, Value* x, const char* name, OwnList* list) {
+    uint32_t k;
+    const FireField* f = v.kind == K_Class && leafAlive(v) ? fireFindField(asObj(v)->cls, name, &k) : NULL;
+    Value b;
+    if (!f || !f->buffer) return true;
+    b = f->buffer == 2 ? typeWordBuffer(*x, 1, list) : typeBuffer(*x, 1, list);
+    if (b.kind == K_Buffer && x->kind == K_Array && ownedOf(b) && scopeListOf(ownedOf(b))) claimToHolder(v, b, scopeListOf(ownedOf(b)));
+    *x = b;
+    return !g_unwind.active;
 }
 
 Value fireFieldPtr(Value v, const char* name) {

@@ -853,6 +853,8 @@ static int fgCmpTableMethod(const void* a, const void* b) {
 static int fgCmpUtf8Items(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
 static void fgSortTableMethods(FcList* l) { if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgCmpTableMethod); }
 
+/* FireField.buffer: 1 a `byte f[]`, 2 a `word f[]` (what is written by name becomes such a buffer first) */
+static int FieldBufferOf(const FcRtClass* rc, const char* name) { int kind = BufferFieldOf(rc, name); return kind == 0 ? 0 : kind == BufWords ? 2 : 1; }
 /* The slot of a field for the member tables of the modules (FireField.index): -1 for a packed one (its module's helpers read it). */
 static int TableSlotOf(FgGen* g, const FcRtClass* rc, const char* name) {
     int index = fgFieldIndexOf(g, rc, name), slot, half;
@@ -887,7 +889,7 @@ static const char* MemberTables(FgGen* g) {
             fcBufFmt(&sb, "static const FireField %s_f[] = {", table);
             for (k = 0; k < fields->count; k++) {
                 const char* f = (const char*)fields->items[k];
-                fcBufFmt(&sb, "%s{%s, %d, &%s}", k ? ", " : "", CString(g, f), TableSlotOf(g, cls->rc, f), FieldFn(g, "fd", f));
+                fcBufFmt(&sb, "%s{%s, %d, %d, &%s}", k ? ", " : "", CString(g, f), TableSlotOf(g, cls->rc, f), FieldBufferOf(cls->rc, f), FieldFn(g, "fd", f));
             }
             fcBufStr(&sb, "};\n");
         }
@@ -1093,7 +1095,7 @@ static const char* LibraryClassTable(FgGen* g, FgModuleSpec* m, const FcRtClass*
         for (i = 0; i < fields->count; i++) {
             const char* f = (const char*)fields->items[i];
             const char* mf = Mangle(g, f);
-            fcBufFmt(&sb, "%s{%s, %d, &%sfd_%s}", i ? ", " : "", CString(g, f), TableSlotOf(g, c, f), px, mf);
+            fcBufFmt(&sb, "%s{%s, %d, %d, &%sfd_%s}", i ? ", " : "", CString(g, f), TableSlotOf(g, c, f), FieldBufferOf(c, f), px, mf);
         }
         fcBufStr(&sb, "};\n");
     }

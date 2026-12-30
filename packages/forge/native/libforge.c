@@ -53307,7 +53307,7 @@ static void HaltCode(FgGen* g, FgFunc* f, FgEmit* emit) {
     if (g->usesThreads) EMITS(emit, "mainFinish();");
     if (DebugBuild && !LibraryRole) EMITS(emit, "fire_dbgEnding();");
     if (g->collectStats && !Modular) EMITS(emit, "fire_heapReport();");
-    if (g->usesExceptions && !Modular) {
+    if (g->usesExceptions) {
         /* (the globals are destroyed now: a destructor that throws stops the program - unless it ends because of an exception already: then the unwinding is on while they
          * are destroyed - mainFinish ended it - and what a destructor throws is reported and dropped, SPEC 7.6) */
         EMITS(emit, "g_halting = 1;");
@@ -57415,9 +57415,9 @@ static const char* ReflectionCode(FgGen* g) {
                 nArms++;
             }
             if (nArms > 0) toBuffer = fcFmt(g->c, "switch (asObj(obj)->cls) { %sdefault: break; } %s", fcBufDone(g->c, &arms), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return Undef(); " : "");
-            /* (modules: the buffer first, then the store by the name - fireSetField does not convert) */
-            if (Modular) { if (toBuffer[0]) fcBufFmt(&set, "    if (strIs(name, %s)) { %s}\n", CString(g, name), toBuffer); }
-            else if (g->reflMembers || !alone) {
+            /* (modules: fireFieldBuffer, then the store by the name) */
+            if (Modular) continue;
+            if (g->reflMembers || !alone) {
                 const char* m = Mangle(g, name);
                 if (toBuffer[0])
                     fcBufFmt(&sb, "static Value rfa_%s(Value obj, Value value, int set, OwnList* list, uint32_t caller) { (void)value; (void)list; (void)caller; if (!set) return gf_%s(obj%s); %ssf_%s(obj, value%s); return Undef(); }\n",
@@ -57445,7 +57445,7 @@ static const char* ReflectionCode(FgGen* g) {
     }
     /* (an object with probes: they hear of it - the member is written by its name) */
     if (Modular)
-        fcBufFmt(&set, "    { char n_[200]; strToUtf8(name, n_, sizeof n_);%s fireSetField(obj, value, n_, list, caller); return Undef(); }\n",
+        fcBufFmt(&set, "    { char n_[200]; strToUtf8(name, n_, sizeof n_); if (!fireFieldBuffer(obj, &value, n_, list)) return Undef();%s fireSetField(obj, value, n_, list, caller); return Undef(); }\n",
             g->usesProbes ? " if (FIRE_UNLIKELY(asObj(obj)->h.flags & 2)) { probedSet(obj, n_, value, NULL, 0, caller); return Undef(); }" : "");
     /* (a program alone has no Get/Set by name when none of its functions calls them; so Call and New) */
     if (g->reflMembers || !alone) {
@@ -68929,6 +68929,8 @@ static int fgCmpTableMethod(const void* a, const void* b) {
 static int fgCmpUtf8Items(const void* a, const void* b) { return strcmp(*(const char* const*)a, *(const char* const*)b); }
 static void fgSortTableMethods(FcList* l) { if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgCmpTableMethod); }
 
+/* FireField.buffer: 1 a `byte f[]`, 2 a `word f[]` (what is written by name becomes such a buffer first) */
+static int FieldBufferOf(const FcRtClass* rc, const char* name) { int kind = BufferFieldOf(rc, name); return kind == 0 ? 0 : kind == BufWords ? 2 : 1; }
 /* The slot of a field for the member tables of the modules (FireField.index): -1 for a packed one (its module's helpers read it). */
 static int TableSlotOf(FgGen* g, const FcRtClass* rc, const char* name) {
     int index = fgFieldIndexOf(g, rc, name), slot, half;
@@ -68963,7 +68965,7 @@ static const char* MemberTables(FgGen* g) {
             fcBufFmt(&sb, "static const FireField %s_f[] = {", table);
             for (k = 0; k < fields->count; k++) {
                 const char* f = (const char*)fields->items[k];
-                fcBufFmt(&sb, "%s{%s, %d, &%s}", k ? ", " : "", CString(g, f), TableSlotOf(g, cls->rc, f), FieldFn(g, "fd", f));
+                fcBufFmt(&sb, "%s{%s, %d, %d, &%s}", k ? ", " : "", CString(g, f), TableSlotOf(g, cls->rc, f), FieldBufferOf(cls->rc, f), FieldFn(g, "fd", f));
             }
             fcBufStr(&sb, "};\n");
         }
@@ -69169,7 +69171,7 @@ static const char* LibraryClassTable(FgGen* g, FgModuleSpec* m, const FcRtClass*
         for (i = 0; i < fields->count; i++) {
             const char* f = (const char*)fields->items[i];
             const char* mf = Mangle(g, f);
-            fcBufFmt(&sb, "%s{%s, %d, &%sfd_%s}", i ? ", " : "", CString(g, f), TableSlotOf(g, c, f), px, mf);
+            fcBufFmt(&sb, "%s{%s, %d, %d, &%sfd_%s}", i ? ", " : "", CString(g, f), TableSlotOf(g, c, f), FieldBufferOf(c, f), px, mf);
         }
         fcBufStr(&sb, "};\n");
     }

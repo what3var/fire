@@ -833,9 +833,9 @@ static const char* ReflectionCode(FgGen* g) {
                 nArms++;
             }
             if (nArms > 0) toBuffer = fcFmt(g->c, "switch (asObj(obj)->cls) { %sdefault: break; } %s", fcBufDone(g->c, &arms), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return Undef(); " : "");
-            /* (modules: the buffer first, then the store by the name - fireSetField does not convert) */
-            if (Modular) { if (toBuffer[0]) fcBufFmt(&set, "    if (strIs(name, %s)) { %s}\n", CString(g, name), toBuffer); }
-            else if (g->reflMembers || !alone) {
+            /* (modules: fireFieldBuffer, then the store by the name) */
+            if (Modular) continue;
+            if (g->reflMembers || !alone) {
                 const char* m = Mangle(g, name);
                 if (toBuffer[0])
                     fcBufFmt(&sb, "static Value rfa_%s(Value obj, Value value, int set, OwnList* list, uint32_t caller) { (void)value; (void)list; (void)caller; if (!set) return gf_%s(obj%s); %ssf_%s(obj, value%s); return Undef(); }\n",
@@ -863,7 +863,7 @@ static const char* ReflectionCode(FgGen* g) {
     }
     /* (an object with probes: they hear of it - the member is written by its name) */
     if (Modular)
-        fcBufFmt(&set, "    { char n_[200]; strToUtf8(name, n_, sizeof n_);%s fireSetField(obj, value, n_, list, caller); return Undef(); }\n",
+        fcBufFmt(&set, "    { char n_[200]; strToUtf8(name, n_, sizeof n_); if (!fireFieldBuffer(obj, &value, n_, list)) return Undef();%s fireSetField(obj, value, n_, list, caller); return Undef(); }\n",
             g->usesProbes ? " if (FIRE_UNLIKELY(asObj(obj)->h.flags & 2)) { probedSet(obj, n_, value, NULL, 0, caller); return Undef(); }" : "");
     /* (a program alone has no Get/Set by name when none of its functions calls them; so Call and New) */
     if (g->reflMembers || !alone) {
