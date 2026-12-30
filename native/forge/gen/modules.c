@@ -784,6 +784,7 @@ static const char* LibraryDeclarations(FgGen* g) {
         fcBufStr(&sb, HostDecl(g, fcFmt(g->c, "fire_mb_%s", m->id), fcFmt(g->c, "extern const uint32_t fire_mb_%s;", m->id)));
     }
     /* (as many entries as the program writes for it - see ModuleTables) */
+    fgTableWritten(g, FGT_Units); fgTableWritten(g, FGT_Enums); fgTableWritten(g, FGT_Arrays);   /* (their number is the size of these) */
     fcBufStr(&sb, HostArray(g, fcFmt(g->c, "fire_units_%s", id), "uint16_t", g->units->count > 1 ? g->units->count : 1));
     fcBufStr(&sb, HostArray(g, fcFmt(g->c, "fire_enums_%s", id), "uint8_t", g->enumList->count + 1));
     fcBufStr(&sb, HostArray(g, fcFmt(g->c, "fire_exct_%s", id), "int32_t", g->excTypes->count > 1 ? g->excTypes->count : 1));
@@ -932,6 +933,7 @@ static const char* LibraryBody(FgGen* g) {
         for (i = 0; i < keys->count; i++) fcBufFmt(&sb, "%s\n", (const char*)fcDictGet(g->externDecls, keys->items[i]));
     }
     if (g->usesInlineC) fcBufStr(&sb, InlineCFunctions(g));
+    fgTableWritten(g, FGT_Strings);
     for (i = 0; i < g->strings->count; i++) {
         const char* text = (const char*)g->strings->items[i];
         FcU16 u = {0};
@@ -943,6 +945,7 @@ static const char* LibraryBody(FgGen* g) {
         fcBufFmt(&sb, "static const Str %sK%d = {{IMMORTAL, R_Str}, %d, %sK%d_d};\n", Px, i, u.len, Px, i);
         fcU16Free(&u);
     }
+    fgTableWritten(g, FGT_StaticFields);
     l = fgByValue(g, g->staticFields);
     for (i = 0; i < l->count; i++) {
         FcList* parts = fgSplit(g->c, (const char*)((FcDictEntry*)l->items[i])->key, '\x01');
@@ -954,6 +957,7 @@ static const char* LibraryBody(FgGen* g) {
     fcBufStr(&sb, ModulePkgLocks(g));
     {
         FcList* pairs = fgSortedUnitFactorCaches(g);
+        fgTableWritten(g, FGT_UnitFactors);
         for (i = 0; i < pairs->count; i += 2) fcBufFmt(&sb, "static double %skUF_%d_%d = 0;\n", Px, FC_VALI(pairs->items[i]), FC_VALI(pairs->items[i + 1]));
     }
     FunctionPrototypes(g, &sb);

@@ -7,7 +7,16 @@
 #define FG_INDEX(rc) fgFieldIndex(g->c, g->rtNames, g->rtIndex, (rc))
 #define FG_FIND(rc, name, argc) fgFindMethodWithAccess(g->c, g->rtCands, (rc), (name), (argc))
 #define FG_OVERLOADED(rc, name, argc) fgIsTypeOverloaded(g->c, g->rtCands, (rc), (name), (argc))
+#define FG_INTERNAL(...) fcThrow(g->c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(g->c, __VA_ARGS__))
 #define FG_NOTSUP(...) fcThrow(g->c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(g->c, __VA_ARGS__))
+/* The lock of the tables: when the rounds are over (Run), each table is written once. What the code asks for after that would be missing in it - a name the C compiler
+ * does not know, or a number past the end of the table that nobody notices. The functions that give out the entries (fgNewEntry) stop there, with the entry; whoever
+ * writes a table says so before its first row (fgTableWritten). The remedy is to ask for the entry in the rounds, with the text that needs it. */
+static void fgTableWritten(FgGen* g, FgTable table) { if (g->settled) g->written |= 1u << table; }
+static void fgNewEntry(FgGen* g, FgTable table, const char* entry) {
+    static const char* const names[FGT_COUNT] = { "classes", "functions", "dispatchers", "fields", "static fields", "strings", "units", "unit factors", "type arguments", "arrays", "enums" };
+    if ((g->written >> table) & 1) FG_INTERNAL("the generator asks for '%s' after it wrote the table of the %s", entry ? entry : "?", names[table]);
+}
 
 /* the kinds of the static types (see "Static types of values" below) */
 enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, KindWord = 5, KindBuf = 6, KindArr = 7,
@@ -325,6 +334,7 @@ static FcList* DisplayLibraries(FgGen* g, const FgTarget* target) {
 static int EnumIndex(FgGen* g, const FcEnumType* type) {
     int i;
     for (i = 0; i < g->enumList->count; i++) if (g->enumList->items[i] == type) return i + 1;
+    fgNewEntry(g, FGT_Enums, type->name);
     fcListAdd(g->c, g->enumList, (void*)type);
     return g->enumList->count;
 }
@@ -1097,6 +1107,7 @@ static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCou
         if (existing->captureCount != captureCount) FG_NOTSUP("a lambda is created with different numbers of captures");
         return existing;
     }
+    fgNewEntry(g, FGT_Functions, Describe(g, proto));
     fgPermIn(g);
     func = fgFuncNew(g, proto, proto->chunk, kind, g->funcs->count);
     func->captureCount = captureCount;
@@ -1141,6 +1152,7 @@ static FgClassInfo* RegisterClass(FgGen* g, const char* name) {
     if (info) return info;
     rc = FindClass(g, name);
     if ((foreign = FG_PERM(FgClassInfo*, ForeignClass(g, name, rc))) != NULL) return foreign;
+    fgNewEntry(g, FGT_Classes, name);
     fgPermIn(g);   /* (a class lives for the whole generation) */
     id = !g->fixedIds ? g->classList->count : fcDictTry(g->fixedIds, name, &fixedId) ? FC_VALI(fixedId) - 1 : g->nextClassId++;
     info = (FgClassInfo*)fcAlloc(g->c, sizeof *info);
@@ -1162,6 +1174,7 @@ static int StaticFieldIndex(FgGen* g, const char* className, const char* field) 
     if (!owner) FG_NOTSUP("static field '%s.%s' not found", className, field);
     key = fcFmt(g->c, "%s\x01%s", owner->name, field);
     if (fcDictTry(g->staticFields, key, &v)) return FC_VALI(v) - 1;
+    fgNewEntry(g, FGT_StaticFields, fcFmt(g->c, "%s.%s", owner->name, field));
     index = fcDictCount(g->staticFields);
     fcDictPut(g->staticFields, key, FC_IVAL(index + 1));
     g->version++;
@@ -2000,6 +2013,7 @@ static const char* TArgRef(FgGen* g, const char* text) {
         }
         else if (fgIsArrayText(text)) TArgRef(g, fcStrN(g->c, text, strlen(text) - 2));   /* (its element type: an array type as an IEnumerable<T>, targFitsAt) */
         id = fcDictCount(g->targIds);
+        fgNewEntry(g, FGT_TypeArguments, text);
         fcDictPut(g->targIds, fcStr(g->c, text), FC_IVAL(id + 1));
         HoldsExpr(g, "v", fgConditionOf(g->c, g->condCache, plain));
         if (ArrayOfTypeArg(g, text, &elem, &elemText) && elemText) ArrClassId(g, elemText);
@@ -2477,6 +2491,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         FC_DICT_EACH(asArgDone, e) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %stav_%s(const TArg* t, const char* cls, int k);\n", Px, Mangle(g, (const char*)e->key));
         FC_DICT_EACH(objArgArity, e) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %stao_%s(Obj* o, int k);\n", Px, Mangle(g, (const char*)e->key));
     }
+    fgTableWritten(g, FGT_TypeArguments);
     byId = fgByValue(g, g->targIds);
     {   /* (a nested TArg after those it names: by depth) */
         FcList* ordered = fcListNew(g->c);
@@ -3240,6 +3255,7 @@ static int ArrClassId(FgGen* g, const char* text) {
     int id, a, i;
     FgSpec* spec;
     if (fcDictTry(g->arrClasses, text, &v)) return FC_VALI(v);
+    fgNewEntry(g, FGT_Arrays, text);
     id = fcDictCount(g->arrClasses) + 1;
     if (fgArrKeyIsArray(text)) {
         /* (the entries of its element arrays first: they are in the table before it) */
@@ -3335,6 +3351,7 @@ static const char* ArrClassTable(FgGen* g) {
             fcSetAdd(g->isOfWritten, typeName);
         }
     }
+    fgTableWritten(g, FGT_Arrays);
     byId = fgByValue(g, g->arrClasses);
     for (i = 0; i < byId->count; i++) {
         FcDictEntry* e = (FcDictEntry*)byId->items[i];

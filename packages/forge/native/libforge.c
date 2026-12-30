@@ -44074,6 +44074,8 @@ typedef struct FgDemand {
     const void** more; bool* moreIsClass; int nMore, capMore;
 } FgDemand;
 typedef struct FgGen FgGen;
+/* The tables of the output that the code names by a number or a name (FgGen.written, fgTableWritten) */
+typedef enum FgTable { FGT_Classes, FGT_Functions, FGT_Dispatchers, FGT_Fields, FGT_StaticFields, FGT_Strings, FGT_Units, FGT_UnitFactors, FGT_TypeArguments, FGT_Arrays, FGT_Enums, FGT_COUNT } FgTable;
 struct FgGen {
     FcCtx* c;
     FcLinked* program;
@@ -44169,6 +44171,8 @@ struct FgGen {
     FcDict* arrClasses;         /* text -> id + 1 */
     FcDict* jsonReads;          /* a library: what its code reads as JSON (FgModuleNeeds.jsonReads) */
     FcDict* isOfWritten;        /* NULL until made */
+    bool settled;               /* the rounds are over: what is made now is the output */
+    unsigned written;           /* a bit for each FgTable that is in the output already */
     FcDict* derivedFieldNames;  /* NULL until made */
     FcDict* setterProtos;       /* NULL until made */
     FcDict* propertyNames;      /* NULL until made */
@@ -45969,7 +45973,16 @@ static const char* fgPackageNativeText(FcCtx* c, const char* text) {
 #define FG_INDEX(rc) fgFieldIndex(g->c, g->rtNames, g->rtIndex, (rc))
 #define FG_FIND(rc, name, argc) fgFindMethodWithAccess(g->c, g->rtCands, (rc), (name), (argc))
 #define FG_OVERLOADED(rc, name, argc) fgIsTypeOverloaded(g->c, g->rtCands, (rc), (name), (argc))
+#define FG_INTERNAL(...) fcThrow(g->c, FC_ERR_INTERNAL, 0, 0, NULL, fcFmt(g->c, __VA_ARGS__))
 #define FG_NOTSUP(...) fcThrow(g->c, FC_ERR_NATIVE, 0, 0, NULL, fcFmt(g->c, __VA_ARGS__))
+/* The lock of the tables: when the rounds are over (Run), each table is written once. What the code asks for after that would be missing in it - a name the C compiler
+ * does not know, or a number past the end of the table that nobody notices. The functions that give out the entries (fgNewEntry) stop there, with the entry; whoever
+ * writes a table says so before its first row (fgTableWritten). The remedy is to ask for the entry in the rounds, with the text that needs it. */
+static void fgTableWritten(FgGen* g, FgTable table) { if (g->settled) g->written |= 1u << table; }
+static void fgNewEntry(FgGen* g, FgTable table, const char* entry) {
+    static const char* const names[FGT_COUNT] = { "classes", "functions", "dispatchers", "fields", "static fields", "strings", "units", "unit factors", "type arguments", "arrays", "enums" };
+    if ((g->written >> table) & 1) FG_INTERNAL("the generator asks for '%s' after it wrote the table of the %s", entry ? entry : "?", names[table]);
+}
 
 /* the kinds of the static types (see "Static types of values" below) */
 enum { KindUnknown = 0, KindInt = 1, KindFloat = 2, KindBool = 3, KindObj = 4, KindWord = 5, KindBuf = 6, KindArr = 7,
@@ -46287,6 +46300,7 @@ static FcList* DisplayLibraries(FgGen* g, const FgTarget* target) {
 static int EnumIndex(FgGen* g, const FcEnumType* type) {
     int i;
     for (i = 0; i < g->enumList->count; i++) if (g->enumList->items[i] == type) return i + 1;
+    fgNewEntry(g, FGT_Enums, type->name);
     fcListAdd(g->c, g->enumList, (void*)type);
     return g->enumList->count;
 }
@@ -47059,6 +47073,7 @@ static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCou
         if (existing->captureCount != captureCount) FG_NOTSUP("a lambda is created with different numbers of captures");
         return existing;
     }
+    fgNewEntry(g, FGT_Functions, Describe(g, proto));
     fgPermIn(g);
     func = fgFuncNew(g, proto, proto->chunk, kind, g->funcs->count);
     func->captureCount = captureCount;
@@ -47103,6 +47118,7 @@ static FgClassInfo* RegisterClass(FgGen* g, const char* name) {
     if (info) return info;
     rc = FindClass(g, name);
     if ((foreign = FG_PERM(FgClassInfo*, ForeignClass(g, name, rc))) != NULL) return foreign;
+    fgNewEntry(g, FGT_Classes, name);
     fgPermIn(g);   /* (a class lives for the whole generation) */
     id = !g->fixedIds ? g->classList->count : fcDictTry(g->fixedIds, name, &fixedId) ? FC_VALI(fixedId) - 1 : g->nextClassId++;
     info = (FgClassInfo*)fcAlloc(g->c, sizeof *info);
@@ -47124,6 +47140,7 @@ static int StaticFieldIndex(FgGen* g, const char* className, const char* field) 
     if (!owner) FG_NOTSUP("static field '%s.%s' not found", className, field);
     key = fcFmt(g->c, "%s\x01%s", owner->name, field);
     if (fcDictTry(g->staticFields, key, &v)) return FC_VALI(v) - 1;
+    fgNewEntry(g, FGT_StaticFields, fcFmt(g->c, "%s.%s", owner->name, field));
     index = fcDictCount(g->staticFields);
     fcDictPut(g->staticFields, key, FC_IVAL(index + 1));
     g->version++;
@@ -47962,6 +47979,7 @@ static const char* TArgRef(FgGen* g, const char* text) {
         }
         else if (fgIsArrayText(text)) TArgRef(g, fcStrN(g->c, text, strlen(text) - 2));   /* (its element type: an array type as an IEnumerable<T>, targFitsAt) */
         id = fcDictCount(g->targIds);
+        fgNewEntry(g, FGT_TypeArguments, text);
         fcDictPut(g->targIds, fcStr(g->c, text), FC_IVAL(id + 1));
         HoldsExpr(g, "v", fgConditionOf(g->c, g->condCache, plain));
         if (ArrayOfTypeArg(g, text, &elem, &elemText) && elemText) ArrClassId(g, elemText);
@@ -48439,6 +48457,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
         FC_DICT_EACH(asArgDone, e) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %stav_%s(const TArg* t, const char* cls, int k);\n", Px, Mangle(g, (const char*)e->key));
         FC_DICT_EACH(objArgArity, e) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static const TArg* %stao_%s(Obj* o, int k);\n", Px, Mangle(g, (const char*)e->key));
     }
+    fgTableWritten(g, FGT_TypeArguments);
     byId = fgByValue(g, g->targIds);
     {   /* (a nested TArg after those it names: by depth) */
         FcList* ordered = fcListNew(g->c);
@@ -49202,6 +49221,7 @@ static int ArrClassId(FgGen* g, const char* text) {
     int id, a, i;
     FgSpec* spec;
     if (fcDictTry(g->arrClasses, text, &v)) return FC_VALI(v);
+    fgNewEntry(g, FGT_Arrays, text);
     id = fcDictCount(g->arrClasses) + 1;
     if (fgArrKeyIsArray(text)) {
         /* (the entries of its element arrays first: they are in the table before it) */
@@ -49297,6 +49317,7 @@ static const char* ArrClassTable(FgGen* g) {
             fcSetAdd(g->isOfWritten, typeName);
         }
     }
+    fgTableWritten(g, FGT_Arrays);
     byId = fgByValue(g, g->arrClasses);
     for (i = 0; i < byId->count; i++) {
         FcDictEntry* e = (FcDictEntry*)byId->items[i];
@@ -49575,6 +49596,7 @@ static const char* EnumTable(FgGen* g, const char* id) {
     FcBuf sb = {0};
     FcList* rows = fcListNew(g->c);
     int i, k;
+    fgTableWritten(g, FGT_Enums);
     for (i = 0; i < g->enumList->count; i++) {
         const FcEnumType* e = (const FcEnumType*)g->enumList->items[i];
         FcList* members = fcListNew(g->c);
@@ -49638,6 +49660,8 @@ static const char* Run(FgGen* g) {
         if (round > 40) FG_NOTSUP("code generation does not settle");
     }
 
+    g->settled = true;
+    fgTableWritten(g, FGT_Classes); fgTableWritten(g, FGT_Dispatchers); fgTableWritten(g, FGT_Fields);   /* (every part of the output goes by them) */
     g->initCode.len = 0;
     if (LibraryRole) return LibraryBody(g);
     fcBufStr(&sb, HeadDefines(g));
@@ -49664,6 +49688,7 @@ static const char* Run(FgGen* g) {
         }
     }
     /* The unit table: the base symbols of all units of the program (sorted like the VM prints them) and one row per unit. */
+    fgTableWritten(g, FGT_Units);
     dimSet = fcDictNew(g->c, FC_KEY_STR);
     for (i = 0; i < g->units->count; i++) {
         const FcU* u = (const FcU*)g->units->items[i];
@@ -49835,6 +49860,7 @@ static const char* Run(FgGen* g) {
         if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "atomic-end"));
     }
     fcBufStr(&sb, "\n");
+    fgTableWritten(g, FGT_Strings);
     for (i = 0; i < g->strings->count; i++) {
         const char* text = (const char*)g->strings->items[i];
         FcU16 u = {0};
@@ -49860,6 +49886,7 @@ static const char* Run(FgGen* g) {
     }
     {
         FcList* byIndex = fgByValue(g, g->staticFields);
+        fgTableWritten(g, FGT_StaticFields);
         for (i = 0; i < byIndex->count; i++) {
             FcDictEntry* e = (FcDictEntry*)byIndex->items[i];
             FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
@@ -49905,6 +49932,7 @@ static const char* Run(FgGen* g) {
     {
         /* SortedSet<(int, int)> of the unit factor caches */
         FcList* keys = fgKeys(g->c, g->unitFactorCaches);
+        fgTableWritten(g, FGT_UnitFactors);
         int n = keys->count;
         int* pairs = (int*)fcAlloc(g->c, sizeof(int) * 2 * (size_t)(n + 1));
         for (i = 0; i < n; i++) sscanf((const char*)keys->items[i], "%d,%d", &pairs[2 * i], &pairs[2 * i + 1]);
@@ -55963,6 +55991,7 @@ static int UnitId(FgGen* g, const FcU* unit) {
         /* (the units of the program live for the whole generation: a copy, its texts too - the unit may come from the scratch of a chunk) */
         FcU* copy;
         int k;
+        fgNewEntry(g, FGT_Units, unit->display);
         fgPermIn(g);
         copy = (FcU*)fcAlloc(g->c, sizeof *copy);
         *copy = *unit;
@@ -56074,7 +56103,7 @@ static const char* Constant(FgGen* g, const FcConst* v) {
             void* at;
             int index;
             if (fcDictTry(g->stringIndex, v->s, &at)) index = FC_VALI(at) - 1;
-            else { const char* s = fcStrBeside(g->c, g->strings, v->s); index = g->strings->count; fcListAdd(g->c, g->strings, (void*)s); fcDictPut(g->stringIndex, s, FC_IVAL(index + 1)); g->version++; }
+            else { const char* s; fgNewEntry(g, FGT_Strings, v->s); s = fcStrBeside(g->c, g->strings, v->s); index = g->strings->count; fcListAdd(g->c, g->strings, (void*)s); fcDictPut(g->stringIndex, s, FC_IVAL(index + 1)); g->version++; }
             return fcFmt(g->c, "StrV(&%sK%d)", Px, index);
         }
         case CK_Word: return fcFmt(g->c, "WordV(%" PRIu64 "ULL)", v->w);
@@ -56088,6 +56117,7 @@ static bool NeedsModuleOf(FgGen* g, const FcProto* p);
 static const char* HostDecl(FgGen* g, const char* name, const char* decl);
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
+    fgTableWritten(g, FGT_Functions);
     for (i = 0; i < g->funcs->count; i++) {
         FgFunc* f = (FgFunc*)g->funcs->items[i];
         if (f->numberCopy) continue;
@@ -56698,8 +56728,8 @@ static FcList* ComputedSources(FgGen* g, const FcRtClass* rc, const char* name) 
 
 /* ---- what reflection can reach ---- */
 static bool KeptClass(FgGen* g, const FcRtClass* rc) { return rc->keep || fcDictHas(g->literalClasses, rc->name); }
-static void AddDispatcher(FgGen* g, const char* name, int argc) { if (!fgHasNameArgc(g, g->dispatchers, name, argc)) { fgAddNameArgc(g, g->dispatchers, name, argc); g->version++; } }
-static void AddFieldName(FgGen* g, const char* name) { if (fcSetAdd(g->fieldNames, name)) g->version++; }
+static void AddDispatcher(FgGen* g, const char* name, int argc) { if (!fgHasNameArgc(g, g->dispatchers, name, argc)) { fgNewEntry(g, FGT_Dispatchers, name); fgAddNameArgc(g, g->dispatchers, name, argc); g->version++; } }
+static void AddFieldName(FgGen* g, const char* name) { if (fcDictHas(g->fieldNames, name)) return; fgNewEntry(g, FGT_Fields, name); fcSetAdd(g->fieldNames, name); g->version++; }
 /* the call of a library method from code outside the library: it tells the library the class of the caller (g_reflCaller; without a space
  * at its end at every use) */
 static const char* ReflectionCallerAssign(FgGen* g, FgFunc* f) {
@@ -61069,10 +61099,11 @@ static int xLoadType(FgSC* x, const char* variable) {
 }
 /* Two different static units that convert by a factor: the C++ expression of the factor from `from` to `to`; NULL otherwise. */
 static const char* xLinearFactor(FgSC* x, int from, int to) {
+    const char* key = fcFmt(g->c, "%d,%d", from, to);
     const FcU* a = UnitById(g, from);
     const FcU* b = UnitById(g, to);
     if (from == 0 || to == 0 || !fcUIsLinear(a) || !fcUIsLinear(b) || !fcUCompatible(a, b)) return NULL;
-    fcSetAdd(g->unitFactorCaches, fcFmt(g->c, "%d,%d", from, to));
+    if (!fcDictHas(g->unitFactorCaches, key)) { fgNewEntry(g, FGT_UnitFactors, key); fcSetAdd(g->unitFactorCaches, key); }
     return fcFmt(g->c, "unitFactorCached(&%skUF_%d_%d, %s, %s)", Px, from, to, UnitC(g, from), UnitC(g, to));
 }
 /* After a call: whatever came back belongs to the innermost scope now - unless it is certainly a number or a bool. */
@@ -67883,6 +67914,7 @@ static const char* LibraryDeclarations(FgGen* g) {
         fcBufStr(&sb, HostDecl(g, fcFmt(g->c, "fire_mb_%s", m->id), fcFmt(g->c, "extern const uint32_t fire_mb_%s;", m->id)));
     }
     /* (as many entries as the program writes for it - see ModuleTables) */
+    fgTableWritten(g, FGT_Units); fgTableWritten(g, FGT_Enums); fgTableWritten(g, FGT_Arrays);   /* (their number is the size of these) */
     fcBufStr(&sb, HostArray(g, fcFmt(g->c, "fire_units_%s", id), "uint16_t", g->units->count > 1 ? g->units->count : 1));
     fcBufStr(&sb, HostArray(g, fcFmt(g->c, "fire_enums_%s", id), "uint8_t", g->enumList->count + 1));
     fcBufStr(&sb, HostArray(g, fcFmt(g->c, "fire_exct_%s", id), "int32_t", g->excTypes->count > 1 ? g->excTypes->count : 1));
@@ -68031,6 +68063,7 @@ static const char* LibraryBody(FgGen* g) {
         for (i = 0; i < keys->count; i++) fcBufFmt(&sb, "%s\n", (const char*)fcDictGet(g->externDecls, keys->items[i]));
     }
     if (g->usesInlineC) fcBufStr(&sb, InlineCFunctions(g));
+    fgTableWritten(g, FGT_Strings);
     for (i = 0; i < g->strings->count; i++) {
         const char* text = (const char*)g->strings->items[i];
         FcU16 u = {0};
@@ -68042,6 +68075,7 @@ static const char* LibraryBody(FgGen* g) {
         fcBufFmt(&sb, "static const Str %sK%d = {{IMMORTAL, R_Str}, %d, %sK%d_d};\n", Px, i, u.len, Px, i);
         fcU16Free(&u);
     }
+    fgTableWritten(g, FGT_StaticFields);
     l = fgByValue(g, g->staticFields);
     for (i = 0; i < l->count; i++) {
         FcList* parts = fgSplit(g->c, (const char*)((FcDictEntry*)l->items[i])->key, '\x01');
@@ -68053,6 +68087,7 @@ static const char* LibraryBody(FgGen* g) {
     fcBufStr(&sb, ModulePkgLocks(g));
     {
         FcList* pairs = fgSortedUnitFactorCaches(g);
+        fgTableWritten(g, FGT_UnitFactors);
         for (i = 0; i < pairs->count; i += 2) fcBufFmt(&sb, "static double %skUF_%d_%d = 0;\n", Px, FC_VALI(pairs->items[i]), FC_VALI(pairs->items[i + 1]));
     }
     FunctionPrototypes(g, &sb);
@@ -70621,6 +70656,7 @@ static const char* PluginDeclarations(FgGen* g) {
         const FgModuleSpec* m = (const FgModuleSpec*)used->items[i];
         fcBufStr(&sb, HostDecl(g, fcFmt(g->c, "fire_mb_%s", m->id), fcFmt(g->c, "extern const uint32_t fire_mb_%s;", m->id)));
     }
+    fgTableWritten(g, FGT_Units); fgTableWritten(g, FGT_Enums); fgTableWritten(g, FGT_Arrays);   /* (their number is the size of these) */
     fcBufFmt(&sb, "static uint16_t fire_units_%s[%d];\n", id, g->units->count > 1 ? g->units->count : 1);
     fcBufFmt(&sb, "static uint8_t fire_enums_%s[%d];\n", id, g->enumList->count + 1);
     fcBufFmt(&sb, "static int32_t fire_exct_%s[%d];\n", id, g->excTypes->count > 1 ? g->excTypes->count : 1);

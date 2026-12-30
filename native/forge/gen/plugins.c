@@ -98,6 +98,7 @@ static const char* PluginDeclarations(FgGen* g) {
         const FgModuleSpec* m = (const FgModuleSpec*)used->items[i];
         fcBufStr(&sb, HostDecl(g, fcFmt(g->c, "fire_mb_%s", m->id), fcFmt(g->c, "extern const uint32_t fire_mb_%s;", m->id)));
     }
+    fgTableWritten(g, FGT_Units); fgTableWritten(g, FGT_Enums); fgTableWritten(g, FGT_Arrays);   /* (their number is the size of these) */
     fcBufFmt(&sb, "static uint16_t fire_units_%s[%d];\n", id, g->units->count > 1 ? g->units->count : 1);
     fcBufFmt(&sb, "static uint8_t fire_enums_%s[%d];\n", id, g->enumList->count + 1);
     fcBufFmt(&sb, "static int32_t fire_exct_%s[%d];\n", id, g->excTypes->count > 1 ? g->excTypes->count : 1);

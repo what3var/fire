@@ -80,8 +80,8 @@ static FcList* ComputedSources(FgGen* g, const FcRtClass* rc, const char* name) 
 
 /* ---- what reflection can reach ---- */
 static bool KeptClass(FgGen* g, const FcRtClass* rc) { return rc->keep || fcDictHas(g->literalClasses, rc->name); }
-static void AddDispatcher(FgGen* g, const char* name, int argc) { if (!fgHasNameArgc(g, g->dispatchers, name, argc)) { fgAddNameArgc(g, g->dispatchers, name, argc); g->version++; } }
-static void AddFieldName(FgGen* g, const char* name) { if (fcSetAdd(g->fieldNames, name)) g->version++; }
+static void AddDispatcher(FgGen* g, const char* name, int argc) { if (!fgHasNameArgc(g, g->dispatchers, name, argc)) { fgNewEntry(g, FGT_Dispatchers, name); fgAddNameArgc(g, g->dispatchers, name, argc); g->version++; } }
+static void AddFieldName(FgGen* g, const char* name) { if (fcDictHas(g->fieldNames, name)) return; fgNewEntry(g, FGT_Fields, name); fcSetAdd(g->fieldNames, name); g->version++; }
 /* the call of a library method from code outside the library: it tells the library the class of the caller (g_reflCaller; without a space
  * at its end at every use) */
 static const char* ReflectionCallerAssign(FgGen* g, FgFunc* f) {

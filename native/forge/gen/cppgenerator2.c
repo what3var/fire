@@ -139,6 +139,7 @@ static const char* EnumTable(FgGen* g, const char* id) {
     FcBuf sb = {0};
     FcList* rows = fcListNew(g->c);
     int i, k;
+    fgTableWritten(g, FGT_Enums);
     for (i = 0; i < g->enumList->count; i++) {
         const FcEnumType* e = (const FcEnumType*)g->enumList->items[i];
         FcList* members = fcListNew(g->c);
@@ -202,6 +203,8 @@ static const char* Run(FgGen* g) {
         if (round > 40) FG_NOTSUP("code generation does not settle");
     }
 
+    g->settled = true;
+    fgTableWritten(g, FGT_Classes); fgTableWritten(g, FGT_Dispatchers); fgTableWritten(g, FGT_Fields);   /* (every part of the output goes by them) */
     g->initCode.len = 0;
     if (LibraryRole) return LibraryBody(g);
     fcBufStr(&sb, HeadDefines(g));
@@ -228,6 +231,7 @@ static const char* Run(FgGen* g) {
         }
     }
     /* The unit table: the base symbols of all units of the program (sorted like the VM prints them) and one row per unit. */
+    fgTableWritten(g, FGT_Units);
     dimSet = fcDictNew(g->c, FC_KEY_STR);
     for (i = 0; i < g->units->count; i++) {
         const FcU* u = (const FcU*)g->units->items[i];
@@ -399,6 +403,7 @@ static const char* Run(FgGen* g) {
         if (marks) fcBufFmt(&sb, "%s\n", ProgramSplitMarker(g, "atomic-end"));
     }
     fcBufStr(&sb, "\n");
+    fgTableWritten(g, FGT_Strings);
     for (i = 0; i < g->strings->count; i++) {
         const char* text = (const char*)g->strings->items[i];
         FcU16 u = {0};
@@ -424,6 +429,7 @@ static const char* Run(FgGen* g) {
     }
     {
         FcList* byIndex = fgByValue(g, g->staticFields);
+        fgTableWritten(g, FGT_StaticFields);
         for (i = 0; i < byIndex->count; i++) {
             FcDictEntry* e = (FcDictEntry*)byIndex->items[i];
             FcList* parts = fgSplit(g->c, (const char*)e->key, '\x01');
@@ -469,6 +475,7 @@ static const char* Run(FgGen* g) {
     {
         /* SortedSet<(int, int)> of the unit factor caches */
         FcList* keys = fgKeys(g->c, g->unitFactorCaches);
+        fgTableWritten(g, FGT_UnitFactors);
         int n = keys->count;
         int* pairs = (int*)fcAlloc(g->c, sizeof(int) * 2 * (size_t)(n + 1));
         for (i = 0; i < n; i++) sscanf((const char*)keys->items[i], "%d,%d", &pairs[2 * i], &pairs[2 * i + 1]);

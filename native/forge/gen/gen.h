@@ -263,6 +263,8 @@ typedef struct FgDemand {
     const void** more; bool* moreIsClass; int nMore, capMore;
 } FgDemand;
 typedef struct FgGen FgGen;
+/* The tables of the output that the code names by a number or a name (FgGen.written, fgTableWritten) */
+typedef enum FgTable { FGT_Classes, FGT_Functions, FGT_Dispatchers, FGT_Fields, FGT_StaticFields, FGT_Strings, FGT_Units, FGT_UnitFactors, FGT_TypeArguments, FGT_Arrays, FGT_Enums, FGT_COUNT } FgTable;
 struct FgGen {
     FcCtx* c;
     FcLinked* program;
@@ -358,6 +360,8 @@ struct FgGen {
     FcDict* arrClasses;         /* text -> id + 1 */
     FcDict* jsonReads;          /* a library: what its code reads as JSON (FgModuleNeeds.jsonReads) */
     FcDict* isOfWritten;        /* NULL until made */
+    bool settled;               /* the rounds are over: what is made now is the output */
+    unsigned written;           /* a bit for each FgTable that is in the output already */
     FcDict* derivedFieldNames;  /* NULL until made */
     FcDict* setterProtos;       /* NULL until made */
     FcDict* propertyNames;      /* NULL until made */

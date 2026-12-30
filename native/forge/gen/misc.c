@@ -13,6 +13,7 @@ static int UnitId(FgGen* g, const FcU* unit) {
         /* (the units of the program live for the whole generation: a copy, its texts too - the unit may come from the scratch of a chunk) */
         FcU* copy;
         int k;
+        fgNewEntry(g, FGT_Units, unit->display);
         fgPermIn(g);
         copy = (FcU*)fcAlloc(g->c, sizeof *copy);
         *copy = *unit;
@@ -124,7 +125,7 @@ static const char* Constant(FgGen* g, const FcConst* v) {
             void* at;
             int index;
             if (fcDictTry(g->stringIndex, v->s, &at)) index = FC_VALI(at) - 1;
-            else { const char* s = fcStrBeside(g->c, g->strings, v->s); index = g->strings->count; fcListAdd(g->c, g->strings, (void*)s); fcDictPut(g->stringIndex, s, FC_IVAL(index + 1)); g->version++; }
+            else { const char* s; fgNewEntry(g, FGT_Strings, v->s); s = fcStrBeside(g->c, g->strings, v->s); index = g->strings->count; fcListAdd(g->c, g->strings, (void*)s); fcDictPut(g->stringIndex, s, FC_IVAL(index + 1)); g->version++; }
             return fcFmt(g->c, "StrV(&%sK%d)", Px, index);
         }
         case CK_Word: return fcFmt(g->c, "WordV(%" PRIu64 "ULL)", v->w);
@@ -138,6 +139,7 @@ static bool NeedsModuleOf(FgGen* g, const FcProto* p);
 static const char* HostDecl(FgGen* g, const char* name, const char* decl);
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
+    fgTableWritten(g, FGT_Functions);
     for (i = 0; i < g->funcs->count; i++) {
         FgFunc* f = (FgFunc*)g->funcs->items[i];
         if (f->numberCopy) continue;

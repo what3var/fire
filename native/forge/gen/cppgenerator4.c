@@ -502,10 +502,11 @@ static int xLoadType(FgSC* x, const char* variable) {
 }
 /* Two different static units that convert by a factor: the C++ expression of the factor from `from` to `to`; NULL otherwise. */
 static const char* xLinearFactor(FgSC* x, int from, int to) {
+    const char* key = fcFmt(g->c, "%d,%d", from, to);
     const FcU* a = UnitById(g, from);
     const FcU* b = UnitById(g, to);
     if (from == 0 || to == 0 || !fcUIsLinear(a) || !fcUIsLinear(b) || !fcUCompatible(a, b)) return NULL;
-    fcSetAdd(g->unitFactorCaches, fcFmt(g->c, "%d,%d", from, to));
+    if (!fcDictHas(g->unitFactorCaches, key)) { fgNewEntry(g, FGT_UnitFactors, key); fcSetAdd(g->unitFactorCaches, key); }
     return fcFmt(g->c, "unitFactorCached(&%skUF_%d_%d, %s, %s)", Px, from, to, UnitC(g, from), UnitC(g, to));
 }
 /* After a call: whatever came back belongs to the innermost scope now - unless it is certainly a number or a bool. */
