@@ -64,7 +64,9 @@ Die Regeln der Sprache stehen in [SPEC.md](SPEC.md) Abschnitt 2. So setzt der er
 * **Zuweisung nach außen** (`hoistFrom`), `TakeLocal`/`TakeUpwards`/`TakeGlobal`/`TakeTo`, `take x`, `delete x` sind kleine Funktionen der Laufzeit; `try take x` und `try delete x` fragen vorher, ob der laufende Aufruf der Besitzer ist (`tryTakeOwned`, `tryDeleteValue`).
 * **Strings und Lambdas werden gezählt.** Speicherorte halten einen Zähler; frische Werte liegen im temporären Pool und sterben mit ihrem Scope; Konstanten zählen nie. Liegt ein Wert ohne Zähler unter den Operanden eines Aufrufs, der seinen Ort ersetzen könnte, hält ihn der Pool so lange (`holdTemp`).
   Wo ein Platz sicher keine Referenz ist, entsteht kein Zählcode.
-* **Der Speicher kleiner Objekte**: ohne Threads und ohne Sanitizer kommt ein Objekt bis 256 Bytes aus einem Pool (`FIRE_OBJ_POOL`), der nichts zurückgibt; das spart malloc seine Verwaltung (ein Punkt aus zwei `int`: 64 statt 80 Bytes).
+* **Der Speicher kleiner Objekte**: ein Objekt bis 256 Bytes kommt aus einem Pool (`FIRE_OBJ_POOL`), der leere Blöcke erst zurückgibt, wenn der Speicher ausgeht (`objPoolTrim`); das spart malloc seine Verwaltung (ein Punkt aus zwei `int`: 64 statt 80 Bytes).
+  Mit Threads hat jeder fire-Thread darin einen eigenen Teil ohne Sperre. Ein Objekt darf in einem anderen Thread sterben als dem, der es angelegt hat: es bleibt dann dort, und was ein Thread zu viel hat, geht in Stapeln von 64 an die anderen; endet er, gibt er alles ab.
+  Mit einem Sanitizer, auf kleinen Zielen und mit GIL bleibt es bei malloc.
 * **Was erst beim Gebrauch Speicher wird**: Puffer kommen mit `calloc`, ihre Seiten zählen erst, wenn etwas darin steht. Eine `List` wächst um die Hälfte.
 
 Abweichung von der VM: Buchstabenklassen und Groß-/Kleinschreibung gehen nur für Latein, Griechisch und Kyrillisch.

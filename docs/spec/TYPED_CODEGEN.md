@@ -583,7 +583,17 @@ Millionen Instruktionen (Callgrind, RELEASE, gcc -O2) der Programme aus `tests/b
   Klasse: die Nummern der eigenen Klassen liegen nebeneinander, also reicht ein Vergleich; eine Klasse eines anderen Moduls (`List`) muss genau diese sein. Alles andere geht durch den Verteiler. In ui sind das
   714 Funktionen. Ein kleines Programm mit `--linkage shared` aus lauter Methodenaufrufen braucht 97,1 statt 139,7 Millionen Instruktionen (**-30 %**); der Maschinencode von ui wächst um 2 %, seine Übersetzungszeit nicht. Die Frage an
   jeder Aufrufstelle hätte ihn um 8 % vergrößert.
+- **Objekte anlegen und zerstören** (zweite Runde vom selben Tag). Kleine Objekte kommen auch mit Threads aus einem Pool ([NATIVE_BACKEND](NATIVE_BACKEND.md)), jeder Thread hat seinen Teil. Ein Konstruktor schreibt
+  `this.x = x` selbst (`DirectSetField`, `ownFields`), wenn das Feld höchstens eine Zahlprüfung braucht; den Helfer nimmt nur noch ein fire-Thread, der in ein Objekt der Globalen schreibt (`foreignObj`). `alloc`: nie
+  gestartet 53,7 -> 37,4 (**-30 %**), gestartet 54,9 -> 38,9 (**-29 %**); `tree` 12,3 -> 11,4 und 17,0 -> 16,0; die übrigen gleich (±2 %). Vier Threads, die zugleich je 5 Millionen Objekte anlegen: 0,53 statt 1,35 s.
 - **Was bleibt:** Läuft ein Thread, kostet jede Frage „lebt das Objekt?“ an ein Objekt der Globalen etwa 15 Instruktionen mehr (`leafAliveDom`); davon kommt der Rest bei `list` und `method`.
+
+#### Wie viele `return` hat eine Methode?
+
+In ui (1754 Funktionen ohne die Helfer der Enums) im Schnitt 1,6; 64 % haben genau eines, 23 % zwei, 5 % vier oder mehr. Jedes wiederholt das Aufräumen der Funktion. Ein gemeinsamer Ausgang für gleiche Folgen
+(Prototyp am erzeugten C) machte den Maschinencode von ui nur 1,8 % kleiner, davon fast die Hälfte in den Enum-Helfern; er ist deshalb nicht gebaut. Gebaut ist dafür die **Tabelle für `Name`, `Parse` und `IsDefined`**
+eines Enums (`xChainAt`): statt einer Abfrage je Mitglied ein Nachsehen (`constAt`, `constAtNumber`, `constAtText`), bei fortlaufenden Werten ohne Suche. Der Bytecode und damit die VM bleiben, wie sie sind.
+Der Maschinencode von ui schrumpft durch die Tabellen und das direkte Schreiben im Konstruktor zusammen von 11,17 auf 10,98 MB (-1,8 %), so viel wie der gemeinsame Ausgang gebracht hätte.
 
 ### Nicht gemessen
 

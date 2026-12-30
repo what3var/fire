@@ -1,0 +1,53 @@
+#import "time"
+class Node {
+    public int n
+    public string text
+    construct(int n) { this.n = n; this.text = "node " + n }
+}
+class Small { public int a = 1; construct(int a) { this.a = a } }
+class Wide { public int a = 1; public int b = 2; public string c = "c"; public any d = 4; public any e = 5; public any f = 6; public float g = 7.5 }
+class Work {
+    // makes and destroys at a border, keeps many at once, hands the rest back at its end
+    public static int Run(int seed) {
+        int sum = 0
+        for (int round = 0; round < 20; round++) {
+            var nodes = new List<Node>()
+            for (int i = 0; i < 200; i++) { nodes.Add(new Node(seed + i)) }
+            for (int i = 0; i < 200; i++) {
+                var n = nodes[i]
+                if (n.n != seed + i || n.text != "node " + (seed + i)) { return -1 }
+                var s = new Small(i); var w = new Wide()
+                sum += s.a + w.a + w.b
+            }
+        }
+        return sum
+    }
+}
+int bad = 0
+int done = 0
+for (int t = 0; t < 40; t++) {
+    fire taking t {
+        int got = Work.Run(t * 1000)
+        sync global { done++; if (got != 20 * (199 * 100 + 200 * 3)) { bad++ } }
+    }
+}
+while (done < 40) { Sleep(1ms) }
+print(done); print(bad)
+
+// objects made by one thread and destroyed by the main program: they go round
+List<Node> pile = new List<Node>()
+int sum = 0
+int filled = 0
+for (int round = 0; round < 10; round++) {
+    fire {
+        var made = new List<Node>()
+        for (int i = 0; i < 300; i++) { made.Add(new Node(i)) }
+        sync global { pile = take made; filled++ }
+    }
+    while (filled <= round) { Sleep(1ms) }
+    foreach (var n in pile) sum += n.n
+    delete pile
+    pile = new List<Node>()
+}
+print(sum); print(Work.Run(5))
+//# name: small objects of many threads come from the pool of their thread and go round: made and destroyed there, at its end, and by the main program

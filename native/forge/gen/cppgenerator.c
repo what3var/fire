@@ -1384,7 +1384,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     const char* notObject;
     const char* dead;
     const char* ofParamCheck;
-    bool onlyAlive;
+    bool onlyAlive, ownFields;
     for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return NULL;
     if ((index = DirectFieldIndex(g, rc, name, from)) < 0) return NULL;
     unit = fgFieldRequiredUnit(rc, name);
@@ -1431,12 +1431,14 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         return fcFmt(g->c, "if (FIRE_UNLIKELY(!%s(%s, %d, %s))) %s(%s, %s%s);", onlyAlive ? "fieldPutAlive" : "fieldPut", obj, fieldSlot, value, FieldFn(g, "sf", name), obj, value,
             FieldTail(g, name, from, "NULL"));
     }
-    /* (threads, a library: the helper is called at the place as well, so the direct store is worth its code only where it is a plain number - ui: +2 % of code, +17 % of compile time otherwise) */
-    if ((g->usesThreads || LibraryRole) && (!rawPut || checksThrow || nullable)) return NULL;
+    /* (threads, a library: the helper is called at the place as well, so the direct store is worth its code only where it is a plain number - ui: +2 % of code, +17 % of compile time otherwise -
+     * and where an object gets its first values: `this.x = x` in a constructor) */
+    ownFields = (from->kind == FK_Ctor || from->kind == FK_Init) && IsThis(obj) && !requiredType && (requiredArray == 0 || arrayKnown) && !*ofParamCheck;
+    if ((g->usesThreads || LibraryRole) && (!rawPut || checksThrow || nullable) && !ownFields) return NULL;
     store = checksThrow && g->usesExceptions ? fcFmt(g->c, "if (FIRE_LIKELY(!g_unwind.active)) %s", put) : put;
     tail = FieldTail(g, name, from, "NULL");
-    /* (a fire thread: the store may need a section and may move the value to the main program - the helper does it) */
-    probed = mayBeProbed || g->usesThreads ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s)) %s(%s, x%s); else ", g->usesThreads ? "g_isThread" : "", mayBeProbed && g->usesThreads ? " || " : "",
+    /* (a fire thread and an object of the globals: the store may need a section and may move the value to the main program - the helper does it) */
+    probed = mayBeProbed || g->usesThreads ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s)) %s(%s, x%s); else ", g->usesThreads ? fcFmt(g->c, "foreignObj(%s)", obj) : "", mayBeProbed && g->usesThreads ? " || " : "",
         mayBeProbed ? fcFmt(g->c, "(objAt(%s)->h.flags & 2)", obj) : "", FieldFn(g, "sf", name), obj, tail) : "";
     notObject = nullable ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Class)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
     dead = objAlive && !nullable ? "" : fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) %s; else ", obj, DeadHolder(g, obj));

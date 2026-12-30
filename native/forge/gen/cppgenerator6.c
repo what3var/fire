@@ -1120,7 +1120,7 @@ static FgStep StepCore2(FgSC* x) {
             if (SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 1)) { const char* nx = SN(d - 1); SetScalar(d - 1, Ty(d - 1), fcFmt(g->c, "(FireInt)~%s", nx)); return Next(); }
             if (SlotScalars() && IsScalar(d - 1) && K(d - 1) == KindWord) { const char* wx = SW(d - 1); SetScalar(d - 1, Ty(d - 1), fcFmt(g->c, "(FireWord)~%s", wx)); return Next(); }
             return xUnary(x, "bitNot");
-        case OP_Eq: Need(2); return xTypedCompare(x, "==") ? Next() : xCompare(x, "opEqV", false, "operator==");
+        case OP_Eq: Need(2); return xChainTest(x) || xTypedCompare(x, "==") ? Next() : xCompare(x, "opEqV", false, "operator==");
         case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opNeV", false, "operator!=");
         case OP_EqCase: return xCaseCompare(x);
         case OP_AndRight: case OP_OrRight: {
@@ -1169,20 +1169,23 @@ static FgStep StepCore2(FgSC* x) {
             res.extra[0].addr = target; res.extra[0].state = exitState; res.extraCount = 1;
             return res;
         }
-        case OP_JumpIfFalse:
+        case OP_JumpIfFalse: {
+            FgChain chain;
+            int target = xChainAt(x, 4, &chain) ? chain.end : ins->a[0];   /* (the members of an enum: behind the last one) */
             Need(1);
             if (st->scalar != 0) MaterializeAll(g, f, st, &e, d - 1, -1);
             if (g->topConst != 0) {   /* (a condition that is known: one way only) */
-                if (g->topConst == 2) E("goto L%d;", ins->a[0]);
+                if (g->topConst == 2) E("goto L%d;", target);
                 d--; st->depth = d; g->kindsKept = true;
-                if (g->topConst == 2) return fgStepJump(ins->a[0], false);
+                if (g->topConst == 2) return fgStepJump(target, false);
                 return Next();
             }
-            if (IsScalar(d - 1) && BK(d - 1) == KindBool) E("if (!%s) goto L%d;", SB(d - 1), ins->a[0]);
-            else if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), false, false, ins->a[0]);
+            if (IsScalar(d - 1) && BK(d - 1) == KindBool) E("if (!%s) goto L%d;", SB(d - 1), target);
+            else if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), target);
+            else xJumpOnCondition(x, S(d - 1), false, false, target);
             d--; st->depth = d; g->kindsKept = true;
-            return fgStepJump(ins->a[0], true);
+            return fgStepJump(target, true);
+        }
         case OP_JumpIfFalsePeek:
             Need(1);
             if (g->topConst != 0) {

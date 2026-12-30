@@ -3581,3 +3581,8 @@ die oberste Deklaration zu nehmen.
 **Antwort des Besitzers, 30.12.2026** (wörtlich): **"Müsste nicht der override zählen, der in der Anleitung oder möglichst nah in der Basiskette steht?"**, dazu **"Ableitung meinte ich natürlich"** und auf den angepassten Vorschlag
 **"Zugriff so anpassen"** Stand: umgesetzt in VM, Generator und Reflection (SPEC 5.1.1; Fälle 6967, `types/6968`, `linkage/open-methods`). Es läuft der `override` der Ableitung, sonst der nächste in der Basiskette; rufen darf, wer die Deklaration
 vom bekannten Typ aus nach oben sieht, wie der Compiler schon vorher prüfte. Bei `any` und in der Reflection zählt die Klasse des rufenden Codes. Dasselbe gilt für ein `protected`-Feld, das eine abgeleitete Klasse noch einmal deklariert.
+
+**Frage** (30.12.2026): Mit Threads kostet das Anlegen und Zerstören von Objekten fast das Dreifache, und jedes `return` wiederholt das Aufräumen. Vorgeschlagen nach der Messung: (1) ein Vorrat für kleine Objekte je Thread,
+(2) Felder im Konstruktor direkt schreiben, (3) Tabellen für die Helfer der Enums; keinen gemeinsamen Ausgang je Funktion, er brächte nur 1,8 % weniger Maschinencode.
+**Antwort des Besitzers, 30.12.2026** (wörtlich): **"Alle drei bauen"** Stand: umgesetzt, gemessen in [TYPED_CODEGEN](spec/TYPED_CODEGEN.md#programme-mit-threads-und-bibliotheken) (Fälle 6969 bis 6971). Eine Abweichung bleibt bei den Enums: wirft das
+`operator==` eines Objekts, das man an `Name` oder `IsDefined` gibt, und wird mit `resume` fortgesetzt, fragt das native Programm die übrigen Mitglieder nicht mehr; die VM tut es.

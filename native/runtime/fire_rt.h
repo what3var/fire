@@ -541,10 +541,37 @@ typedef struct VmTls {
 #else
 #define FIRE_VM_THREAD_VARS(X)
 #endif
+/* The pool of the small objects (see "The memory of small objects" at objMemAlloc) - with tasks: the part of a strand. For each size a list that is taken from
+ * and added to (`n` of them), and a full one of FIRE_OBJ_BATCH as a reserve: a strand that makes and destroys at a border does not go to the shared part each
+ * time. `bump`: the piece of a block new objects are cut from, `next`: the size of the next piece. */
+#if (!defined(FIRE_THREADS) || defined(FIRE_TASK_STATE)) && !defined(FIRE_NO_OBJ_POOL) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) \
+    && (defined(__linux__) || defined(__APPLE__) || defined(_WIN32) || defined(__FreeBSD__)) && SIZE_MAX > 0xFFFFu
+#if defined(__clang__) && defined(__has_feature)
+#if !__has_feature(address_sanitizer) && !__has_feature(thread_sanitizer) && !__has_feature(memory_sanitizer)
+#define FIRE_OBJ_POOL 1
+#endif
+#else
+#define FIRE_OBJ_POOL 1
+#endif
+#endif
+#ifdef FIRE_OBJ_POOL
+#define FIRE_OBJ_POOL_MAX 256u
+#define FIRE_OBJ_SIZES (FIRE_OBJ_POOL_MAX / 8u + 1u)
+#ifdef FIRE_TASK_STATE
+#define FIRE_OBJ_BATCH 64u
+typedef struct ObjPool { void* free[FIRE_OBJ_SIZES]; void* full[FIRE_OBJ_SIZES]; char* bump; char* end; size_t next; uint8_t n[FIRE_OBJ_SIZES]; } ObjPool;
+#define FIRE_POOL_THREAD_VARS(X) X(ObjPool, g_objPool, FIRE_ZERO_INIT)
+FIRE_COLD FIRE_RT_FN void objPoolLeave(void);   /* the end of a strand: its part goes to the others */
+#endif
+#endif
+#ifndef FIRE_POOL_THREAD_VARS
+#define FIRE_POOL_THREAD_VARS(X)
+#endif
 #define FIRE_THREAD_VARS(X) \
     FIRE_VM_THREAD_VARS(X) \
     FIRE_DEBUG_THREAD_VARS(X) \
     FIRE_SLOT_THREAD_VARS(X) \
+    FIRE_POOL_THREAD_VARS(X) \
     X(uintptr_t, g_stackLimit, 0)       /* the guards (FIRE_STACK_LOW): a call whose stack pointer is below this address trips them - the reserve of the stack \
                                          * begins there (0: no check on this strand; UINTPTR_MAX: a guard is pending, the next call or safe point trips it) */ \
     X(uintptr_t, g_stackSoft, 0)        /* ... where the StackOverflowException is thrown (g_stackLimit while none is being handled) */ \
@@ -654,7 +681,13 @@ static void fire_strandAttach(void) { if (!fire_curTask) fire_tlNew(); }
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
 #endif
-static void fire_strandDetach(void) { free(fire_curTask); fire_curTask = NULL; }   /* (never inlined either: called after the task's switches) */
+static void fire_strandDetach(void) {   /* (never inlined either: called after the task's switches) */
+#ifdef FIRE_OBJ_POOL
+    if (fire_curTask) objPoolLeave();
+#endif
+    free(fire_curTask);
+    fire_curTask = NULL;
+}
 #define FIRE_TLV(name) (fire_tl()->name)
 #else
 /* The structure of the calling task (made when the task first asks). */
@@ -725,6 +758,7 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_guard FIRE_TLV(g_guard)
 #if defined(FIRE_THREADS) && defined(FIRE_NO_GIL)
 #define g_slotCache FIRE_TLV(g_slotCache)
+#define g_objPool FIRE_TLV(g_objPool)
 #define g_domReader FIRE_TLV(g_domReader)
 #define g_domHeld FIRE_TLV(g_domHeld)
 #define g_pkgHeld FIRE_TLV(g_pkgHeld)
@@ -3879,6 +3913,31 @@ FIRE_FN Value opNeV(Value a, Value b) { return FIRE_UNLIKELY(fire_neverEqual(a, 
 /* ... as a condition (`if (a == b)`, the fused jumps): undefined is what a condition `undefined` is - not true (false, the `else`) */
 FIRE_FN bool opEqC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return false; return opEq(a, b); }
 FIRE_FN bool opNeC(Value a, Value b) { if (FIRE_UNLIKELY(fire_neverEqual(a, b))) return false; return !opEq(a, b); }
+/* The members of an enum (cppgenerator5.c xChainAt): which of `n` constants is equal to a value, -1: none (or the operator== of an object threw). The numbers are
+ * in `keys`; NULL: first, first + 1, ... */
+FIRE_NOINLINE FIRE_FN int32_t constAtNumber(int64_t v, int64_t first, const int64_t* keys, int32_t n) {
+    int32_t i;
+    if (!keys) { uint64_t at = (uint64_t)v - (uint64_t)first; return at < (uint64_t)n ? (int32_t)at : -1; }
+    for (i = 0; i < n; i++) if (keys[i] == v) return i;
+    return -1;
+}
+FIRE_NOINLINE FIRE_FN int32_t constAt(Value v, int64_t first, const int64_t* keys, int32_t n, Value (*equals)(Value, Value, OwnList*), OwnList* list) {
+    int32_t i;
+    if (v.kind == K_Int && v.unit == 0) return constAtNumber(v.i, first, keys, n);
+    if (v.kind != K_Class) equals = NULL;
+    for (i = 0; i < n; i++) {
+        Value key = Int(keys ? keys[i] : first + i);
+        if (equals ? truthy(equals(v, key, list)) : opEqC(v, key)) return FIRE_UNLIKELY(g_unwind.active) ? -1 : i;
+        if (FIRE_UNLIKELY(g_unwind.active)) return -1;
+    }
+    return -1;
+}
+FIRE_NOINLINE FIRE_FN int32_t constAtText(Value v, const Str* const* keys, int32_t n) {
+    int32_t i;
+    if (v.kind != K_String) return -1;
+    for (i = 0; i < n; i++) if (strEq(v, StrV(keys[i]))) return i;
+    return -1;
+}
 /* A condition (`if`, `while`, `for`, `do`, the left side of `&&`/`||`): true goes on; false and undefined do not (a bool that is not `defined` may be
  * undefined - DECISIONS Nachtrag 14.12.2026 (5): `if` takes true, `else` false and undefined unless an `undefined` branch takes it, a loop ends). Any
  * other value is the ArgumentException. */
@@ -4540,27 +4599,45 @@ FIRE_FN void dataCopy(void* to, const void* from, FireLen bytes) {
 /* The memory of small objects (docs/spec/NATIVE_BACKEND.md "Der Objektkopf"): without fire threads, on the hosted targets, an object of up to
  * FIRE_OBJ_POOL_MAX bytes comes from a pool - one free list per multiple of 8 bytes, refilled from blocks of the C library that grow from 16 KB to 1 MB
  * and are given back only when memory runs out (a freed object goes to the list of its size and is the next one of that size; objPoolTrim). malloc would add its own 8 bytes and round up
- * to 16: a Point of two packed ints (64 bytes) took 80. With fire threads (an object may be freed on another thread than the one that made it), under a
- * sanitizer (it would not see a use after free) and on the small targets the C library's malloc stays; FIRE_NO_OBJ_POOL turns the pool off. */
-#if !defined(FIRE_THREADS) && !defined(FIRE_NO_OBJ_POOL) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__) \
-    && (defined(__linux__) || defined(__APPLE__) || defined(_WIN32) || defined(__FreeBSD__)) && SIZE_MAX > 0xFFFFu
-#if defined(__clang__) && defined(__has_feature)
-#if !__has_feature(address_sanitizer) && !__has_feature(thread_sanitizer) && !__has_feature(memory_sanitizer)
-#define FIRE_OBJ_POOL 1
-#endif
-#else
-#define FIRE_OBJ_POOL 1
-#endif
-#endif
+ * to 16: a Point of two packed ints (64 bytes) took 80. With tasks every strand has a part of its own, without a lock; an object may be freed on another strand
+ * than the one that made it: it joins the lists of that one, and what a strand has too many of goes to the others in batches (objPoolSpill). Under a sanitizer
+ * (it would not see a use after free), on the small targets and with the GIL the C library's malloc stays; FIRE_NO_OBJ_POOL turns the pool off. */
 #ifdef FIRE_OBJ_POOL
-#define FIRE_OBJ_POOL_MAX 256u
 /* (the head of a block: the blocks in a list, the newest first; the rest for objPoolTrim) */
 typedef struct ObjBlock { struct ObjBlock* next; struct ObjBlock* left; struct ObjBlock* right; size_t size, unused; } ObjBlock;
-typedef struct ObjPool { void* free[FIRE_OBJ_POOL_MAX / 8u + 1u]; char* bump; char* end; size_t next; ObjBlock* blocks; } ObjPool;
-extern FIRE_RT_DATA ObjPool g_objPool;
+#define FIRE_OBJ_BLOCK_HEAD ((sizeof(ObjBlock) + 15u) & ~(size_t)15u)
 /* The blocks without a living object go back to the C library (true: there were some) - when memory runs out, for what is not an object. */
 FIRE_COLD FIRE_RT_FN bool objPoolTrim(void);
-#define FIRE_OBJ_BLOCK_HEAD ((sizeof(ObjBlock) + 15u) & ~(size_t)15u)
+#ifdef FIRE_TASK_STATE
+FIRE_COLD FIRE_RT_FN void* objPoolRefill(size_t c);   /* an object of c * 8 bytes: the reserve, a batch of the others, a new piece of a block (NULL: no memory) */
+FIRE_RT_FN void objPoolInit(void);                    /* (its mutex) */
+FIRE_COLD FIRE_RT_FN void objPoolSpill(size_t c);     /* the list of c is full: it becomes the reserve, the one before goes to the others */
+FIRE_FN void* objMemAlloc(size_t n) {
+    if (FIRE_LIKELY(n <= FIRE_OBJ_POOL_MAX)) {
+        ObjPool* pool = &g_objPool;
+        size_t c = (n + 7u) >> 3;
+        void* p = pool->free[c];
+        if (p) { pool->free[c] = *(void**)p; pool->n[c]--; return p; }
+        n = c << 3;
+        if (FIRE_LIKELY((size_t)(pool->end - pool->bump) >= n) && !pool->full[c]) { p = pool->bump; pool->bump += n; return p; }
+        return objPoolRefill(c);
+    }
+    return fire_malloc(n);
+}
+FIRE_FN void objMemFree(void* p, size_t n) {
+    if (FIRE_LIKELY(n <= FIRE_OBJ_POOL_MAX)) {
+        ObjPool* pool = &g_objPool;
+        size_t c = (n + 7u) >> 3;
+        *(void**)p = pool->free[c];
+        pool->free[c] = p;
+        if (FIRE_UNLIKELY(++pool->n[c] == FIRE_OBJ_BATCH)) objPoolSpill(c);
+        return;
+    }
+    free(p);
+}
+#else
+typedef struct ObjPool { void* free[FIRE_OBJ_SIZES]; char* bump; char* end; size_t next; ObjBlock* blocks; } ObjPool;
+extern FIRE_RT_DATA ObjPool g_objPool;
 FIRE_COLD FIRE_FN void* objPoolRefill(size_t n) {
     size_t size = g_objPool.next ? g_objPool.next : (size_t)16384u;
     char* block = (char*)malloc(size);
@@ -4600,6 +4677,7 @@ FIRE_FN void objMemFree(void* p, size_t n) {
     }
     free(p);
 }
+#endif
 #else
 #define objMemAlloc(n) fire_malloc(n)
 #define objMemFree(p, n) free(p)
@@ -6099,11 +6177,11 @@ FIRE_FN void setFieldAt(Value v, uint32_t index, Value x) {
 
 #ifdef FIRE_MODULES
 /* ... where the generated code knows the class and that the value fits. False - nothing is stored, the field helper has to see to it -: no living object, one with
- * probes, a fire thread (the object may be one of the globals); fieldPutAlive: also for a value that is a destroyed object. */
+ * probes, one of the globals in a fire thread; fieldPutAlive: also for a value that is a destroyed object. */
 FIRE_NOINLINE FIRE_FN bool fieldPut(Value v, uint32_t index, Value x) {
     if (FIRE_UNLIKELY(v.kind != K_Class || !leafAlive(v) || (objAt(v)->h.flags & 2))) return false;
 #ifdef FIRE_THREADS
-    if (FIRE_UNLIKELY(g_isThread)) return false;
+    if (FIRE_UNLIKELY(g_isThread) && (FIRE_FLAGS_READ(&objAt(v)->h) & 64)) return false;
 #endif
     setFieldAt(v, index, x);
     return true;
@@ -16480,6 +16558,9 @@ FIRE_FN void groupCallMain(void* p) {
     release(c->lam);
     if (c->sync) c->done = 1;   /* (fire_groupCall frees it) */
     else free(c);
+#ifdef FIRE_SLOT_SEGMENTS
+    slotSpill(0);   /* (as at the end of a fire thread: threadEntry) */
+#endif
     strandRelease();
     free(g_pool.items);
     g_pool.items = NULL; g_pool.top = 0; g_pool.cap = 0; g_pool.kept = 0;
@@ -17387,6 +17468,10 @@ FIRE_NOINLINE FIRE_FN bool sharedValue(Value v) {
     if (v.kind == K_Array && ownedOf(v)) return (FIRE_FLAGS_READ(&arrOf(v)->h) & F_SHARED) != 0;
     return false;
 }
+/* A store into a field that the generated code writes itself (CppGenerator DirectSetField): does a fire thread write into an object of the globals (or into one that
+ * is gone)? Then the field helper has to see to it. */
+FIRE_NOINLINE FIRE_FN bool foreignObjThread(Value v) { return !leafAlive(v) || (FIRE_FLAGS_READ(&objAt(v)->h) & F_SHARED) != 0; }
+FIRE_FN bool foreignObj(Value v) { return FIRE_UNLIKELY(g_isThread) && foreignObjThread(v); }
 
 /* A call from a fire thread (outside of a section) whose object is one of the globals: it runs in the main program (globalsCall) or in a section. */
 FIRE_NOINLINE FIRE_FN bool callsGlobals(Value self) { return g_secDepth == 0 && g_domainOn && sharedValue(self); }
@@ -19723,6 +19808,9 @@ FIRE_FN void fire_threadsInit(void) {
 #ifdef FIRE_SLOT_SEGMENTS
     fire_mutex_init(&g_slotM);
 #endif
+#if defined(FIRE_OBJ_POOL) && defined(FIRE_TASK_STATE)
+    objPoolInit();
+#endif
     fire_mutex_init(&g_thrM);
     fire_mutex_init(&g_reqM);
     fire_mutex_init(&g_mailboxM);
@@ -19840,7 +19928,6 @@ void slotsKeep(void) {
 }
 #endif
 #ifdef FIRE_OBJ_POOL
-ObjPool g_objPool;
 /* (the blocks sorted by their address, as a balanced tree in their heads: nothing is allocated here) */
 static ObjBlock* objBlocksSorted(ObjBlock* list) {
     ObjBlock* a = list;
@@ -19880,6 +19967,193 @@ static ObjBlock* objBlockOf(ObjBlock* root, const void* p) {
     }
     return best;
 }
+#ifdef FIRE_TASK_STATE
+/* The shared part (docs/spec/NATIVE_BACKEND.md "Der Objektkopf"), under its mutex: batches of freed objects by size (a batch hangs on its first object: its next
+ * object, the next batch, how many they are), the rests of pieces that strands left, single places of 8 bytes (too small for the head of a rest: only counted by
+ * objPoolTrim), and the newest block, from which the pieces are cut. Nothing is allocated under the mutex: running out of memory comes back to objPoolTrim. */
+typedef struct ObjBatch { struct ObjBatch* link; struct ObjBatch* next; size_t n; } ObjBatch;
+typedef struct ObjRest { struct ObjRest* next; size_t size; } ObjRest;
+static struct { fire_mutex m; ObjBatch* batches[FIRE_OBJ_SIZES]; ObjRest* rests; void* tiny; char* bump; char* end; size_t next; ObjBlock* blocks; } g_objDepot;
+void objPoolInit(void) { fire_mutex_init(&g_objDepot.m); }
+static void objBatchPut(size_t c, void* list, size_t n) {
+    ObjBatch* b = (ObjBatch*)list;
+    if (!b) return;
+    b->next = g_objDepot.batches[c];
+    b->n = n;
+    g_objDepot.batches[c] = b;
+}
+static void objRestPut(char* at, char* end) {
+    if ((size_t)(end - at) >= sizeof(ObjRest)) {
+        ObjRest* r = (ObjRest*)at;
+        r->size = (size_t)(end - at);
+        r->next = g_objDepot.rests;
+        g_objDepot.rests = r;
+    } else for (; at < end; at += 8) { *(void**)at = g_objDepot.tiny; g_objDepot.tiny = at; }
+}
+/* (under the mutex: a piece of at least `n` bytes, about `want`; false: a new block is needed) */
+static bool objPiece(ObjPool* pool, size_t n, size_t want) {
+    ObjRest** at = &g_objDepot.rests;
+    size_t rest;
+    int look;
+    for (look = 0; *at && look < 8; look++, at = &(*at)->next) {
+        ObjRest* r = *at;
+        if (r->size < n) continue;
+        *at = r->next;
+        pool->end = (char*)r + r->size;
+        pool->bump = (char*)r;
+        return true;
+    }
+    rest = (size_t)(g_objDepot.end - g_objDepot.bump);
+    if (rest < n) return false;
+    if (rest < want) want = rest;
+    pool->bump = g_objDepot.bump;
+    pool->end = g_objDepot.bump += want;
+    return true;
+}
+void* objPoolRefill(size_t c) {
+    ObjPool* pool = &g_objPool;
+    size_t n = c << 3, want = pool->next ? pool->next : (size_t)512u;
+    void* p;
+    if (pool->full[c]) {
+        p = pool->full[c];
+        pool->full[c] = NULL;
+        pool->n[c] = (uint8_t)FIRE_OBJ_BATCH;
+    } else {
+        ObjBatch* b;
+        fire_mutex_lock(&g_objDepot.m);
+        if ((b = g_objDepot.batches[c]) != NULL) {
+            g_objDepot.batches[c] = b->next;
+            pool->n[c] = (uint8_t)b->n;
+            p = b;
+        } else {
+            objRestPut(pool->bump, pool->end);
+            pool->bump = pool->end = NULL;
+            while (!objPiece(pool, n, want)) {
+                size_t size = g_objDepot.next ? g_objDepot.next : (size_t)16384u;
+                ObjBlock* block;
+                fire_mutex_unlock(&g_objDepot.m);
+                block = (ObjBlock*)malloc(size);
+                if (FIRE_UNLIKELY(!block) && FIRE_UNLIKELY((block = (ObjBlock*)fire_malloc(size = (size_t)16384u)) == NULL)) return NULL;   /* (the reserve gives a small one) */
+                fire_mutex_lock(&g_objDepot.m);
+                g_objDepot.next = size < (size_t)1048576u ? size * 2u : size;
+                objRestPut(g_objDepot.bump, g_objDepot.end);
+                block->next = g_objDepot.blocks;
+                block->size = size;
+                g_objDepot.blocks = block;
+                g_objDepot.bump = (char*)block + FIRE_OBJ_BLOCK_HEAD;
+                g_objDepot.end = (char*)block + size;
+            }
+            fire_mutex_unlock(&g_objDepot.m);
+            pool->next = want < (size_t)32768u ? want * 2u : want;
+            p = pool->bump;
+            pool->bump += n;
+            return p;
+        }
+        fire_mutex_unlock(&g_objDepot.m);
+    }
+    pool->free[c] = *(void**)p;
+    pool->n[c]--;
+    return p;
+}
+void objPoolSpill(size_t c) {
+    ObjPool* pool = &g_objPool;
+    if (pool->full[c]) {
+        fire_mutex_lock(&g_objDepot.m);
+        objBatchPut(c, pool->full[c], FIRE_OBJ_BATCH);
+        fire_mutex_unlock(&g_objDepot.m);
+    }
+    pool->full[c] = pool->free[c];
+    pool->free[c] = NULL;
+    pool->n[c] = 0;
+}
+static void objPoolGive(ObjPool* pool) {
+    size_t c;
+    for (c = 1; c < FIRE_OBJ_SIZES; c++) {
+        objBatchPut(c, pool->free[c], pool->n[c]);
+        objBatchPut(c, pool->full[c], FIRE_OBJ_BATCH);
+        pool->free[c] = pool->full[c] = NULL;
+        pool->n[c] = 0;
+    }
+    objRestPut(pool->bump, pool->end);
+    pool->bump = pool->end = NULL;
+}
+void objPoolLeave(void) {
+    if (!g_objPool.next) {   /* (it never cut a piece: often it had no object at all) */
+        size_t c;
+        for (c = 1; c < FIRE_OBJ_SIZES && !g_objPool.free[c] && !g_objPool.full[c]; c++) { }
+        if (c == FIRE_OBJ_SIZES) return;
+    }
+    fire_mutex_lock(&g_objDepot.m);
+    objPoolGive(&g_objPool);
+    fire_mutex_unlock(&g_objDepot.m);
+}
+/* (what the other strands have in their lists counts as used: their blocks stay) */
+bool objPoolTrim(void) {
+    ObjBlock* tree;
+    ObjBlock* list;
+    ObjBlock* b;
+    ObjBlock** to;
+    ObjRest** rest;
+    void** at;
+    uint32_t n = 0, c, empty = 0;
+    fire_mutex_lock(&g_objDepot.m);
+    if (fire_curTask) objPoolGive(&g_objPool);
+    objRestPut(g_objDepot.bump, g_objDepot.end);
+    g_objDepot.bump = g_objDepot.end = NULL;
+    g_objDepot.blocks = list = objBlocksSorted(g_objDepot.blocks);
+    for (b = list; b; b = b->next) { b->unused = FIRE_OBJ_BLOCK_HEAD; n++; }
+    tree = objBlocksTree(&list, n);
+    for (c = 1; c < FIRE_OBJ_SIZES; c++) {
+        ObjBatch* batch;
+        void* p;
+        for (batch = g_objDepot.batches[c]; batch; batch = batch->next)
+            for (p = batch; p; p = *(void**)p) objBlockOf(tree, p)->unused += (size_t)c * 8u;
+    }
+    for (rest = &g_objDepot.rests; *rest; rest = &(*rest)->next) objBlockOf(tree, *rest)->unused += (*rest)->size;
+    for (at = &g_objDepot.tiny; *at; at = (void**)*at) objBlockOf(tree, *at)->unused += 8u;
+    for (b = g_objDepot.blocks; b; b = b->next) if (b->unused == b->size) empty++;
+    if (empty) {
+        for (c = 1; c < FIRE_OBJ_SIZES; c++) {
+            /* (the batches anew from what stays) */
+            ObjBatch* batch = g_objDepot.batches[c];
+            void* kept = NULL;
+            size_t many = 0;
+            g_objDepot.batches[c] = NULL;
+            while (batch) {
+                ObjBatch* next = batch->next;
+                void* p = batch;
+                while (p) {
+                    void* after = *(void**)p;
+                    ObjBlock* of = objBlockOf(tree, p);
+                    if (of->unused != of->size) {
+                        *(void**)p = kept;
+                        kept = p;
+                        if (++many == FIRE_OBJ_BATCH) { objBatchPut(c, kept, many); kept = NULL; many = 0; }
+                    }
+                    p = after;
+                }
+                batch = next;
+            }
+            objBatchPut(c, kept, many);
+        }
+        for (rest = &g_objDepot.rests; *rest;) {
+            ObjBlock* of = objBlockOf(tree, *rest);
+            if (of->unused == of->size) *rest = (*rest)->next; else rest = &(*rest)->next;
+        }
+        for (at = &g_objDepot.tiny; *at;) {
+            ObjBlock* of = objBlockOf(tree, *at);
+            if (of->unused == of->size) *at = *(void**)*at; else at = (void**)*at;
+        }
+        for (to = &g_objDepot.blocks; *to;) {
+            b = *to;
+            if (b->unused == b->size) { *to = b->next; free(b); } else to = &b->next;
+        }
+    }
+    fire_mutex_unlock(&g_objDepot.m);
+    return empty != 0;
+}
+#else
+ObjPool g_objPool;
 bool objPoolTrim(void) {
     ObjBlock* tree;
     ObjBlock* list;
@@ -19919,6 +20193,7 @@ bool objPoolTrim(void) {
     g_objPool.blocks = current;
     return empty != 0;
 }
+#endif
 #endif
 #ifdef FIRE_SLOTS
 SlotTable g_slots;

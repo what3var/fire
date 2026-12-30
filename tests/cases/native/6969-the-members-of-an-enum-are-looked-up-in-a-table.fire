@@ -1,0 +1,31 @@
+enum Color { Red, Green, Blue }
+enum Code { Low = -5, Zero = 0, Same = 0, High = 7000000000, Next }
+flag enum Mode { None = 0, Read = 1, Write = 2, All = 3 }
+class Any { public bool operator==(any other) { print("asked for " + other); return other!int == 1 } }
+class Bad { public bool operator==(any other) { throw new ArgumentException("no") } }
+
+print(Color.Name(0) + Color.Name(Color.Blue) + Color.Name(3) + Color.Name(-1))
+print(Color.IsDefined(2)); print(Color.IsDefined(3)); print(Color.IsDefined("Red")); print(Color.IsDefined(undefined))
+print(Color.Parse("Green")); print(Color.Parse("Green") + 0)
+try { print(Color.Parse("green")) } catch (ArgumentException e) { print(e.Message) }
+try { print(Color.Parse(undefined)) } catch (ArgumentException e) { print(e.Message) }
+
+// numbers that do not follow each other, two names of one number
+print(Code.Name(-5) + " " + Code.Name(0) + " " + Code.Name(7000000000) + " " + Code.Name(Code.Next) + " " + Code.Name(1))
+print(Code.Parse("Same")); print(Code.Parse("Next") + 0); print(Code.IsDefined(7000000001)); print(Code.IsDefined(-4))
+print(Mode.Name(3) + Mode.Name(4)); print(Mode.Parse("Write"))
+
+// other kinds of values: compared as `==` does it
+any f = 2.0
+print(Color.Name(f)); print(Color.IsDefined(f)); print(Color.IsDefined(2.5)); print(Color.Name(2.5))
+any c = 'a'
+print(Color.IsDefined(c)); print(Color.IsDefined(1m)); print(Color.IsDefined(true))
+print(Color.IsDefined(new Any())); print(Color.Name(new Any()))
+try { print(Color.IsDefined(new Bad())) } catch (ArgumentException e) { print(e.Message) }
+
+// from a number the compiler knows, and in a loop
+int sum = 0
+for (int i = -2; i < 6; i++) { if (Color.IsDefined(i)!bool) { sum += i; print(Color.Name(i)) } }
+print(sum)
+foreach (var x in Code.Values()) print(Code.Name(x))
+//# name: Name, Parse and IsDefined of an enum: every kind of value, numbers with gaps, two names of one number, an object with an operator==

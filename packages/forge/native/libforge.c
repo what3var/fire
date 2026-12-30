@@ -47382,7 +47382,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     const char* notObject;
     const char* dead;
     const char* ofParamCheck;
-    bool onlyAlive;
+    bool onlyAlive, ownFields;
     for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return NULL;
     if ((index = DirectFieldIndex(g, rc, name, from)) < 0) return NULL;
     unit = fgFieldRequiredUnit(rc, name);
@@ -47429,12 +47429,14 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
         return fcFmt(g->c, "if (FIRE_UNLIKELY(!%s(%s, %d, %s))) %s(%s, %s%s);", onlyAlive ? "fieldPutAlive" : "fieldPut", obj, fieldSlot, value, FieldFn(g, "sf", name), obj, value,
             FieldTail(g, name, from, "NULL"));
     }
-    /* (threads, a library: the helper is called at the place as well, so the direct store is worth its code only where it is a plain number - ui: +2 % of code, +17 % of compile time otherwise) */
-    if ((g->usesThreads || LibraryRole) && (!rawPut || checksThrow || nullable)) return NULL;
+    /* (threads, a library: the helper is called at the place as well, so the direct store is worth its code only where it is a plain number - ui: +2 % of code, +17 % of compile time otherwise -
+     * and where an object gets its first values: `this.x = x` in a constructor) */
+    ownFields = (from->kind == FK_Ctor || from->kind == FK_Init) && IsThis(obj) && !requiredType && (requiredArray == 0 || arrayKnown) && !*ofParamCheck;
+    if ((g->usesThreads || LibraryRole) && (!rawPut || checksThrow || nullable) && !ownFields) return NULL;
     store = checksThrow && g->usesExceptions ? fcFmt(g->c, "if (FIRE_LIKELY(!g_unwind.active)) %s", put) : put;
     tail = FieldTail(g, name, from, "NULL");
-    /* (a fire thread: the store may need a section and may move the value to the main program - the helper does it) */
-    probed = mayBeProbed || g->usesThreads ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s)) %s(%s, x%s); else ", g->usesThreads ? "g_isThread" : "", mayBeProbed && g->usesThreads ? " || " : "",
+    /* (a fire thread and an object of the globals: the store may need a section and may move the value to the main program - the helper does it) */
+    probed = mayBeProbed || g->usesThreads ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s%s%s)) %s(%s, x%s); else ", g->usesThreads ? fcFmt(g->c, "foreignObj(%s)", obj) : "", mayBeProbed && g->usesThreads ? " || " : "",
         mayBeProbed ? fcFmt(g->c, "(objAt(%s)->h.flags & 2)", obj) : "", FieldFn(g, "sf", name), obj, tail) : "";
     notObject = nullable ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Class)) %s(%s, x%s); else ", obj, FieldFn(g, "sf", name), obj, tail) : "";
     dead = objAlive && !nullable ? "" : fcFmt(g->c, "if (FIRE_UNLIKELY(!leafAlive(%s))) %s; else ", obj, DeadHolder(g, obj));
@@ -61686,6 +61688,93 @@ static FgStep xLiteralPart(FgSC* x) {
     d = 1; st->depth = 1; SetR(0, true);
     return fgStepJump(p[f->decoded.n - 1].addr, false);
 }
+
+/* The members of an enum in its helpers (`__enum_X`, parser.c EnumHelperClass): Name, Parse and IsDefined ask for one after the other -
+ * `if (p == constant) { return constant }` -, in C they are one look into a table (constAt and its kin, fire_rt.h). The first test looks for all of them and
+ * keeps the place in CA_, its `return` takes the value of that place, and where it finds none the code goes on behind the last one: the others are never reached. */
+#define FG_CHAIN_STEP 9
+typedef struct FgChain { const FgInstr* p; int count, end; int64_t first; bool texts, dense; } FgChain;   /* first: the first instruction's constant; dense: the numbers follow each other */
+static const FcConst* fgChainKey(const FgSC* x, const FgChain* c, int i) { return fgConst(x->chunk, c->p[i * FG_CHAIN_STEP + 1].a[0]); }
+static const FcConst* fgChainValue(const FgSC* x, const FgChain* c, int i) { return fgConst(x->chunk, c->p[i * FG_CHAIN_STEP + 6].a[0]); }
+/* `at`: which of the instructions of the first test this one is */
+static bool xChainAt(FgSC* x, int at, FgChain* c) {
+    static const int ops[FG_CHAIN_STEP] = { OP_LoadLocal, OP_LoadConst, OP_Eq, OP_ReleaseTemps, OP_JumpIfFalse, OP_EnterScope, OP_LoadConst, OP_Return, OP_ExitScope };
+    const FgInstr* p = f->decoded.p;
+    int n = f->decoded.n, start = n > 0 && p[0].op == OP_GuardLocal ? 1 : 0, i, k;
+    if (f->kind != FK_Static || start + at >= n || ins != &p[start + at] || !x->chunk->ownerClass || !fcStartsWith(x->chunk->ownerClass->name, "__enum_")) return false;
+    memset(c, 0, sizeof *c);
+    c->p = p + start;
+    c->dense = true;
+    for (i = 0; start + (i + 1) * FG_CHAIN_STEP < n; i++) {
+        const FgInstr* q = c->p + i * FG_CHAIN_STEP;
+        const FcConst* key;
+        const FcConst* value;
+        const FcConst* value0;
+        for (k = 0; k < FG_CHAIN_STEP && q[k].op == ops[k]; k++) { }
+        if (k < FG_CHAIN_STEP || q[0].a[0] != c->p[0].a[0] || q[0].a[1] != c->p[0].a[1] || q[4].a[0] != q[FG_CHAIN_STEP].addr) break;
+        key = fgConst(x->chunk, q[1].a[0]); value = fgConst(x->chunk, q[6].a[0]); value0 = fgConst(x->chunk, c->p[6].a[0]);
+        if (i == 0) { c->texts = key->kind == CK_String; c->first = c->texts ? 0 : key->i; }
+        if (key->kind != (c->texts ? CK_String : CK_Int) || value->kind != value0->kind) break;
+        if (!c->texts && (key->en != NULL || key->wide != 0 || UnitId(g, key->unit) != 0)) break;
+        if (value->kind == CK_Int ? value->en != value0->en || value->wide != 0 || UnitId(g, value->unit) != 0 || TypeOfConstant(g, value) != TypeOfConstant(g, value0)
+            : value->kind == CK_Bool ? value->i != value0->i : value->kind != CK_String) break;
+        if (!c->texts && key->i != (int64_t)((uint64_t)c->first + (uint64_t)i)) c->dense = false;
+    }
+    c->count = i;
+    c->end = c->p[i * FG_CHAIN_STEP].addr;
+    return c->count >= 3;
+}
+static const char* fgChainNumber(FgGen* gg, int64_t v) { return v == INT64_MIN ? "INT64_MIN" : fcFmt(gg->c, "%" PRId64 "LL", v); }
+/* the table of the texts or of the numbers (keys: what is asked for, else what is returned) */
+static const char* xChainTable(FgSC* x, const FgChain* c, bool keys) {
+    bool texts = (keys ? fgChainKey(x, c, 0) : fgChainValue(x, c, 0))->kind == CK_String;
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, texts ? "static const Str* const ct_[] = {" : "static const int64_t ct_[] = {");
+    for (i = 0; i < c->count; i++) {
+        const FcConst* v = keys ? fgChainKey(x, c, i) : fgChainValue(x, c, i);
+        fcBufFmt(&b, "%s%s", i ? ", " : "", texts ? StringConstant(g, v->s) : fgChainNumber(g, v->i));
+    }
+    fcBufStr(&b, "};");
+    return fcBufDone(g->c, &b);
+}
+static bool xLeftMayOverload(FgSC* x, const char* opMethod, int k);   /* (cppgenerator6.c) */
+static bool xChainTest(FgSC* x) {
+    FgChain c;
+    const char* table;
+    if (!xChainAt(x, 2, &c)) return false;
+    fcDictPut(f->scalars, "CA_", (void*)"int32_t");
+    table = c.texts || !c.dense ? fcFmt(g->c, "%s ", xChainTable(x, &c, true)) : "";
+    if (c.texts) E("{ %sCA_ = constAtText(%s, ct_, %d); }", table, SR(d - 2), c.count);
+    else if (IsScalar(d - 2) && BK(d - 2) == KindInt) E("{ %sCA_ = constAtNumber(%s, %s, %s, %d); }", table, SN(d - 2), fgChainNumber(g, c.first), c.dense ? "NULL" : "ct_", c.count);
+    else {
+        const char* v = IsScalar(d - 2) ? ScalarValueOf(g, BaseKindOfType(Ty(d - 2)), UnitOfType(Ty(d - 2)), ScalarName(g, f, st, d - 2)) : SR(d - 2);
+        bool overload = xLeftMayOverload(x, "operator==", d - 2) && UseOperator(g, "operator==");
+        E("{ %sCA_ = constAt(%s, %s, %s, %d, %s, %s); }", table, v, fgChainNumber(g, c.first), c.dense ? "NULL" : "ct_", c.count, overload ? OperatorWrapper(g, "operator==") : "NULL",
+            overload ? fcFmt(g->c, "&%s", OwnerList()) : "NULL");
+        if (overload) Check();
+    }
+    { const char* t = T(d - 2); E("%s = Bool(CA_ >= 0);", t); }
+    d--; SetR(d - 1, false); SetT(d - 1, TypeOf(KindBool, 0)); g->kindsKept = true;
+    return true;
+}
+/* the value a member gives: at the place CA_ */
+static bool xChainResult(FgSC* x) {
+    FgChain c;
+    const FcConst* v;
+    if (!xChainAt(x, 6, &c)) return false;
+    v = fgChainValue(x, &c, 0);
+    if (v->kind == CK_Bool) xPushConstant(x, v);
+    else if (v->kind == CK_String) {
+        E("{ %s %s = StrV(ct_[CA_]); }", xChainTable(x, &c, false), S(d));
+        SetR(d, true); SetT(d, TypeOf(KindStr, 0));
+    }
+    else {
+        E("{ %s %s = %s; }", xChainTable(x, &c, false), S(d), v->en ? fcFmt(g->c, "EnumV(ct_[CA_], %s)", EnumC(g, EnumIndex(g, v->en))) : "Int(ct_[CA_])");
+        SetR(d, false); SetT(d, TypeOfConstant(g, v));
+    }
+    return true;
+}
 static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, FgFlow* fst, FcBuf* fsb, FcDict* flocals) {
     /* (positional: the names of the fields are the macros of the step) */
     FgSC xs = { gg, ff, fchunk, fins, fst, fsb, flocals, 0, NULL, -1 };
@@ -61783,6 +61872,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
 
     switch (ins->op) {
         case OP_LoadConst:
+            if (xChainResult(x)) { d++; return Next(); }
             xPushConstant(x, fgConst(x->chunk, ins->a[0]));
             d++; return Next();
         case OP_Pop:
@@ -63686,7 +63776,7 @@ static FgStep StepCore2(FgSC* x) {
             if (SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 1)) { const char* nx = SN(d - 1); SetScalar(d - 1, Ty(d - 1), fcFmt(g->c, "(FireInt)~%s", nx)); return Next(); }
             if (SlotScalars() && IsScalar(d - 1) && K(d - 1) == KindWord) { const char* wx = SW(d - 1); SetScalar(d - 1, Ty(d - 1), fcFmt(g->c, "(FireWord)~%s", wx)); return Next(); }
             return xUnary(x, "bitNot");
-        case OP_Eq: Need(2); return xTypedCompare(x, "==") ? Next() : xCompare(x, "opEqV", false, "operator==");
+        case OP_Eq: Need(2); return xChainTest(x) || xTypedCompare(x, "==") ? Next() : xCompare(x, "opEqV", false, "operator==");
         case OP_NotEq: Need(2); return xTypedCompare(x, "!=") ? Next() : xCompare(x, "opNeV", false, "operator!=");
         case OP_EqCase: return xCaseCompare(x);
         case OP_AndRight: case OP_OrRight: {
@@ -63735,20 +63825,23 @@ static FgStep StepCore2(FgSC* x) {
             res.extra[0].addr = target; res.extra[0].state = exitState; res.extraCount = 1;
             return res;
         }
-        case OP_JumpIfFalse:
+        case OP_JumpIfFalse: {
+            FgChain chain;
+            int target = xChainAt(x, 4, &chain) ? chain.end : ins->a[0];   /* (the members of an enum: behind the last one) */
             Need(1);
             if (st->scalar != 0) MaterializeAll(g, f, st, &e, d - 1, -1);
             if (g->topConst != 0) {   /* (a condition that is known: one way only) */
-                if (g->topConst == 2) E("goto L%d;", ins->a[0]);
+                if (g->topConst == 2) E("goto L%d;", target);
                 d--; st->depth = d; g->kindsKept = true;
-                if (g->topConst == 2) return fgStepJump(ins->a[0], false);
+                if (g->topConst == 2) return fgStepJump(target, false);
                 return Next();
             }
-            if (IsScalar(d - 1) && BK(d - 1) == KindBool) E("if (!%s) goto L%d;", SB(d - 1), ins->a[0]);
-            else if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), ins->a[0]);
-            else xJumpOnCondition(x, S(d - 1), false, false, ins->a[0]);
+            if (IsScalar(d - 1) && BK(d - 1) == KindBool) E("if (!%s) goto L%d;", SB(d - 1), target);
+            else if (K(d - 1) == KindBool) E("if (!%s.i) goto L%d;", S(d - 1), target);
+            else xJumpOnCondition(x, S(d - 1), false, false, target);
             d--; st->depth = d; g->kindsKept = true;
-            return fgStepJump(ins->a[0], true);
+            return fgStepJump(target, true);
+        }
         case OP_JumpIfFalsePeek:
             Need(1);
             if (g->topConst != 0) {
