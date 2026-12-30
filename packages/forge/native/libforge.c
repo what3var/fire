@@ -44291,6 +44291,8 @@ struct FgGen {
     FcDict* condCache;          /* text -> FgCond* */
     FcDict* instances;          /* FcRtClass* -> FcList of FgClassInfo*: InstancesOf, for instancesAt classes of classList */
     int instancesAt;
+    FcDict* openMethods;        /* "class\x01method\x01argc" -> FgFound*: OpenCall */
+    FcDict* openCalls;          /* the name of the function -> FgOpenCall*: OpenCall */
     FcDict* standAlone;         /* an import and all of them -> 1/2: NativesStandAlone (no/yes) */
     FcDict* nativeImportOf;     /* native -> import key */
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */
@@ -47411,19 +47413,20 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
 }
 
 static int OwnMethodIdKind(const char* name, int argc);
-/* The one method `name(argc)` every object an `rc` can be runs; NULL when there is none, several, an access check, an ownership method or the threads need the dispatcher. */
+/* The one method `name(argc)` every object an `rc` can be runs; NULL when there is none, several, an access check, an ownership method or an actor needs the
+ * dispatcher. With threads the call needs a way around it (cppgenerator7.c xAwayTest): a thread that calls a method of an object of the globals takes the dispatcher. */
 static FcProto* DirectMethod(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFunc* from) {
     bool restricted;
     FcProto* proto = NULL;
     FcList* inst;
     int i;
-    if (LibraryRole || g->openWorld || g->usesThreads || g->usesActors || OwnMethodIdKind(name, argc) != 0) return NULL;
+    if (LibraryRole || g->openWorld || OwnMethodIdKind(name, argc) != 0) return NULL;
     restricted = RestrictedMethodName(g, name);
     inst = InstancesOf(g, rc);
     for (i = 0; i < inst->count; i++) {
         FgClassInfo* c = (FgClassInfo*)inst->items[i];
         FgFound found;
-        if (FG_OVERLOADED(c->rc, name, argc)) return NULL;
+        if (c->rc->isActor || FG_OVERLOADED(c->rc, name, argc)) return NULL;
         found = FG_FIND(c->rc, name, argc);
         if (!found.proto || found.proto->isStatic || (proto && proto != found.proto)) return NULL;
         if (restricted && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access)) return NULL;
@@ -47438,11 +47441,90 @@ static FcProto* DirectMethod(FgGen* g, const FcRtClass* rc, const char* name, in
 static FcProto* GuardedMethod(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFunc* from, const char* recv, const char** guard) {
     FgFound found;
     FgClassInfo* cls = (FgClassInfo*)fcDictGet(g->classes, rc->name);
-    if (LibraryRole || !g->openWorld || !cls || g->usesActors || OwnMethodIdKind(name, argc) != 0 || FG_OVERLOADED(rc, name, argc)) return NULL;
+    if (LibraryRole || !g->openWorld || !cls || rc->isActor || OwnMethodIdKind(name, argc) != 0 || FG_OVERLOADED(rc, name, argc)) return NULL;
     found = FG_FIND(rc, name, argc);
     if (!found.proto || found.proto->isStatic || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
     *guard = fcFmt(g->c, "%sleafAlive(%s) && objAt(%s)->cls == %s && ", g->usesThreads ? "!g_isThread && " : "", recv, recv, ClassIdExpr(g, cls));
     return found.proto;
+}
+
+static const char* OwnLocal(FgGen* g, const char* clsExpr);
+static const char* OwnRangeTest(FgGen* g, const char* k);
+static bool ForeignPrivate(FgGen* g, const FcProto* p);
+/* (OpenCall: what the classes of this module - `own` - or just `rc` run) */
+static FgFound OpenMethodOf(FgGen* g, const FcRtClass* rc, bool own, const char* name, int argc) {
+    static const FgFound none = {0};
+    FgFound one = {0};
+    FC_DICT_EACH(g->program->program->classes, e) {
+        const FcRtClass* c = (const FcRtClass*)e->value;
+        FgFound found;
+        if (own ? !ClassIs(c, rc->name) || (Modular && !IsOwnClass(g, c)) : c != rc) continue;
+        if (c->isActor || FG_OVERLOADED(c, name, argc) || !VisibleMember(g, c, name, argc)) return none;
+        found = FG_FIND(c, name, argc);
+        if (!found.proto || found.proto->isStatic || (one.proto && one.proto != found.proto)) return none;
+        one = found;
+    }
+    return one.proto && (one.proto->paramCount != argc || one.proto->refMask != 0 || ForeignPrivate(g, one.proto)) ? none : one;
+}
+/* A call by name in code that others extend (a library; a program with linkage shared) finds the same method on nearly every object: the one that all classes known here
+ * run - an object of a class of this module, a comparison with the numbers of its classes, for they stand in a row -, or that of just the class `rc`, where another
+ * module has it (`List`). A class derived elsewhere may override it, also a private one: its objects are none of these. The function that asks this first and is the
+ * dispatcher otherwise (one for all places, with the arguments of the dispatcher: a test at each place made the code of the ui library 8 % larger); NULL: the
+ * dispatcher alone. */
+struct FgOpenCall { const char* fn; const char* name; int argc; const char* target; const FcRtClass* rc; bool own, readsOnly; };
+static const char* OpenCall(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFunc* from) {
+    bool own = !Modular || IsOwnClass(g, rc);
+    const char* key;
+    const char* fn;
+    FgFound* found;
+    FgFunc* target;
+    if (!(LibraryRole || g->openWorld) || g->plugin || OwnMethodIdKind(name, argc) != 0) return NULL;
+    key = fcFmt(FG_TMP, "%s\x01%s\x01%d", rc->name, name, argc);
+    if (!(found = (FgFound*)fcDictGet(g->openMethods, key))) {   /* (the classes of the program stand: looked for once) */
+        FgFound one = OpenMethodOf(g, rc, own, name, argc);
+        fgPermIn(g);
+        found = (FgFound*)fcAlloc(g->c, sizeof *found);
+        *found = one;
+        fcDictPut(g->openMethods, fcStr(g->c, key), found);
+        fgPermOut(g);
+    }
+    if (!found->proto || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found->declaring, found->access))) return NULL;
+    target = GetFunc(g, found->proto, FK_Method, 0);
+    fn = fcFmt(FG_TMP, "%so%s%s%s", Px, target->name, own ? "" : "_", own ? "" : Mangle(g, rc->name));
+    if (!fcDictHas(g->openCalls, fn)) {
+        struct FgOpenCall* x;
+        if (!own) RegisterClass(g, rc->name);
+        fgPermIn(g);
+        x = (struct FgOpenCall*)fcAlloc(g->c, sizeof *x);
+        x->fn = fcStr(g->c, fn); x->name = fcStr(g->c, name); x->argc = argc; x->target = fcStr(g->c, target->name); x->readsOnly = found->proto->readsOnly;
+        x->rc = rc; x->own = own;
+        fcDictPut(g->openCalls, x->fn, x);
+        fgPermOut(g);
+    }
+    return ((struct FgOpenCall*)fcDictGet(g->openCalls, fn))->fn;
+}
+static const char* DispatcherParams(FgGen* g, const char* name, int argc);
+static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller);
+/* the functions of OpenCall: their prototypes, their code */
+static const char* OpenCallPrototypes(FgGen* g) {
+    FcBuf sb = {0};
+    fcBufStr(&sb, "");
+    FC_DICT_EACH(g->openCalls, e) {
+        const struct FgOpenCall* x = (const struct FgOpenCall*)e->value;
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static Value %s(%s);\n", x->fn, DispatcherParams(g, x->name, x->argc));
+    }
+    return fcBufDone(g->c, &sb);
+}
+static const char* OpenCallCode(FgGen* g, const struct FgOpenCall* x) {
+    const char* cls = "objLive(self)->cls";
+    const char* test = !x->own ? fcFmt(g->c, "%s == %s", cls, ClassIdExpr(g, RegisterClass(g, x->rc->name))) : Modular ? OwnRangeTest(g, OwnLocal(g, cls)) : fcFmt(g->c, "%s < FIRE_PROG_END", cls);
+    FcBuf args = {0};
+    int i;
+    fcBufStr(&args, "");
+    for (i = 0; i < x->argc; i++) fcBufFmt(&args, ", a%d", i);
+    return fcFmt(g->c, "FIRE_MAYBE_UNUSED static Value %s(%s)\n{\n    if (FIRE_LIKELY(self.kind == K_Class && leafAlive(self) && %s)%s) return %s(self%s);\n    return %s(self%s%s);\n}\n",
+        x->fn, DispatcherParams(g, x->name, x->argc), test, g->usesThreads && !x->readsOnly ? " && !(FIRE_UNLIKELY(g_isThread) && callsGlobals(self))" : "",
+        x->target, args.p, CallFn(g, x->name, x->argc, "call_"), args.p, DispatchTail(g, x->name, x->argc, "list", "caller"));
 }
 
 /* What a probe can watch, as far as the code says */
@@ -49985,7 +50067,8 @@ static const char* Run(FgGen* g) {
         idispatchers = fgSortedIDispatch(g);
         for (i = 0; i < idispatchers->count; i++) { FgIDisp* x = (FgIDisp*)idispatchers->items[i]; fcListAdd(g->c, dispatcherCode, (void*)InterfaceDispatcher(g, x->iface, x->name, x->argc)); }
         FC_DICT_EACH(g->overloadSelectors, e) fcListAdd(g->c, selectorCode, (void*)SelectorFunction(g, (FgSelector*)e->value));
-    FC_DICT_EACH(g->exactCalls, e) fcListAdd(g->c, selectorCode, (void*)ExactDispatcher(g, (const FgExactCall*)e->value));
+        FC_DICT_EACH(g->exactCalls, e) fcListAdd(g->c, selectorCode, (void*)ExactDispatcher(g, (const FgExactCall*)e->value));
+        FC_DICT_EACH(g->openCalls, e) fcListAdd(g->c, selectorCode, (void*)OpenCallCode(g, (const struct FgOpenCall*)e->value));
         targTables = TArgTables(g, true);
         isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
         for (i = 0; i < isOfTypes->count; i++) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sbool isof_%s(Value v);\n", HelperStorage, Mangle(g, (const char*)isOfTypes->items[i]));
@@ -50031,7 +50114,8 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "\n");
 
         FC_DICT_EACH(g->overloadSelectors, e) fcBufFmt(&sb, "%s;\n", SelectorSignature(g, (FgSelector*)e->value));
-    FC_DICT_EACH(g->exactCalls, e) fcBufStr(&sb, ExactPrototypes(g, (const FgExactCall*)e->value));
+        FC_DICT_EACH(g->exactCalls, e) fcBufStr(&sb, ExactPrototypes(g, (const FgExactCall*)e->value));
+        fcBufStr(&sb, OpenCallPrototypes(g));
         fcBufStr(&sb, OverloadClassFunctions(g, true));
         fcBufStr(&sb, "\n");
 
@@ -50595,14 +50679,18 @@ static bool DispatchHasCaller(FgGen* g, const char* name) {
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller) {
     return fcFmt(g->c, "%s%s", DispatchNeedsList(g, name, argc) ? fcFmt(g->c, ", %s", list) : "", DispatchHasCaller(g, name) ? fcFmt(g->c, ", %s", caller) : "");
 }
-static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix) {
+/* `Value self, Value a0, ..., OwnList* list, uint32_t caller` */
+static const char* DispatcherParams(FgGen* g, const char* name, int argc) {
     FcList* ps = fcListNew(g->c);
     int i;
     fcListAdd(g->c, ps, (void*)"Value self");
     for (i = 0; i < argc; i++) fcListAdd(g->c, ps, (void*)fcFmt(g->c, "Value a%d", i));
     if (DispatchNeedsList(g, name, argc)) fcListAdd(g->c, ps, (void*)"OwnList* list");
     if (DispatchHasCaller(g, name)) fcListAdd(g->c, ps, (void*)"uint32_t caller");
-    return fcFmt(g->c, "FIRE_MAYBE_UNUSED %sValue %s(%s)", streq0(prefix, "call_") ? HelperStorage : "static ", CallFn(g, name, argc, prefix), fgJoin(g->c, ps, ", "));
+    return fgJoin(g->c, ps, ", ");
+}
+static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix) {
+    return fcFmt(g->c, "FIRE_MAYBE_UNUSED %sValue %s(%s)", streq0(prefix, "call_") ? HelperStorage : "static ", CallFn(g, name, argc, prefix), DispatcherParams(g, name, argc));
 }
 
 static FcList* fgArgNames(FgGen* g, int argc, const char* fallback) {
@@ -51565,6 +51653,20 @@ static const char* IndexHelpers(FgGen* g) {
     fcBufStr(&sb, "    return arrayGetQ(a, i);\n");
     fcBufStr(&sb, "}\n");
     fcBufFmt(&sb, "%sValue %saset_g%s(Value a, Value i, Value v, OwnList* list) {\n", quick && !g->usesThreads ? HelperStorage : HelperInline, Px, quick && !g->usesThreads ? "s" : "");
+    /* (threads: an array of Values at the place too - not embedded: every store of the program would grow by it -, but for a thread's store into an array of the globals) */
+    if (quick && g->usesThreads)
+        fcBufStr(&sb, "    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {\n"
+                      "        Arr* arr_ = arrOf(a);\n"
+                      "        if (FIRE_LIKELY((uint64_t)i.i < arr_->length && !arr_->typed && !((FIRE_FLAGS_READ(&arr_->h) & 64) && FIRE_DOM_THREAD))) {\n"
+                      "            Value* items_ = (Value*)((char*)arr_ + FIRE_HDR(Arr));\n"
+                      "            Value old_ = items_[i.i];\n"
+                      "            items_[i.i] = v;\n"
+                      "            FIRE_DOM_STORE(&arr_->h, v);\n"
+                      "            FIRE_ARR_RETAIN(arr_, v);\n"
+                      "            releaseQ(old_);\n"
+                      "            return v;\n"
+                      "        }\n"
+                      "    }\n");
     if (g->usesThreads) fcBufStr(&sb, "    bool ss_ = sectionScopeEnterV(a);\n    if (FIRE_UNLIKELY(g_isThread) && sharedValue(a) && !toMainHolder(a, &v, \"An element of an array of the globals\")) { sectionScopeExit(ss_); return v; }\n");
     if (fgHasNameArgc(g, g->dispatchers, "SetIndex", 2))
     {
@@ -52514,7 +52616,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcList* regionsSorted;
     FcList* members;
     FcBuf pre = {0};
-    size_t guardAt, guardLen;   /* (the guard of the stack in `pre`: a frame of the trace brings its own) */
+    size_t guardAt, guardsLen;   /* (the guards in `pre` a function without a frame of its own does without: gen/trace.c TraceRare) */
     FcBuf decl = {0};
     FcBuf post = {0};
     FcBuf sb = {0};
@@ -52722,9 +52824,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
      * not without the stack guard (`--stack-guard off`, Performance: FcLinked.noStackGuard - a pending OutOfMemoryException waits for a safe point then) */
     guardAt = pre.len;
     if (!fgIsTop(f) && !g->program->noStackGuard) fcBufFmt(&pre, "    FIRE_STACK_GUARD(%s);\n", UndefReturnOf(f->cabi));
-    guardLen = pre.len - guardAt;
     if (!fgIsTop(f) && g->usesThreads) fcBufFmt(&pre, "    FIRE_POLL_GUARD(%s);\n", UndefReturnOf(f->cabi));
     if (!fgIsTop(f) && g->usesThreads && fgHasSelf(f) && f->kind == FK_Method) fcBufFmt(&pre, "    FIRE_SELF_GUARD(self, %s);\n", UndefReturnOf(f->cabi));
+    guardsLen = pre.len - guardAt;
     if (f->kind == FK_Lambda) {
         uint64_t copyMask = f->proto ? f->proto->captureCopyMask : 0, movedMask = f->proto ? f->proto->captureMovedMask : 0;
         if (framed) fgMemberAdd(g, members, "Value", "self", "lamOn(lam)"); else fcBufStr(&decl, "    Value self = lamOn(lam); (void)self;\n");
@@ -52884,7 +52986,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             fcBufStr(&head, "");
             fcBufPut(&head, pre.p, pre.len); fcBufPut(&head, decl.p, decl.len); fcBufPut(&head, post.p, post.len);
             if (TraceRare(g, f, head.p, &f->root->code, &f->root->tail, &calls)) {   /* (the frame where something can throw, gen/trace.c) */
-                if (guardLen) { memmove(pre.p + guardAt, pre.p + guardAt + guardLen, pre.len - guardAt - guardLen + 1); pre.len -= guardLen; }
+                if (guardsLen) { memmove(pre.p + guardAt, pre.p + guardAt + guardsLen, pre.len - guardAt - guardsLen + 1); pre.len -= guardsLen; }
                 if (calls) {
                     fcBufStr(&sb, TraceTable(g, f, traceFiles));
                     fcBufStr(&decl, "    FireTFrame TF; Value tfv_; bool tfb_; (void)tfv_; (void)tfb_;\n");
@@ -58593,7 +58695,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
  * A small function whose code calls nothing but what cannot throw and, on its rare paths, helpers of the runtime that can - the `add` behind the sum of two ints, the
  * DestroyedException of `this`, the check of a parameter that failed - keeps no frame: each of these calls pushes it, stores the line, calls and takes it off again. The
  * trace is the same. It needs no guard of the stack at its entry either: it enters no fire function, and what a helper enters (an operator of a class) comes after the guard
- * in front of the helper. Not with threads: there a function's entry is a safe point, and to look at an object may end a wait. */
+ * in front of the helper. With threads its entry is no safe point: it has no loop (pollLoop is no quiet name) and enters no fire function, so the next one is near. */
 typedef struct FgRareCall { const char* name; bool cond; } FgRareCall;
 static const FgRareCall fgRareCalls[] = {
     { "add", false }, { "sub", false }, { "mul", false }, { "divide", false }, { "modulo", false }, { "destroyedError", false }, { "guardSlotV", false }, { "guardKind", false },
@@ -58601,7 +58703,7 @@ static const FgRareCall fgRareCalls[] = {
 /* (what never throws, runs no fire code and looks at no frame - besides the names of TraceCannotThrow) */
 static bool fgTrQuiet(const char* p, size_t n) {
     static const char* const quiet[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "Char", "WordV", "EnumV", "StrV", "FIRE_LIKELY", "FIRE_UNLIKELY", "FIRE_UW", "FIRE_UWR",
-        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "objLive", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain" };
+        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "objLive", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain", "FIRE_POLL_GUARD", "FIRE_SELF_GUARD", "fieldTaken", "FIRE_FLAGS_READ" };
     size_t k;
     for (k = 0; k < sizeof quiet / sizeof quiet[0]; k++) if (strlen(quiet[k]) == n && memcmp(quiet[k], p, n) == 0) return true;
     return false;
@@ -58708,7 +58810,7 @@ static bool TraceRareCalls(FgGen* g, FgFunc* f, const char* code, FcBuf* out, in
 static bool TraceRare(FgGen* g, FgFunc* f, const char* head, FcBuf* code, FcBuf* tail, bool* framed) {
     int none = 0, calls = 0;
     FcBuf a = {0}, b = {0};
-    if (g->usesThreads || g->program->optimize != 0 || fgIsTop(f) || f->chunk->len > 160) return false;
+    if (g->program->optimize != 0 || fgIsTop(f) || f->chunk->len > 160) return false;
     if (!TraceRareCalls(g, f, head, NULL, &none) || none != 0) return false;
     if (!TraceRareCalls(g, f, code->p ? code->p : "", NULL, &calls) || !TraceRareCalls(g, f, tail->p ? tail->p : "", NULL, &calls) || calls > 8) return false;
     *framed = calls > 0;
@@ -64464,6 +64566,28 @@ static const char* xSpecCall(FgSpecCallCtx* c, int n) {
     ccall = fcFmt(g->c, "%s(%s%s)", CName(g, sc->callee), c->hrecv, c->cSpecArgs[n]);
     return sabi->retType == 0 ? ccall : ScalarValueOf(g, BaseKindOfType(sabi->retType), UnitOfType(sabi->retType), ccall);
 }
+/* With threads, a method called at the place (DirectMethod): a fire thread that calls one of an object of the globals goes through the dispatcher, which takes the call
+ * to the main program. The test, the call, the call as what stands in front of an `if` or a block - "" where every thread runs the method itself. */
+static const char* xAwayTest(FgSC* x, const char* recv) { return fcFmt(g->c, "FIRE_UNLIKELY(g_isThread) && callsGlobals(%s)", recv); }
+static const char* xAwayCall(FgSC* x, const char* method, int argc, const char* recv) {
+    FcBuf args = {0};
+    int i;
+    xAddDispatcher(x, method, argc);
+    fcBufStr(&args, "");
+    for (i = d - argc; i < d; i++)
+        fcBufFmt(&args, ", %s", IsScalar(i) ? ScalarValueOf(g, BaseKindOfType(Ty(i)), UnitOfType(Ty(i)), ScalarName(g, f, st, i)) : SR(i));
+    return fcFmt(g->c, "%s(%s%s%s)", CallFn(g, method, argc, "call_"), recv, fcBufDone(g->c, &args),
+        DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", OwnerList()) : "", CallerId(g, f)));
+}
+static const char* xAwayFirst(FgSC* x, const FcProto* proto, const char* method, int argc, const char* recv, const char* target) {
+    return !g->usesThreads || proto->readsOnly ? "" : fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, recv), target, xAwayCall(x, method, argc, recv));
+}
+/* ... and in front of the number `call` gives */
+static const char* xAwayNumber(FgSC* x, const FcProto* proto, const char* method, int argc, const char* recv, int type, const char* call) {
+    return !g->usesThreads || proto->readsOnly ? call
+        : fcFmt(g->c, "(%s) ? %s : (%s)", xAwayTest(x, recv), CNumberOf(g, type, fcFmt(g->c, "(%s)", xAwayCall(x, method, argc, recv))), call);
+}
+
 static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcProto* directProto, FgFunc* target, FcList* specCalls, int64_t mask) {
     int n = specCalls->count, i, known = -1, hinted = -1, exactSpec = -1, resultType;
     const char* exact;
@@ -64474,6 +64598,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
     const char* hargs;
     const char* hslot;
     const char* hnotObject;
+    const char* away;
     const char* callReceiverArgs = NULL;
     const char* copyTest;
     const char* copyCall = "";
@@ -64515,8 +64640,8 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
             const char* kcall;
             E("if (FIRE_UNLIKELY(!leafAlive(self))) %s", xThrower(x, "destroyedError(self);"));
             kcall = fcFmt(g->c, "%s(self%s)", CName(g, kc->callee), cSpecArgs[known]);
-            if (kabi->retType != 0) SetScalar(slot, kabi->retType, kcall);
-            else { E("%s = %s;", T(slot), kcall); SetR(slot, false); SetT(slot, ReturnType(g, kc->callee)); }
+            if (kabi->retType != 0) SetScalar(slot, kabi->retType, xAwayNumber(x, directProto, method, argc, "self", kabi->retType, kcall));
+            else { const char* away = xAwayFirst(x, directProto, method, argc, "self", T(slot)); E("%s%s = %s;", away, T(slot), kcall); SetR(slot, false); SetT(slot, ReturnType(g, kc->callee)); }
             ArgsAfter(argc, mask, S(slot));
             Check();
             d = slot + 1; return Next();
@@ -64541,6 +64666,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
     else if (copy && !*copyTest) fcBufStr(&chain, copyCall); else fcBufFmt(&chain, "%s(%s)", target->name, hargs);
     hslot = T(slot);
     hnotObject = IsNullable(Ty(slot)) ? fcFmt(g->c, "if (FIRE_UNLIKELY(%s.kind != K_Class)) %s = missingMethod(%s, %s, %d); else ", hrecv, hslot, hrecv, CString(g, method), argc) : "";
+    away = xAwayFirst(x, directProto, method, argc, hrecv, hslot);
     if (mask == 0 && f->chunk->receiverOffsets) {
         for (i = 0; i < f->chunk->receiverOffsets->count; i++) if (FC_VALI(f->chunk->receiverOffsets->items[i]) == ins->addr) callReceiverArgs = (const char*)f->chunk->receiverTexts->items[i];
     }
@@ -64563,14 +64689,14 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
                 if (cSpecArgs[hinted] && (hintedAbi = CAbiOf(g, hc->callee)) != NULL && hintedAbi->retType != 0) {
                     E("%sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s;", hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc));
                     Check();
-                    SetScalar(slot, hintedAbi->retType, fcFmt(g->c, "(%s%s) ? %s(%s%s) : %s", hc->condition, definedTests[hinted], CName(g, hc->callee), hrecv, cSpecArgs[hinted], CNumberOf(g, hintedAbi->retType, fcFmt(g->c, "(%s)", checkedGeneric))));
+                    SetScalar(slot, hintedAbi->retType, xAwayNumber(x, directProto, method, argc, hrecv, hintedAbi->retType, fcFmt(g->c, "(%s%s) ? %s(%s%s) : %s", hc->condition, definedTests[hinted], CName(g, hc->callee), hrecv, cSpecArgs[hinted], CNumberOf(g, hintedAbi->retType, fcFmt(g->c, "(%s)", checkedGeneric)))));
                     ArgsAfter(argc, mask, S(slot));
                     Check();
                     d = slot + 1; return Next();
                 }
                 if (typed) {
                     const char* call = xSpecCall(&sctx, hinted);
-                    E("{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = (%s%s) ? %s : %s; }", hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc), hslot, hc->condition, definedTests[hinted], call, checkedGeneric);
+                    E("%s{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = (%s%s) ? %s : %s; }", away, hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc), hslot, hc->condition, definedTests[hinted], call, checkedGeneric);
                     ArgsAfter(argc, mask, S(slot));
                     Check();
                     AdoptResult(slot, hintedType);
@@ -64585,6 +64711,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
         FgFunc* here = !exact ? (hinted >= 0 ? ((FgHandSpec*)specCalls->items[hinted])->callee : copy) : exactSpec >= 0 ? ((FgHandSpec*)specCalls->items[exactSpec])->callee : copy;
         const char* add = mask == 0 && argc == 1 && here && (here == copy || cSpecArgs[exact ? exactSpec : hinted]) ? RawAddHere(g, here, hrecv, here == copy ? S(d - 1) : cSpecArgs[exact ? exactSpec : hinted] + 2) : NULL;
         const char* test = exact || !add ? "" : here == copy ? copyTest : ((FgHandSpec*)specCalls->items[hinted])->condition;
+        if (*away) ES(away);
         if (add) E("if (FIRE_LIKELY(%s%sleafAlive(%s)%s%s && %s)) %s = Undef();", IsNullable(Ty(slot)) ? fcFmt(g->c, "%s.kind == K_Class" , hrecv) : "", IsNullable(Ty(slot)) ? " && " : "", hrecv, *test ? " && " : "", test, add, hslot);
         E("%s{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = %s; }", add ? "else " : "", hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc), hslot, fcBufDone(g->c, &chain));
     }
@@ -64675,7 +64802,8 @@ static FgStep xCallMethod(FgSC* x) {
     if ((methodNames = xNamesBefore(x)) != NULL) return xCallMethodNamed(x, method, argc, slot, methodNames);
     if ((ownMethodId = OwnMethodId(method, argc)) != NULL && !AnyClassHasMethod(g, method, argc)) return xCallOwnMethod(x, method, argc, slot, ownMethodId);
     for (i = 0; i < (argc < 16 ? argc : 16); i++) if (((ArgMask() >> (4 * i)) & 15) == 3) passesAddresses = true;
-    if (ObjSlot(slot) && !passesAddresses && !reflected && (directProto = DirectMethod(g, ObjClass(g, Ty(slot)), method, argc, f)) != NULL) {
+    if (ObjSlot(slot) && !passesAddresses && !reflected && (directProto = DirectMethod(g, ObjClass(g, Ty(slot)), method, argc, f)) != NULL
+        && (!g->usesThreads || (directProto->refMask == 0 && directProto->paramCount == argc))) {   /* (threads: what a thread hands to the dispatcher is what the method gets) */
         FgFunc* target = GetFunc(g, directProto, FK_Method, 0);
         const char* specCondition = NULL;
         FgFunc* callee = directProto->specializations ? target : Specialize(g, f, ins, target, d - argc, argc, xSlotS, xSlotTy, x, &specCondition);
@@ -64707,8 +64835,8 @@ static FgStep xCallMethod(FgSC* x) {
             fcListAdd(g->c, all, (void*)self);
             for (i = 0; i < margs->count; i++) fcListAdd(g->c, all, margs->items[i]);
             mcall = fcFmt(g->c, "%s(%s)", CName(g, callee), fgJoin(g->c, all, ", "));
-            if (mabi->retType != 0) SetScalar(slot, mabi->retType, mcall);
-            else { E("%s = %s;", S(slot), mcall); SetR(slot, false); }
+            if (mabi->retType != 0) SetScalar(slot, mabi->retType, xAwayNumber(x, directProto, method, argc, self, mabi->retType, mcall));
+            else { const char* away = xAwayFirst(x, directProto, method, argc, self, S(slot)); E("%s%s = %s;", away, S(slot), mcall); SetR(slot, false); }
             Check();
             if (mabi->retType == 0) AdoptResult(slot, ReturnType(g, callee));
             d = slot + 1; return Next();
@@ -64740,7 +64868,7 @@ static FgStep xCallMethod(FgSC* x) {
             if (copy && !*copyTest && CAbiOf(g, copy)->retType != 0 && SlotScalars() && !*dpre) {   /* (a number out of a call with numbers) */
                 if (*notObjectRead) { E("if (%s) %s = missingMethod(%s, %s, %d);", notObjectRead, S(slot), recv, CString(g, method), argc); Check(); }
                 E("if (FIRE_UNLIKELY(!leafAlive(%s))) %s", recv, xThrower(x, fcFmt(g->c, "%s;", DeadReceiver(g, recv, method, argc))));
-                SetScalar(slot, CAbiOf(g, copy)->retType, copyCall);
+                SetScalar(slot, CAbiOf(g, copy)->retType, xAwayNumber(x, directProto, method, argc, recv, CAbiOf(g, copy)->retType, copyCall));
                 Check();
                 d = slot + 1; return Next();
             }
@@ -64748,7 +64876,7 @@ static FgStep xCallMethod(FgSC* x) {
                 : specCondition ? fcFmt(g->c, "(%s) ? %s(%s) : %s(%s)", specCondition, callee->name, methodArgs, target->name, methodArgs) : fcFmt(g->c, "%s(%s)", callee->name, methodArgs);
             rslot = T(slot);
             notObject = *notObjectRead ? fcFmt(g->c, "if (%s) %s = missingMethod(%s, %s, %d); else ", notObjectRead, rslot, recv, CString(g, method), argc) : "";
-            E("{ %s%sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = %s; }", dpre, notObject, recv, rslot, DeadReceiver(g, recv, method, argc), rslot, methodCall);
+            E("%s{ %s%sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = %s; }", xAwayFirst(x, directProto, method, argc, recv, rslot), dpre, notObject, recv, rslot, DeadReceiver(g, recv, method, argc), rslot, methodCall);
             ArgsAfter(argc, mask, S(slot));
             Check();
             AdoptResult(slot, copy && !*copyTest ? ReturnType(g, copy) : copy ? JoinTypes(ReturnType(g, copy), ReturnType(g, target))
@@ -64895,7 +65023,8 @@ static FgStep xCallMethod(FgSC* x) {
     }
     else {
         const char* dispatchArgs = fcFmt(g->c, "%s%s%s", SR(slot), Args(d - argc, argc), extra);
-        E("%s = %s(%s);", T(slot), CallFn(g, method, argc, "call_"), dispatchArgs);
+        const char* open = ObjSlot(slot) && !passesAddresses && !reflected ? OpenCall(g, ObjClass(g, Ty(slot)), method, argc, f) : NULL;
+        E("%s = %s(%s);", T(slot), open ? open : CallFn(g, method, argc, "call_"), dispatchArgs);
     }
     ArgsAfter(argc, dmask, S(slot));
     Check();
@@ -65670,6 +65799,9 @@ static bool xArrayGetBuffer(FgSC* x, FgStep* r) {
     }
     d--; SetR(d - 1, false); SetT(d - 1, TypeOf(wordsGet ? KindWord : KindInt, 0) | (wordsGet ? 0 : NarrowBit)); g->kindsKept = true; *r = Next(); return true;
 }
+/* (threads: behind the tests of a store at the place, `ra_` the array - a fire thread stores into an array of the globals through the helper: in a section, and
+ * what goes in belongs to the main program) */
+static const char* ArrayAwayTest(FgGen* g_) { return g_->usesThreads ? " && !((FIRE_FLAGS_READ(&ra_->h) & 64) && FIRE_DOM_THREAD)" : ""; }
 static bool xArraySetBuffer(FgSC* x, FgStep* r) {
     const char* isSetBuf;
     bool wordsSet;
@@ -65763,8 +65895,8 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
     const char* hintTest;
     const char* valueOf;
     const char* stored;
+    const char* away = ArrayAwayTest(g);
     int at = f->indexOf[ins->addr];
-    if (g->usesThreads) return false;
     scalarCode = ArrSlot(d - 3);
     if (!(scalarCode != 0 && SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 2) && U(d - 2) == 0 && xScalarElemFits(x, fgAeTypeOf(scalarCode), d - 1) && g->program->optimize == 0)) return false;
     se = fgAeTypeOf(scalarCode);
@@ -65796,11 +65928,11 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
      * data in variables, as the reads use them - needs no test of its handle and its type) */
     {
         if (ka)
-            E("{ %s cv_ = %s; if (FIRE_LIKELY(%s_ok && (uint64_t)(int64_t)%s < %s_len && !%s_a->typed->real && %s)) ((%s*)%s_d)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
-                ct, conv, ka, i, ka, ka, hintTest, ct, ka, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
+            E("{ %s cv_ = %s; if (FIRE_LIKELY(%s_ok && (uint64_t)(int64_t)%s < %s_len && !%s_a->typed->real%s && %s)) ((%s*)%s_d)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
+                ct, conv, ka, i, ka, ka, g->usesThreads ? fcFmt(g->c, " && !(%s_dom && FIRE_DOM_THREAD)", ka) : "", hintTest, ct, ka, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
         else
-            E("{ Arr* ra_ = NULL; %s cv_ = %s; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d && !ra_->typed->real && %s)) ((%s*)ra_->typed->data)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
-                ct, conv, isArr, a, i, a, se, hintTest, ct, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
+            E("{ Arr* ra_ = NULL; %s cv_ = %s; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d && !ra_->typed->real%s && %s)) ((%s*)ra_->typed->data)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
+                ct, conv, isArr, a, i, a, se, away, hintTest, ct, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
     }
     storedKind = ArrElemKind(se);
     stored = storedKind == KindFloat ? fcFmt(g->c, "(Real)(%s)", conv) : storedKind == KindBool ? fcFmt(g->c, "(%s)", xv) : fcFmt(g->c, "(FireInt)(%s)", conv);
@@ -65815,7 +65947,7 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     const char* kindTest;
     const char* convert;
     const char* put;
-    if (g->usesThreads) return false;
+    const char* away = ArrayAwayTest(g);
     setCode = ArrSlot(d - 3);
     if (!(setCode != 0 && ((ek = ArrElemKind(fgAeTypeOf(setCode))) == KindInt || ek == KindBool || ek == KindFloat) && BK(d - 1) == ek && U(d - 1) == 0 && g->program->optimize == 0)) return false;
     Need(3);
@@ -65832,8 +65964,8 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     else if (setElem == AE_W64) put = fcFmt(g->c, "%s.reserved = 0; %s.wide = 64; if (FIRE_LIKELY(%s.i != INT64_MIN && !ra_->typed->real)) ((int64_t*)ra_->typed->data)[%s.i] = %s.i; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, v, v, i, v, i, v);
     else if (setElem == AE_F64) put = fcFmt(g->c, "Real cv_ = %s.f; if (FIRE_LIKELY(!fire_realIsHint(cv_) && !ra_->typed->real)) ((Real*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, i, i, v);
     else put = fcFmt(g->c, "%sarrPackedSet(ra_, (FireLen)%s.i, %s);", convert, i, v);
-    E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) { %s } else %s = %s(%s, %s, %s, NULL); }",
-        kindTest, a, i, a, i, a, setElem, put, v, AsetSlow(g), a, i, v);
+    E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d%s)) { %s } else %s = %s(%s, %s, %s, NULL); }",
+        kindTest, a, i, a, i, a, setElem, away, put, v, AsetSlow(g), a, i, v);
     Check();
     storedType = ArrElemWide(g, setElem) ? Ty(d - 1) & ~(NarrowBit | CutBit) : Ty(d - 1);
     E("%s = %s;", a, v);
@@ -66092,6 +66224,8 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     FcBuf arms = {0};
     int resultType, i, hi = -1;
     const char* receiverArgs;
+    const char* away = "";
+    const char* awayCall = NULL;
     if (!(ObjSlot(d - 2) && (Ty(d - 2) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "GetIndex"))
         && (getIndex = DirectMethod(g, ObjClass(g, Ty(d - 2)), "GetIndex", 1, f)) != NULL && getIndex->specializations && getIndex->paramCount == 1)) return false;
     Need(2);
@@ -66100,6 +66234,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     getCalls = HandSpecCalls(g, getIndex->specializations, grecv);
     generic = GetFunc(g, getIndex, FK_Method, 0);
     resultType = ReturnType(g, generic);
+    if (g->usesThreads) { awayCall = xAwayCall(x, "GetIndex", 1, grecv); away = fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, grecv), grecv, awayCall); }
     fcBufStr(&arms, "");
     for (i = 0; i < getCalls->count; i++) {
         FgHandSpec* gc = (FgHandSpec*)getCalls->items[i];
@@ -66135,7 +66270,8 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
             Check();
             checkedGeneric = CNumberOf(g, habi->retType, fcFmt(g->c, "(%s)", GuardKindCall(g, fcFmt(g->c, "%s(%s, %s)", generic->name, grecv, gidx), CDeclared(habi->retType), what)));
             d--;
-            SetScalar(d - 1, habi->retType, fcFmt(g->c, "(%s%s) ? %s(%s, %s) : %s", hc->condition, idxTest, CName(g, hc->callee), grecv, cidx, checkedGeneric));
+            if (g->usesThreads) checkedGeneric = fcFmt(g->c, "(%s) ? %s : %s", xAwayTest(x, grecv), CNumberOf(g, habi->retType, fcFmt(g->c, "(%s)", awayCall)), checkedGeneric);
+            SetScalar(d - 1, habi->retType, fcFmt(g->c, "(%s%s%s) ? %s(%s, %s) : %s", g->usesThreads ? fcFmt(g->c, "!(%s) && ", xAwayTest(x, grecv)) : "", hc->condition, idxTest, CName(g, hc->callee), grecv, cidx, checkedGeneric));
             Check();
             *r = Next(); return true;
         }
@@ -66145,6 +66281,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
             const char* here = UnitOfType(specType) == 0 ? ListElementHere(x, getIndex, grecv, d - 1, specType) : NULL;
             const char* specCall = SlotScalars() && (vabi = CAbiOf(g, hc->callee)) != NULL && vabi->retType == 0 && xProvenCArgs(x, vabi, d - 1, 1)
                 ? fcFmt(g->c, "%s(%s, %s)", CName(g, hc->callee), grecv, vabi->paramType[0] == 0 ? gidx : SN(d - 1)) : fcFmt(g->c, "%s(%s, %s)", hc->callee->name, grecv, gidx);
+            if (*away) ES(away);
             if (here) E("{ const %s* e_; if (FIRE_LIKELY(%s)) %s = %s(*e_); else", BaseKindOfType(specType) == KindInt ? "FireInt" : "Real", here, grecv, BaseKindOfType(specType) == KindInt ? "Int" : "Float");
             E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = (%s%s) ? %s : %s; }%s", grecv, grecv, grecv, grecv, hc->condition, idxTest, specCall, checkedGeneric, here ? " }" : "");
             Check();
@@ -66155,6 +66292,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     }
     {
         const char* here = ListElementHere(x, getIndex, grecv, d - 1, TypeUnknown);
+        if (*away) ES(away);
         if (here) E("{ const Value* e_; if (FIRE_LIKELY(%s)) { %s = *e_; retain(%s); } else", here, grecv, grecv);   /* (the count a call gives with its result) */
         E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = %s%s(%s, %s); }%s", grecv, grecv, grecv, grecv, fcBufDone(g->c, &arms), generic->name, grecv, gidx, here ? " }" : "");
     }
@@ -66196,7 +66334,7 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
     FcBuf sarms = {0};
     int i, k;
     if (!(ObjSlot(d - 3) && (Ty(d - 3) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "SetIndex")) && (Ty(d - 1) & TypeNone) == 0
-        && ((IsPlainType(Ty(d - 1)) && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL)
+        && ((!g->usesThreads && IsPlainType(Ty(d - 1)) && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL)
             || (setIndex = GuardedMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f, S(d - 3), &guard)) != NULL) && setIndex->specializations && setIndex->paramCount == 2)) return false;
     Need(3);
     srecv = S(d - 3); sidx = S(d - 2); sval = S(d - 1);
@@ -69199,6 +69337,7 @@ static const char* ModularHelpers(FgGen* g) {
     for (i = 0; i < idispatchers->count; i++) { FgIDisp* x = (FgIDisp*)idispatchers->items[i]; fcListAdd(g->c, dispatcherCode, (void*)InterfaceDispatcher(g, x->iface, x->name, x->argc)); }
     FC_DICT_EACH(g->overloadSelectors, e) fcListAdd(g->c, selectorCode, (void*)SelectorFunction(g, (FgSelector*)e->value));
     FC_DICT_EACH(g->exactCalls, e) fcListAdd(g->c, selectorCode, (void*)ExactDispatcher(g, (const FgExactCall*)e->value));
+    FC_DICT_EACH(g->openCalls, e) fcListAdd(g->c, selectorCode, (void*)OpenCallCode(g, (const struct FgOpenCall*)e->value));
     tables = MemberTables(g);
     foreachCode = ModForeachHelpers(g);
     targTables = TArgTables(g, true);
@@ -69226,6 +69365,7 @@ static const char* ModularHelpers(FgGen* g) {
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value %saset_g(Value a, Value i, Value v, OwnList* list);\n", Px);
     FC_DICT_EACH(g->overloadSelectors, e) fcBufFmt(&sb, "%s;\n", SelectorSignature(g, (FgSelector*)e->value));
     FC_DICT_EACH(g->exactCalls, e) fcBufStr(&sb, ExactPrototypes(g, (const FgExactCall*)e->value));
+    fcBufStr(&sb, OpenCallPrototypes(g));
     fcBufStr(&sb, ovTests);
     fcBufStr(&sb, foreachCode);
     FC_DICT_EACH(g->fieldChecks, e)
@@ -71653,7 +71793,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     FG_P(cRet); FG_P(cAbiParams); FG_P(funcDebug); FG_D(dbgLines); FG_D(globalNames); FG_D(overloadSelectors); FG_D(exactCalls); FG_D(ovClassNames); FG_D(ovGenericTests); FG_D(rawType); FG_P(rawLayouts);
     FG_D(foreignClasses); FG_P(usedModules); FG_D(demandedClasses); FG_D(madeBy); FG_D(libDispatchers); FG_D(libFields); FG_D(libFieldAddresses);
     FG_D(externTables); FG_D(libraryClassTables); FG_D(sharedNatives); FG_D(hostImports); FG_D(hostArrays); FG_D(moduleOfSource); FG_D(modules);
-    FG_D(literalClasses); FG_D(reflNativesUsed); FG_D(literalMembers); FG_P(literalChunks); FG_P(instImports); FG_D(bridgeCache); FG_P(jsonFields); FG_D(pointerFuncs); FG_P(rtNames); FG_P(rtIndex); FG_D(rtCands); FG_D(specCache); FG_D(condCache); FG_P(instances); FG_D(standAlone); FG_D(nativeImportOf); FG_P(decodedChunks);
+    FG_D(literalClasses); FG_D(reflNativesUsed); FG_D(literalMembers); FG_P(literalChunks); FG_P(instImports); FG_D(bridgeCache); FG_P(jsonFields); FG_D(pointerFuncs); FG_P(rtNames); FG_P(rtIndex); FG_D(rtCands); FG_D(specCache); FG_D(condCache); FG_P(instances); FG_D(openMethods); FG_D(openCalls); FG_D(standAlone); FG_D(nativeImportOf); FG_P(decodedChunks);
 #undef FG_D
 #undef FG_P
     g->splitMode = -1;

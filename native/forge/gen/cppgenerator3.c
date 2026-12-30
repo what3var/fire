@@ -688,7 +688,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcList* regionsSorted;
     FcList* members;
     FcBuf pre = {0};
-    size_t guardAt, guardLen;   /* (the guard of the stack in `pre`: a frame of the trace brings its own) */
+    size_t guardAt, guardsLen;   /* (the guards in `pre` a function without a frame of its own does without: gen/trace.c TraceRare) */
     FcBuf decl = {0};
     FcBuf post = {0};
     FcBuf sb = {0};
@@ -896,9 +896,9 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
      * not without the stack guard (`--stack-guard off`, Performance: FcLinked.noStackGuard - a pending OutOfMemoryException waits for a safe point then) */
     guardAt = pre.len;
     if (!fgIsTop(f) && !g->program->noStackGuard) fcBufFmt(&pre, "    FIRE_STACK_GUARD(%s);\n", UndefReturnOf(f->cabi));
-    guardLen = pre.len - guardAt;
     if (!fgIsTop(f) && g->usesThreads) fcBufFmt(&pre, "    FIRE_POLL_GUARD(%s);\n", UndefReturnOf(f->cabi));
     if (!fgIsTop(f) && g->usesThreads && fgHasSelf(f) && f->kind == FK_Method) fcBufFmt(&pre, "    FIRE_SELF_GUARD(self, %s);\n", UndefReturnOf(f->cabi));
+    guardsLen = pre.len - guardAt;
     if (f->kind == FK_Lambda) {
         uint64_t copyMask = f->proto ? f->proto->captureCopyMask : 0, movedMask = f->proto ? f->proto->captureMovedMask : 0;
         if (framed) fgMemberAdd(g, members, "Value", "self", "lamOn(lam)"); else fcBufStr(&decl, "    Value self = lamOn(lam); (void)self;\n");
@@ -1058,7 +1058,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
             fcBufStr(&head, "");
             fcBufPut(&head, pre.p, pre.len); fcBufPut(&head, decl.p, decl.len); fcBufPut(&head, post.p, post.len);
             if (TraceRare(g, f, head.p, &f->root->code, &f->root->tail, &calls)) {   /* (the frame where something can throw, gen/trace.c) */
-                if (guardLen) { memmove(pre.p + guardAt, pre.p + guardAt + guardLen, pre.len - guardAt - guardLen + 1); pre.len -= guardLen; }
+                if (guardsLen) { memmove(pre.p + guardAt, pre.p + guardAt + guardsLen, pre.len - guardAt - guardsLen + 1); pre.len -= guardsLen; }
                 if (calls) {
                     fcBufStr(&sb, TraceTable(g, f, traceFiles));
                     fcBufStr(&decl, "    FireTFrame TF; Value tfv_; bool tfb_; (void)tfv_; (void)tfb_;\n");

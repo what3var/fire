@@ -480,6 +480,8 @@ struct FgGen {
     FcDict* condCache;          /* text -> FgCond* */
     FcDict* instances;          /* FcRtClass* -> FcList of FgClassInfo*: InstancesOf, for instancesAt classes of classList */
     int instancesAt;
+    FcDict* openMethods;        /* "class\x01method\x01argc" -> FgFound*: OpenCall */
+    FcDict* openCalls;          /* the name of the function -> FgOpenCall*: OpenCall */
     FcDict* standAlone;         /* an import and all of them -> 1/2: NativesStandAlone (no/yes) */
     FcDict* nativeImportOf;     /* native -> import key */
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */

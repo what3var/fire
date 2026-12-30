@@ -1,0 +1,19 @@
+namespace Base {
+    // The library calls methods of its own classes: directly on an object of one of its classes, through the dispatcher on one of a class of the program
+    class Shape {
+        public int calls = 0
+        private string Secret() { return "secret of the library" }
+        public int Size(int by) { this.calls = this.calls + 1; return by * 2 }
+        public string Kind() { return "shape" }
+        public string Describe(int by) { return this.Kind() + " " + this.Size(by) + " " + this.Secret() + " " + this.calls }
+        public int Failing(int max) { if (max < 3) { throw new Exception("too small: " + max) } return max }
+        public string Safe(int max) { try { return "" + this.Failing(max) } catch (e) { return this.Kind() + ": " + e.Message } }
+    }
+    // (runs the same methods)
+    class Round : Shape { public int Radius() { return this.Size(3) } }
+    class Asker {
+        public static string Ask(Shape s, int by) { return s.Describe(by) + " " + s.calls + " " + s.Safe(by) }
+        public static string Dead(Shape s) { try { return s.Kind() } catch (DestroyedException e) { return "destroyed" } }
+        public static string Fill(List<string> list, string text) { list.Add(text); list.Add(text + "2"); return list[0] + list.Count + list[list.Count - 1] }
+    }
+}

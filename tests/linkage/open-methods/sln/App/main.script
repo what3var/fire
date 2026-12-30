@@ -1,0 +1,32 @@
+#nowarn TC014
+#import "Base"
+class Square : Base.Shape {
+    public override int Size(int by) { return by * 100 }
+    public override string Kind() { return "square" }
+    public string Secret() { return "secret of the program" }
+    public override int Failing(int max) { return base.Failing(max) + 1000 }
+}
+class Plain : Base.Round { }
+class Loud : List<string> { public override undefined Add(string text) { base.Add(text + "!") } }
+
+print(Base.Asker.Ask(new Base.Shape(), 1))
+print(Base.Asker.Ask(new Base.Round(), 4))
+print(Base.Asker.Ask(new Square(), 1))
+print(Base.Asker.Ask(new Square(), 4))
+print(Base.Asker.Ask(new Plain(), 5))
+print(new Plain().Radius())
+print(Base.Asker.Fill(new List<string>(), "a"))
+print(Base.Asker.Fill(new Loud(), "a"))
+var gone = new Base.Round()
+delete gone
+try { print(Base.Asker.Dead(gone)) } catch (DestroyedException e) { print("destroyed") }
+var shared = new Square()
+var own = new Base.Round()
+var done = new Channel<string>()
+fire {
+    done.Send(Base.Asker.Ask(shared, 6))
+    done.Send(Base.Asker.Ask(own, 6))
+    done.Send(Base.Asker.Ask(new Square(), 6) + " " + Base.Asker.Ask(new Base.Round(), 6))
+}
+for (var i = 0; i < 3; i = i + 1) { print(done.Receive()) }
+print(shared.calls + " " + own.calls)

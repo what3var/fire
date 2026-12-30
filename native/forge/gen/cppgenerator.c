@@ -1445,19 +1445,20 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
 }
 
 static int OwnMethodIdKind(const char* name, int argc);
-/* The one method `name(argc)` every object an `rc` can be runs; NULL when there is none, several, an access check, an ownership method or the threads need the dispatcher. */
+/* The one method `name(argc)` every object an `rc` can be runs; NULL when there is none, several, an access check, an ownership method or an actor needs the
+ * dispatcher. With threads the call needs a way around it (cppgenerator7.c xAwayTest): a thread that calls a method of an object of the globals takes the dispatcher. */
 static FcProto* DirectMethod(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFunc* from) {
     bool restricted;
     FcProto* proto = NULL;
     FcList* inst;
     int i;
-    if (LibraryRole || g->openWorld || g->usesThreads || g->usesActors || OwnMethodIdKind(name, argc) != 0) return NULL;
+    if (LibraryRole || g->openWorld || OwnMethodIdKind(name, argc) != 0) return NULL;
     restricted = RestrictedMethodName(g, name);
     inst = InstancesOf(g, rc);
     for (i = 0; i < inst->count; i++) {
         FgClassInfo* c = (FgClassInfo*)inst->items[i];
         FgFound found;
-        if (FG_OVERLOADED(c->rc, name, argc)) return NULL;
+        if (c->rc->isActor || FG_OVERLOADED(c->rc, name, argc)) return NULL;
         found = FG_FIND(c->rc, name, argc);
         if (!found.proto || found.proto->isStatic || (proto && proto != found.proto)) return NULL;
         if (restricted && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access)) return NULL;
@@ -1472,11 +1473,90 @@ static FcProto* DirectMethod(FgGen* g, const FcRtClass* rc, const char* name, in
 static FcProto* GuardedMethod(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFunc* from, const char* recv, const char** guard) {
     FgFound found;
     FgClassInfo* cls = (FgClassInfo*)fcDictGet(g->classes, rc->name);
-    if (LibraryRole || !g->openWorld || !cls || g->usesActors || OwnMethodIdKind(name, argc) != 0 || FG_OVERLOADED(rc, name, argc)) return NULL;
+    if (LibraryRole || !g->openWorld || !cls || rc->isActor || OwnMethodIdKind(name, argc) != 0 || FG_OVERLOADED(rc, name, argc)) return NULL;
     found = FG_FIND(rc, name, argc);
     if (!found.proto || found.proto->isStatic || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found.declaring, found.access))) return NULL;
     *guard = fcFmt(g->c, "%sleafAlive(%s) && objAt(%s)->cls == %s && ", g->usesThreads ? "!g_isThread && " : "", recv, recv, ClassIdExpr(g, cls));
     return found.proto;
+}
+
+static const char* OwnLocal(FgGen* g, const char* clsExpr);
+static const char* OwnRangeTest(FgGen* g, const char* k);
+static bool ForeignPrivate(FgGen* g, const FcProto* p);
+/* (OpenCall: what the classes of this module - `own` - or just `rc` run) */
+static FgFound OpenMethodOf(FgGen* g, const FcRtClass* rc, bool own, const char* name, int argc) {
+    static const FgFound none = {0};
+    FgFound one = {0};
+    FC_DICT_EACH(g->program->program->classes, e) {
+        const FcRtClass* c = (const FcRtClass*)e->value;
+        FgFound found;
+        if (own ? !ClassIs(c, rc->name) || (Modular && !IsOwnClass(g, c)) : c != rc) continue;
+        if (c->isActor || FG_OVERLOADED(c, name, argc) || !VisibleMember(g, c, name, argc)) return none;
+        found = FG_FIND(c, name, argc);
+        if (!found.proto || found.proto->isStatic || (one.proto && one.proto != found.proto)) return none;
+        one = found;
+    }
+    return one.proto && (one.proto->paramCount != argc || one.proto->refMask != 0 || ForeignPrivate(g, one.proto)) ? none : one;
+}
+/* A call by name in code that others extend (a library; a program with linkage shared) finds the same method on nearly every object: the one that all classes known here
+ * run - an object of a class of this module, a comparison with the numbers of its classes, for they stand in a row -, or that of just the class `rc`, where another
+ * module has it (`List`). A class derived elsewhere may override it, also a private one: its objects are none of these. The function that asks this first and is the
+ * dispatcher otherwise (one for all places, with the arguments of the dispatcher: a test at each place made the code of the ui library 8 % larger); NULL: the
+ * dispatcher alone. */
+struct FgOpenCall { const char* fn; const char* name; int argc; const char* target; const FcRtClass* rc; bool own, readsOnly; };
+static const char* OpenCall(FgGen* g, const FcRtClass* rc, const char* name, int argc, FgFunc* from) {
+    bool own = !Modular || IsOwnClass(g, rc);
+    const char* key;
+    const char* fn;
+    FgFound* found;
+    FgFunc* target;
+    if (!(LibraryRole || g->openWorld) || g->plugin || OwnMethodIdKind(name, argc) != 0) return NULL;
+    key = fcFmt(FG_TMP, "%s\x01%s\x01%d", rc->name, name, argc);
+    if (!(found = (FgFound*)fcDictGet(g->openMethods, key))) {   /* (the classes of the program stand: looked for once) */
+        FgFound one = OpenMethodOf(g, rc, own, name, argc);
+        fgPermIn(g);
+        found = (FgFound*)fcAlloc(g->c, sizeof *found);
+        *found = one;
+        fcDictPut(g->openMethods, fcStr(g->c, key), found);
+        fgPermOut(g);
+    }
+    if (!found->proto || (RestrictedMethodName(g, name) && !AccessAllowed(from->chunk->ownerClass, found->declaring, found->access))) return NULL;
+    target = GetFunc(g, found->proto, FK_Method, 0);
+    fn = fcFmt(FG_TMP, "%so%s%s%s", Px, target->name, own ? "" : "_", own ? "" : Mangle(g, rc->name));
+    if (!fcDictHas(g->openCalls, fn)) {
+        struct FgOpenCall* x;
+        if (!own) RegisterClass(g, rc->name);
+        fgPermIn(g);
+        x = (struct FgOpenCall*)fcAlloc(g->c, sizeof *x);
+        x->fn = fcStr(g->c, fn); x->name = fcStr(g->c, name); x->argc = argc; x->target = fcStr(g->c, target->name); x->readsOnly = found->proto->readsOnly;
+        x->rc = rc; x->own = own;
+        fcDictPut(g->openCalls, x->fn, x);
+        fgPermOut(g);
+    }
+    return ((struct FgOpenCall*)fcDictGet(g->openCalls, fn))->fn;
+}
+static const char* DispatcherParams(FgGen* g, const char* name, int argc);
+static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller);
+/* the functions of OpenCall: their prototypes, their code */
+static const char* OpenCallPrototypes(FgGen* g) {
+    FcBuf sb = {0};
+    fcBufStr(&sb, "");
+    FC_DICT_EACH(g->openCalls, e) {
+        const struct FgOpenCall* x = (const struct FgOpenCall*)e->value;
+        fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static Value %s(%s);\n", x->fn, DispatcherParams(g, x->name, x->argc));
+    }
+    return fcBufDone(g->c, &sb);
+}
+static const char* OpenCallCode(FgGen* g, const struct FgOpenCall* x) {
+    const char* cls = "objLive(self)->cls";
+    const char* test = !x->own ? fcFmt(g->c, "%s == %s", cls, ClassIdExpr(g, RegisterClass(g, x->rc->name))) : Modular ? OwnRangeTest(g, OwnLocal(g, cls)) : fcFmt(g->c, "%s < FIRE_PROG_END", cls);
+    FcBuf args = {0};
+    int i;
+    fcBufStr(&args, "");
+    for (i = 0; i < x->argc; i++) fcBufFmt(&args, ", a%d", i);
+    return fcFmt(g->c, "FIRE_MAYBE_UNUSED static Value %s(%s)\n{\n    if (FIRE_LIKELY(self.kind == K_Class && leafAlive(self) && %s)%s) return %s(self%s);\n    return %s(self%s%s);\n}\n",
+        x->fn, DispatcherParams(g, x->name, x->argc), test, g->usesThreads && !x->readsOnly ? " && !(FIRE_UNLIKELY(g_isThread) && callsGlobals(self))" : "",
+        x->target, args.p, CallFn(g, x->name, x->argc, "call_"), args.p, DispatchTail(g, x->name, x->argc, "list", "caller"));
 }
 
 /* What a probe can watch, as far as the code says */

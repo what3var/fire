@@ -495,8 +495,8 @@ von `List` erbt und `GetEnumerator` oder `operator[]` selbst hat.
 **F (kleine Funktionen).** Eine Funktion, deren C nur ruft, was nicht werfen kann, und auf seltenen Wegen Hilfen der Laufzeit, die es können (`add` hinter der Summe, die Ausnahme eines zerstörten
 `this`, eine gescheiterte Parameterprüfung), hat am Eingang keinen Trace-Frame und keine Stack-Prüfung mehr. Beides steht dort, wo die Hilfe gerufen wird (`FIRE_TF_RARE`), mit der
 Zeile der Stelle: der Trace ist gleich. Anders als im Prototyp bleibt die Frage, ob `this` lebt, in der Funktion; niemand muss sich auf die Aufrufer verlassen, darum
-sind Destruktor, Lambda mit `on` und Reflection kein Sonderfall. Eine solche Funktion ruft keine andere Funktion des Programms: eine Rekursion ohne Stack-Prüfung gibt es nicht. Nicht in
-Programmen mit Threads: dort ist der Eingang eine Stelle, an der ein Thread anhalten kann.
+sind Destruktor, Lambda mit `on` und Reflection kein Sonderfall. Eine solche Funktion ruft keine andere Funktion des Programms: eine Rekursion ohne Stack-Prüfung gibt es nicht. Bis zum
+30.12.2026 nicht in Programmen mit Threads, weil dort der Eingang eine Stelle ist, an der ein Thread anhalten kann ([dritter Teil](#programme-mit-threads-und-bibliotheken)).
 
 Millionen Instruktionen, RELEASE, gcc -O2; die Zeilen sind eigene kleine Programme:
 
@@ -556,6 +556,34 @@ kleinen Programmen aus Modulen (`FIRE_MODULES=1`).
   statt gerufen; vorher suchte ein fremdes Modul `Count` bei jedem Zugriff über den Namen.
 - **Nicht gebaut:** Jedes Modul wird beim ersten Bau zweimal erzeugt, einmal für seine eigenen Schalter und einmal mit denen aller Module. Die gemeinsamen zu raten, spart die erste Runde,
   kann aber mehr Schalter stehen lassen als nötig, und der Schlüssel der Bibliothek hinge davon ab, was vorher gebaut wurde.
+
+#### Programme mit Threads und Bibliotheken
+
+**Runde vom 30. Dezember 2026.** Ein Programm mit einem Thread (damit jedes mit ui) und jede Bibliothek nahmen bis dahin fast überall den allgemeinen Weg, auch wenn gerade kein Thread läuft.
+Millionen Instruktionen (Callgrind, RELEASE, gcc -O2) der Programme aus `tests/bench`, einmal mit einem Thread, der nie startet, einmal mit einem, der läuft:
+
+| Programm | ohne Thread | nie gestartet: vorher | nachher | gestartet: vorher | nachher |
+|---|---|---|---|---|---|
+| `array` | 20,8 | 100,4 | 42,4 (**-58 %**) | 133,4 | 53,9 (**-60 %**) |
+| `list` | 7,4 | 20,1 | 11,7 (**-42 %**) | 34,5 | 34,0 (-2 %) |
+| `method` | 2,2 | 31,0 | 18,4 (**-40 %**) | 53,7 | 38,5 (**-28 %**) |
+| `shapes` | 2,1 | 5,7 | 4,9 (-14 %) | 8,9 | 8,3 (-7 %) |
+| `words` | 23,8 | 33,0 | 30,1 (-9 %) | 41,1 | 37,7 (-8 %) |
+| `tree` | 6,4 | 13,1 | 12,3 (-6 %) | 18,2 | 17,0 (-7 %) |
+| `alloc`, `fib`, `lambda`, `string` | | | gleich | | gleich |
+
+- **Methoden direkt rufen.** `DirectMethod` gilt auch mit Threads. Vor dem Aufruf steht nur die Frage, ob ein fire-Thread ein Objekt des Hauptprogramms benutzt (`xAwayTest`: erst `g_isThread`): dieser
+  Aufruf geht weiter durch den Verteiler, der ihn dem Hauptprogramm gibt. Bei einer Methode, die nur liest (`readsOnly`), entfällt die Frage. Ein `actor` im Programm schaltet die direkten Aufrufe
+  nur noch für seine eigene Klasse ab.
+- **Kleine Funktionen ohne Haltestelle.** Eine Funktion ohne Schleife, die keine andere fire-Funktion ruft (F), hat auch mit Threads keinen Trace-Frame, keine Stack-Prüfung und keinen sicheren Punkt am
+  Eingang mehr: der nächste liegt gleich dahinter.
+- **Array-Elemente am Platz schreiben**, wenn das Array nicht den Globalen gehört oder das Hauptprogramm selbst schreibt (Flag 64 und `FIRE_DOM_THREAD`). Ein Thread, der in ein Array der Globalen
+  schreibt, nimmt weiter den Helfer mit seinem Abschnitt.
+- **Direkte Aufrufe in Bibliotheken und in Programmen mit `--linkage shared`** (`OpenCall`). Eine Methode kann dort später überschrieben werden, auch eine private. Darum fragt eine kleine Funktion je Ziel nach der
+  Klasse: die Nummern der eigenen Klassen liegen nebeneinander, also reicht ein Vergleich; eine Klasse eines anderen Moduls (`List`) muss genau diese sein. Alles andere geht durch den Verteiler. In ui sind das
+  714 Funktionen. Ein kleines Programm mit `--linkage shared` aus lauter Methodenaufrufen braucht 97,1 statt 139,7 Millionen Instruktionen (**-30 %**); der Maschinencode von ui wächst um 2 %, seine Übersetzungszeit nicht. Die Frage an
+  jeder Aufrufstelle hätte ihn um 8 % vergrößert.
+- **Was bleibt:** Läuft ein Thread, kostet jede Frage „lebt das Objekt?“ an ein Objekt der Globalen etwa 15 Instruktionen mehr (`leafAliveDom`); davon kommt der Rest bei `list` und `method`.
 
 ### Nicht gemessen
 

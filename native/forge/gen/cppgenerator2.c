@@ -515,7 +515,8 @@ static const char* Run(FgGen* g) {
         idispatchers = fgSortedIDispatch(g);
         for (i = 0; i < idispatchers->count; i++) { FgIDisp* x = (FgIDisp*)idispatchers->items[i]; fcListAdd(g->c, dispatcherCode, (void*)InterfaceDispatcher(g, x->iface, x->name, x->argc)); }
         FC_DICT_EACH(g->overloadSelectors, e) fcListAdd(g->c, selectorCode, (void*)SelectorFunction(g, (FgSelector*)e->value));
-    FC_DICT_EACH(g->exactCalls, e) fcListAdd(g->c, selectorCode, (void*)ExactDispatcher(g, (const FgExactCall*)e->value));
+        FC_DICT_EACH(g->exactCalls, e) fcListAdd(g->c, selectorCode, (void*)ExactDispatcher(g, (const FgExactCall*)e->value));
+        FC_DICT_EACH(g->openCalls, e) fcListAdd(g->c, selectorCode, (void*)OpenCallCode(g, (const struct FgOpenCall*)e->value));
         targTables = TArgTables(g, true);
         isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
         for (i = 0; i < isOfTypes->count; i++) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sbool isof_%s(Value v);\n", HelperStorage, Mangle(g, (const char*)isOfTypes->items[i]));
@@ -561,7 +562,8 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "\n");
 
         FC_DICT_EACH(g->overloadSelectors, e) fcBufFmt(&sb, "%s;\n", SelectorSignature(g, (FgSelector*)e->value));
-    FC_DICT_EACH(g->exactCalls, e) fcBufStr(&sb, ExactPrototypes(g, (const FgExactCall*)e->value));
+        FC_DICT_EACH(g->exactCalls, e) fcBufStr(&sb, ExactPrototypes(g, (const FgExactCall*)e->value));
+        fcBufStr(&sb, OpenCallPrototypes(g));
         fcBufStr(&sb, OverloadClassFunctions(g, true));
         fcBufStr(&sb, "\n");
 
@@ -1125,14 +1127,18 @@ static bool DispatchHasCaller(FgGen* g, const char* name) {
 static const char* DispatchTail(FgGen* g, const char* name, int argc, const char* list, const char* caller) {
     return fcFmt(g->c, "%s%s", DispatchNeedsList(g, name, argc) ? fcFmt(g->c, ", %s", list) : "", DispatchHasCaller(g, name) ? fcFmt(g->c, ", %s", caller) : "");
 }
-static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix) {
+/* `Value self, Value a0, ..., OwnList* list, uint32_t caller` */
+static const char* DispatcherParams(FgGen* g, const char* name, int argc) {
     FcList* ps = fcListNew(g->c);
     int i;
     fcListAdd(g->c, ps, (void*)"Value self");
     for (i = 0; i < argc; i++) fcListAdd(g->c, ps, (void*)fcFmt(g->c, "Value a%d", i));
     if (DispatchNeedsList(g, name, argc)) fcListAdd(g->c, ps, (void*)"OwnList* list");
     if (DispatchHasCaller(g, name)) fcListAdd(g->c, ps, (void*)"uint32_t caller");
-    return fcFmt(g->c, "FIRE_MAYBE_UNUSED %sValue %s(%s)", streq0(prefix, "call_") ? HelperStorage : "static ", CallFn(g, name, argc, prefix), fgJoin(g->c, ps, ", "));
+    return fgJoin(g->c, ps, ", ");
+}
+static const char* DispatcherSignature(FgGen* g, const char* name, int argc, const char* prefix) {
+    return fcFmt(g->c, "FIRE_MAYBE_UNUSED %sValue %s(%s)", streq0(prefix, "call_") ? HelperStorage : "static ", CallFn(g, name, argc, prefix), DispatcherParams(g, name, argc));
 }
 
 static FcList* fgArgNames(FgGen* g, int argc, const char* fallback) {
@@ -2095,6 +2101,20 @@ static const char* IndexHelpers(FgGen* g) {
     fcBufStr(&sb, "    return arrayGetQ(a, i);\n");
     fcBufStr(&sb, "}\n");
     fcBufFmt(&sb, "%sValue %saset_g%s(Value a, Value i, Value v, OwnList* list) {\n", quick && !g->usesThreads ? HelperStorage : HelperInline, Px, quick && !g->usesThreads ? "s" : "");
+    /* (threads: an array of Values at the place too - not embedded: every store of the program would grow by it -, but for a thread's store into an array of the globals) */
+    if (quick && g->usesThreads)
+        fcBufStr(&sb, "    if (FIRE_LIKELY(a.kind == K_Array && i.kind == K_Int && leafAlive(a))) {\n"
+                      "        Arr* arr_ = arrOf(a);\n"
+                      "        if (FIRE_LIKELY((uint64_t)i.i < arr_->length && !arr_->typed && !((FIRE_FLAGS_READ(&arr_->h) & 64) && FIRE_DOM_THREAD))) {\n"
+                      "            Value* items_ = (Value*)((char*)arr_ + FIRE_HDR(Arr));\n"
+                      "            Value old_ = items_[i.i];\n"
+                      "            items_[i.i] = v;\n"
+                      "            FIRE_DOM_STORE(&arr_->h, v);\n"
+                      "            FIRE_ARR_RETAIN(arr_, v);\n"
+                      "            releaseQ(old_);\n"
+                      "            return v;\n"
+                      "        }\n"
+                      "    }\n");
     if (g->usesThreads) fcBufStr(&sb, "    bool ss_ = sectionScopeEnterV(a);\n    if (FIRE_UNLIKELY(g_isThread) && sharedValue(a) && !toMainHolder(a, &v, \"An element of an array of the globals\")) { sectionScopeExit(ss_); return v; }\n");
     if (fgHasNameArgc(g, g->dispatchers, "SetIndex", 2))
     {

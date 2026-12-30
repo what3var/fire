@@ -670,6 +670,9 @@ static bool xArrayGetBuffer(FgSC* x, FgStep* r) {
     }
     d--; SetR(d - 1, false); SetT(d - 1, TypeOf(wordsGet ? KindWord : KindInt, 0) | (wordsGet ? 0 : NarrowBit)); g->kindsKept = true; *r = Next(); return true;
 }
+/* (threads: behind the tests of a store at the place, `ra_` the array - a fire thread stores into an array of the globals through the helper: in a section, and
+ * what goes in belongs to the main program) */
+static const char* ArrayAwayTest(FgGen* g_) { return g_->usesThreads ? " && !((FIRE_FLAGS_READ(&ra_->h) & 64) && FIRE_DOM_THREAD)" : ""; }
 static bool xArraySetBuffer(FgSC* x, FgStep* r) {
     const char* isSetBuf;
     bool wordsSet;
@@ -763,8 +766,8 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
     const char* hintTest;
     const char* valueOf;
     const char* stored;
+    const char* away = ArrayAwayTest(g);
     int at = f->indexOf[ins->addr];
-    if (g->usesThreads) return false;
     scalarCode = ArrSlot(d - 3);
     if (!(scalarCode != 0 && SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 2) && U(d - 2) == 0 && xScalarElemFits(x, fgAeTypeOf(scalarCode), d - 1) && g->program->optimize == 0)) return false;
     se = fgAeTypeOf(scalarCode);
@@ -796,11 +799,11 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
      * data in variables, as the reads use them - needs no test of its handle and its type) */
     {
         if (ka)
-            E("{ %s cv_ = %s; if (FIRE_LIKELY(%s_ok && (uint64_t)(int64_t)%s < %s_len && !%s_a->typed->real && %s)) ((%s*)%s_d)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
-                ct, conv, ka, i, ka, ka, hintTest, ct, ka, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
+            E("{ %s cv_ = %s; if (FIRE_LIKELY(%s_ok && (uint64_t)(int64_t)%s < %s_len && !%s_a->typed->real%s && %s)) ((%s*)%s_d)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
+                ct, conv, ka, i, ka, ka, g->usesThreads ? fcFmt(g->c, " && !(%s_dom && FIRE_DOM_THREAD)", ka) : "", hintTest, ct, ka, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
         else
-            E("{ Arr* ra_ = NULL; %s cv_ = %s; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d && !ra_->typed->real && %s)) ((%s*)ra_->typed->data)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
-                ct, conv, isArr, a, i, a, se, hintTest, ct, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
+            E("{ Arr* ra_ = NULL; %s cv_ = %s; if (FIRE_LIKELY(%sleafAlive(%s) && (uint64_t)(int64_t)%s < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d && !ra_->typed->real%s && %s)) ((%s*)ra_->typed->data)[%s] = cv_; else { (void)%s(%s, Int(%s), %s, NULL);%s } }",
+                ct, conv, isArr, a, i, a, se, away, hintTest, ct, i, AsetSlow(g), a, i, valueOf, xCheckIn(x));
     }
     storedKind = ArrElemKind(se);
     stored = storedKind == KindFloat ? fcFmt(g->c, "(Real)(%s)", conv) : storedKind == KindBool ? fcFmt(g->c, "(%s)", xv) : fcFmt(g->c, "(FireInt)(%s)", conv);
@@ -815,7 +818,7 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     const char* kindTest;
     const char* convert;
     const char* put;
-    if (g->usesThreads) return false;
+    const char* away = ArrayAwayTest(g);
     setCode = ArrSlot(d - 3);
     if (!(setCode != 0 && ((ek = ArrElemKind(fgAeTypeOf(setCode))) == KindInt || ek == KindBool || ek == KindFloat) && BK(d - 1) == ek && U(d - 1) == 0 && g->program->optimize == 0)) return false;
     Need(3);
@@ -832,8 +835,8 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     else if (setElem == AE_W64) put = fcFmt(g->c, "%s.reserved = 0; %s.wide = 64; if (FIRE_LIKELY(%s.i != INT64_MIN && !ra_->typed->real)) ((int64_t*)ra_->typed->data)[%s.i] = %s.i; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, v, v, i, v, i, v);
     else if (setElem == AE_F64) put = fcFmt(g->c, "Real cv_ = %s.f; if (FIRE_LIKELY(!fire_realIsHint(cv_) && !ra_->typed->real)) ((Real*)ra_->typed->data)[%s.i] = cv_; else arrPackedSet(ra_, (FireLen)%s.i, %s);", v, i, i, v);
     else put = fcFmt(g->c, "%sarrPackedSet(ra_, (FireLen)%s.i, %s);", convert, i, v);
-    E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d)) { %s } else %s = %s(%s, %s, %s, NULL); }",
-        kindTest, a, i, a, i, a, setElem, put, v, AsetSlow(g), a, i, v);
+    E("{ Arr* ra_ = NULL; if (FIRE_LIKELY(%s%s.kind == K_Array && %s.kind == K_Int && leafAlive(%s) && (uint64_t)%s.i < (ra_ = arrOf(%s))->length && ra_->typed && ra_->typed->packed && ra_->typed->elem == %d%s)) { %s } else %s = %s(%s, %s, %s, NULL); }",
+        kindTest, a, i, a, i, a, setElem, away, put, v, AsetSlow(g), a, i, v);
     Check();
     storedType = ArrElemWide(g, setElem) ? Ty(d - 1) & ~(NarrowBit | CutBit) : Ty(d - 1);
     E("%s = %s;", a, v);
@@ -1092,6 +1095,8 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     FcBuf arms = {0};
     int resultType, i, hi = -1;
     const char* receiverArgs;
+    const char* away = "";
+    const char* awayCall = NULL;
     if (!(ObjSlot(d - 2) && (Ty(d - 2) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "GetIndex"))
         && (getIndex = DirectMethod(g, ObjClass(g, Ty(d - 2)), "GetIndex", 1, f)) != NULL && getIndex->specializations && getIndex->paramCount == 1)) return false;
     Need(2);
@@ -1100,6 +1105,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     getCalls = HandSpecCalls(g, getIndex->specializations, grecv);
     generic = GetFunc(g, getIndex, FK_Method, 0);
     resultType = ReturnType(g, generic);
+    if (g->usesThreads) { awayCall = xAwayCall(x, "GetIndex", 1, grecv); away = fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, grecv), grecv, awayCall); }
     fcBufStr(&arms, "");
     for (i = 0; i < getCalls->count; i++) {
         FgHandSpec* gc = (FgHandSpec*)getCalls->items[i];
@@ -1135,7 +1141,8 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
             Check();
             checkedGeneric = CNumberOf(g, habi->retType, fcFmt(g->c, "(%s)", GuardKindCall(g, fcFmt(g->c, "%s(%s, %s)", generic->name, grecv, gidx), CDeclared(habi->retType), what)));
             d--;
-            SetScalar(d - 1, habi->retType, fcFmt(g->c, "(%s%s) ? %s(%s, %s) : %s", hc->condition, idxTest, CName(g, hc->callee), grecv, cidx, checkedGeneric));
+            if (g->usesThreads) checkedGeneric = fcFmt(g->c, "(%s) ? %s : %s", xAwayTest(x, grecv), CNumberOf(g, habi->retType, fcFmt(g->c, "(%s)", awayCall)), checkedGeneric);
+            SetScalar(d - 1, habi->retType, fcFmt(g->c, "(%s%s%s) ? %s(%s, %s) : %s", g->usesThreads ? fcFmt(g->c, "!(%s) && ", xAwayTest(x, grecv)) : "", hc->condition, idxTest, CName(g, hc->callee), grecv, cidx, checkedGeneric));
             Check();
             *r = Next(); return true;
         }
@@ -1145,6 +1152,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
             const char* here = UnitOfType(specType) == 0 ? ListElementHere(x, getIndex, grecv, d - 1, specType) : NULL;
             const char* specCall = SlotScalars() && (vabi = CAbiOf(g, hc->callee)) != NULL && vabi->retType == 0 && xProvenCArgs(x, vabi, d - 1, 1)
                 ? fcFmt(g->c, "%s(%s, %s)", CName(g, hc->callee), grecv, vabi->paramType[0] == 0 ? gidx : SN(d - 1)) : fcFmt(g->c, "%s(%s, %s)", hc->callee->name, grecv, gidx);
+            if (*away) ES(away);
             if (here) E("{ const %s* e_; if (FIRE_LIKELY(%s)) %s = %s(*e_); else", BaseKindOfType(specType) == KindInt ? "FireInt" : "Real", here, grecv, BaseKindOfType(specType) == KindInt ? "Int" : "Float");
             E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = (%s%s) ? %s : %s; }%s", grecv, grecv, grecv, grecv, hc->condition, idxTest, specCall, checkedGeneric, here ? " }" : "");
             Check();
@@ -1155,6 +1163,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     }
     {
         const char* here = ListElementHere(x, getIndex, grecv, d - 1, TypeUnknown);
+        if (*away) ES(away);
         if (here) E("{ const Value* e_; if (FIRE_LIKELY(%s)) { %s = *e_; retain(%s); } else", here, grecv, grecv);   /* (the count a call gives with its result) */
         E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = %s%s(%s, %s); }%s", grecv, grecv, grecv, grecv, fcBufDone(g->c, &arms), generic->name, grecv, gidx, here ? " }" : "");
     }
@@ -1196,7 +1205,7 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
     FcBuf sarms = {0};
     int i, k;
     if (!(ObjSlot(d - 3) && (Ty(d - 3) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "SetIndex")) && (Ty(d - 1) & TypeNone) == 0
-        && ((IsPlainType(Ty(d - 1)) && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL)
+        && ((!g->usesThreads && IsPlainType(Ty(d - 1)) && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL)
             || (setIndex = GuardedMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f, S(d - 3), &guard)) != NULL) && setIndex->specializations && setIndex->paramCount == 2)) return false;
     Need(3);
     srecv = S(d - 3); sidx = S(d - 2); sval = S(d - 1);

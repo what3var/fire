@@ -217,7 +217,7 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
  * A small function whose code calls nothing but what cannot throw and, on its rare paths, helpers of the runtime that can - the `add` behind the sum of two ints, the
  * DestroyedException of `this`, the check of a parameter that failed - keeps no frame: each of these calls pushes it, stores the line, calls and takes it off again. The
  * trace is the same. It needs no guard of the stack at its entry either: it enters no fire function, and what a helper enters (an operator of a class) comes after the guard
- * in front of the helper. Not with threads: there a function's entry is a safe point, and to look at an object may end a wait. */
+ * in front of the helper. With threads its entry is no safe point: it has no loop (pollLoop is no quiet name) and enters no fire function, so the next one is near. */
 typedef struct FgRareCall { const char* name; bool cond; } FgRareCall;
 static const FgRareCall fgRareCalls[] = {
     { "add", false }, { "sub", false }, { "mul", false }, { "divide", false }, { "modulo", false }, { "destroyedError", false }, { "guardSlotV", false }, { "guardKind", false },
@@ -225,7 +225,7 @@ static const FgRareCall fgRareCalls[] = {
 /* (what never throws, runs no fire code and looks at no frame - besides the names of TraceCannotThrow) */
 static bool fgTrQuiet(const char* p, size_t n) {
     static const char* const quiet[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "Char", "WordV", "EnumV", "StrV", "FIRE_LIKELY", "FIRE_UNLIKELY", "FIRE_UW", "FIRE_UWR",
-        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "objLive", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain" };
+        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "objLive", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain", "FIRE_POLL_GUARD", "FIRE_SELF_GUARD", "fieldTaken", "FIRE_FLAGS_READ" };
     size_t k;
     for (k = 0; k < sizeof quiet / sizeof quiet[0]; k++) if (strlen(quiet[k]) == n && memcmp(quiet[k], p, n) == 0) return true;
     return false;
@@ -332,7 +332,7 @@ static bool TraceRareCalls(FgGen* g, FgFunc* f, const char* code, FcBuf* out, in
 static bool TraceRare(FgGen* g, FgFunc* f, const char* head, FcBuf* code, FcBuf* tail, bool* framed) {
     int none = 0, calls = 0;
     FcBuf a = {0}, b = {0};
-    if (g->usesThreads || g->program->optimize != 0 || fgIsTop(f) || f->chunk->len > 160) return false;
+    if (g->program->optimize != 0 || fgIsTop(f) || f->chunk->len > 160) return false;
     if (!TraceRareCalls(g, f, head, NULL, &none) || none != 0) return false;
     if (!TraceRareCalls(g, f, code->p ? code->p : "", NULL, &calls) || !TraceRareCalls(g, f, tail->p ? tail->p : "", NULL, &calls) || calls > 8) return false;
     *framed = calls > 0;

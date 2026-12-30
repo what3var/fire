@@ -3570,3 +3570,8 @@ Stand: umgesetzt (SPEC 8.10b, 5.8). Damit sind das `new K()` von selbst (Nachtra
 
 **Frage** (29.12.2026): Soll `trust` auf etwas, das an der Stelle sicher `undefined` ist, ein Buildfehler statt einer Warnung sein (`TC073`)? Es kann nur werfen.
 **Antwort des Besitzers, 29.12.2026** (wörtlich): **"Als Fehler melden"** Stand: umgesetzt, in beiden Modi (SPEC 8.10b). Es bleibt bei dem, was sicher ist; `trust` auf etwas, das `undefined` sein kann, prüft zur Laufzeit.
+
+**Frage** (30.12.2026): Was lässt sich an den Prüfungen und am erzeugten C-Code noch verbessern? Vorgeschlagen: (1) Methoden auch mit Threads direkt rufen, (2) kleine Funktionen ohne Halteprüfung, (3) Array-Elemente direkt schreiben,
+wenn das Array nicht mit Threads geteilt ist, (4) direkte Aufrufe in Bibliotheken.
+**Antwort des Besitzers, 30.12.2026** (wörtlich): **"Punkte 1 bis 4 bauen"** Stand: umgesetzt, gemessen in [TYPED_CODEGEN](spec/TYPED_CODEGEN.md#programme-mit-threads-und-bibliotheken) (Fälle 6966 und `linkage/open-methods`). Berichtigt gegenüber dem Vorschlag:
+eine private Methode lässt sich in einer Bibliothek nicht ungeprüft direkt rufen, denn eine abgeleitete Klasse kann eine gleichnamige haben, und die läuft dann.
