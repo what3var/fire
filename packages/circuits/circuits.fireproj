@@ -276,7 +276,7 @@
       {
         "name": "__CirRecSpectrum",
         "returns": "any[]",
-        "arguments": 4,
+        "arguments": 5,
         "c": "fire_cir_RecSpectrum",
         "needsList": true,
         "returnsReference": true

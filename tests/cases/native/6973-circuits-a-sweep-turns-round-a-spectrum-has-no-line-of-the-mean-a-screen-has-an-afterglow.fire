@@ -1,0 +1,75 @@
+#import "circuits"
+#import "graphics"
+
+class H {
+    // how often a signal goes through 0 between two samples
+    public static defined int Crossings(float all[], defined int start, defined int end) {
+        var n = 0
+        for (var i = start + 1; i < end; i++) { if ((all[i] >= 0.0) != (all[i - 1] >= 0.0)) { n++ } }
+        return n
+    }
+}
+
+// a sweep up and down: at its upper end it turns round, the voltage goes on without a step (it started again at the lower end, with the phase 0)
+var c = new Circuits.Circuit()
+c.TimeStep = 5us
+var sweep = c.Add(new Circuits.SweepSource(5V, 20Hz, 4kHz, 10ms))
+var load = c.Add(new Circuits.Resistor(1000))
+sweep.A.Connect(load.A)
+sweep.B.Connect(c.Ground)
+load.B.Connect(c.Ground)
+var scope = new Circuits.Scope(c, 10000)
+scope.Voltage("y", load.A)
+c.Run(45ms)
+var y = scope.Samples("y")
+var step = 0.0
+for (var i = 1; i < y.length; i++) { step = Math.Max(step, Math.Abs(y[i] - y[i - 1]))!float }
+// (4 kHz with 5 V: at most 2 * Pi * 4000 * 5 * 5us = 0.63 V in a step)
+print("steps below 0.64 V: " + (step < 0.64))
+// it goes through 0 as often before the turn at 10 ms as behind it
+print("before the turn " + H.Crossings(y, 1400, 2000) + ", behind it " + H.Crossings(y, 2000, 2600) + ", at the lower end " + H.Crossings(y, 3800, 4200))
+
+// the spectrum of a sine on a level: no line of the level at the left
+var d = new Circuits.Circuit()
+d.TimeStep = 5us
+var tone = d.Add(new Circuits.SineSource(1V, 5kHz, 3V))
+var r = d.Add(new Circuits.Resistor(1000))
+tone.A.Connect(r.A)
+tone.B.Connect(d.Ground)
+r.B.Connect(d.Ground)
+var other = new Circuits.Scope(d, 20000)
+other.Voltage("y", r.A)
+d.Run(30.03ms)
+var lines = other.Spectrum("y", 512, 20kHz)
+print("line 1 is " + (lines[1] < 0.0001 ? "empty" : "" + lines[1]) + ", 5 kHz is " + Math.Round(lines[64] * 100) / 100.0)
+
+// `span`: what was there since the picture before, not only in the last window
+var last = scope.Spectrum("y", 128, 20kHz)
+var held = scope.Spectrum("y", 128, 20kHz, 10ms)
+var more = 0
+var less = 0
+for (var i = 1; i < last.length; i++) {
+    if (held[i] > last[i] * 1.5) { more++ }
+    if (held[i] < last[i]) { less++ }
+}
+print("held: some lines more " + (more > 3) + ", less " + less)
+
+// the afterglow: the larger of the old light times `keep` and the new one
+var glow = new Framebuffer(4, 1)
+var fresh = new Framebuffer(4, 1)
+var ink = new Renderer(fresh)
+ink.FillRect(0, 0, 4, 1, new SolidBrush(0xFF000000$int[32]))
+ink.FillRect(1, 0, 1, 1, new SolidBrush(0xFFFFFFFF$int[32]))
+print(glow.Afterglow(fresh, 0.0))
+ink.FillRect(0, 0, 4, 1, new SolidBrush(0xFF000000$int[32]))
+ink.FillRect(2, 0, 1, 1, new SolidBrush(0xFFFFFFFF$int[32]))
+for (var i = 0; i < 30; i++) { glow.Afterglow(fresh, Math.Exp(-Math.Log(8.0) / 30)!float) }
+var left = glow.ReadBytes()!byte[]
+print("an eighth of 255: " + (Math.Abs(left[4]!int - 32) <= 6) + ", new light " + left[8] + ", ground " + left[0])
+print(new Framebuffer(4, 1, ColorMode.Palette).Afterglow(fresh, 0.5))
+
+// the setting of a scope is kept in the schematic
+var board = new Circuits.Circuit()
+var screen = board.Schematic.Add("Scope", 0, 0, 16, 8, "probe=R1;persistence=300ms", "")
+print(screen.Get("persistence"))
+//# name: Circuits: a sweep turns round without a step, a spectrum has no line of the mean and can hold what was, a screen has an afterglow

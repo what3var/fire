@@ -170,6 +170,11 @@ class Framebuffer {
         }
     }
 
+    // The afterglow of a screen: this picture fades and `fresh` (of the same size) is put over it - every channel of a pixel becomes the larger of its old value times
+    // `keep` (0-1) and its value in `fresh`. For a light that falls to 1/8 within X seconds, keep = Math.Exp(-Math.Log(8) * elapsed / X). `fresh` with its ground: what does not
+    // move stays as it is. False for a palette framebuffer.
+    public bool Afterglow(Framebuffer fresh, defined float keep) { return __GRPHFbAfterglow(this.Id, fresh.Id, keep) }
+
     // The mask of this image as a NEW palette framebuffer of the same size: index 1 (white) = this pixel is to be milled out (see Slicer),
     // index 0 (black) is not. Pixels with a lower opacity than alphaThreshold never count; otherwise the brightness against threshold decides
     // (0-255): darkIsRemoved = dark pixels are milled out, false = bright ones.

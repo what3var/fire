@@ -75,6 +75,7 @@ changed: `fb.SetPaletteColor(index, color)`, `SetPaletteRgb(index, r, g, b)`, `G
 | `Framebuffer.FromFile(path)`, `FromImage(data)`, `FromResource(resource)` | a picture from a PNG, BMP or GIF (the format is recognised by its first bytes; GIF: the first frame). An indexed picture becomes a palette framebuffer with the file's palette, everything else RGBA; a `mode` forces one: `FromFile(path, ColorMode.Palette)` |
 | `Framebuffer.FromPixels(width, height, bytes, mode = ColorMode.Rgba, palette)` | from raw pixels (RGBA: 4 bytes per pixel, palette: 1) |
 | `Width()`, `Height()`, `Mode()`, `Resize(w, h)` | size and mode |
+| `Afterglow(fresh, keep)` | the afterglow of a screen: every channel of a pixel becomes the larger of its old value times `keep` (0-1) and its value in the framebuffer `fresh` - a light that shall fall to 1/8 within X seconds: `keep = Math.Exp(-Math.Log(8) * elapsed / X)` |
 | `ToPng()` | the picture as the bytes of a PNG file - `IO.File.WriteAllBytes("x.png", fb.ToPng())` ([files](../stdlib/filesystem.md)) |
 | `ReadBytes()`, `WriteBytes(data)`, `ReadByte(offset)`, `WriteByte(i, v)`, `ByteCount()` | raw access, row by row from the top |
 | `Tinted(color)` | a NEW framebuffer, every channel multiplied by `color` (alpha too): a white icon becomes `color` and keeps its transparency, black stays black; a palette picture keeps its indices and gets a tinted palette. It goes over every pixel - make it when the colour changes and keep it (e.g. an icon in the [accent's text colour](../ui/windows.md)) |

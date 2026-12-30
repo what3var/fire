@@ -28,6 +28,13 @@ namespace UI {
             this.font = font
         }
 
+        /// Goes on drawing on another canvas, what comes moved by (dx, dy) pixels.
+        public undefined Into(defined Renderer canvas, defined int dx, defined int dy) {
+            this.Renderer = canvas
+            this.left = this.left + dx
+            this.top = this.top + dy
+        }
+
         public defined float Scale { get { return this.scale } }
         public defined int X(defined float x) { return Math.Round(this.left + x * this.scale)!int }
         public defined int Y(defined float y) { return Math.Round(this.top + y * this.scale)!int }

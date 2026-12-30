@@ -118,8 +118,14 @@ namespace UI {
             this.MaxFrequency = Circuits.Symbols.Number(e.Get("maxFrequency")) ?? 0.0
             var points = Circuits.Symbols.Number(e.Get("fftSize")) ?? 512.0
             this.size = points >= 16.0 ? Math.Round(points)!int : 512
+            this.shines = UI.ScopeGlow.Persistence(e)
             this.Room()
         }
+        // the afterglow of the screen (seconds until an eighth is left, 0: none), when the picture changed last, and the time of the circuit of the last spectrum
+        defined float shines = 0.0
+        defined UI.ScopeGlow glow = new UI.ScopeGlow()
+        defined float changedAt = 0.0
+        defined float lastTime = 0.0
 
         // The recorder of the element holds enough samples for the time across the screen, or for the spectrum.
         undefined Room() {
@@ -160,8 +166,12 @@ namespace UI {
                 this.measured = this.Measure(scope, "y", this.trace)
                 if (this.Double) { this.measured2 = this.Measure(scope, "x", this.trace2) }
             }
-            if (this.measured + this.measured2 == said && this.LooksLike(this.trace, this.drawn, 0) && this.LooksLike(this.trace2, this.drawn2, 1)) { return false }
+            if (this.measured + this.measured2 == said && this.LooksLike(this.trace, this.drawn, 0) && this.LooksLike(this.trace2, this.drawn2, 1)) {
+                // (the picture stays: until what was before has faded away it is still drawn)
+                return Circuits.RealTimeClock.Now() - this.changedAt < 3 * this.shines
+            }
             this.Drew()
+            this.changedAt = Circuits.RealTimeClock.Now()
             return true
         }
         // a channel out of [first column, those of the one, those of the other]
@@ -173,8 +183,12 @@ namespace UI {
             return t
         }
         undefined Spectra(Circuits.Scope scope) {
-            this.First(scope.Spectrum("y", this.size, this.MaxFrequency))
-            if (this.Double) { this.Other(scope.Spectrum("x", this.size, this.MaxFrequency)) }
+            // (with an afterglow nothing between two pictures is left out)
+            var time = this.Face.Circuit == undefined ? 0.0 : this.Face.Circuit.TimeRaw()
+            var span = this.shines > 0.0 && this.Running && time > this.lastTime ? (time - this.lastTime) * 1s : 0s
+            this.lastTime = time
+            this.First(scope.Spectrum("y", this.size, this.MaxFrequency, span))
+            if (this.Double) { this.Other(scope.Spectrum("x", this.size, this.MaxFrequency, span)) }
         }
         // the pairs of the time across the screen, at most 4000; for an Oscilloscope channel 1 goes across, for a Scope the voltage
         float[] XY(Circuits.Scope scope) {
@@ -552,12 +566,21 @@ namespace UI {
             var gy = 32.0
             var gw = sw - 16
             var gh = this.GridHeight(h)
+            // with an afterglow the picture is made on a canvas of its own and joins what still shines there
+            defined Renderer screen = ink.Renderer
+            var px = ink.X(gx)
+            var py = ink.Y(gy)
+            var time = this.Display == "time"
+            this.glow.Step(this.Running, 0.0)
+            if (this.shines > 0.0 && this.Running) {
+                ink.Into(this.glow.Begin(UI.M.Max(1, ink.X(gx + gw) + 1 - px), UI.M.Max(1, ink.Y(gy + gh) + 1 - py), this.Display + " " + this.PerTime + " " + this.perVolt[0] + " " + this.perVolt[1] + " " + this.MaxFrequency, this.shines), -px, -py)
+                ink.Body(10, 10, sw, h - 20, 5, 0x0B1410, 0x070D0A, 0x2E2A33)
+            }
             for (var i = 0; i <= 10; i = i + 1) { ink.Rect(gx + gw * i / 10, gy, 0.5, gh, i == 5 ? 0x35513F : 0x1E3026) }
             for (var i = 0; i <= 8; i = i + 1) { ink.Rect(gx, gy + gh * i / 8, gw, 0.5, i == 4 ? 0x35513F : 0x1E3026) }
             defined int[32] tones[] = [0xF9CB5C, 0x5CD3F9]
             var u = this.Unit()
             defined float volts[] = [this.VoltsShown(0), this.Double || this.Display == "xy" ? this.VoltsShown(1) : 1.0]
-            var time = this.Display == "time"
             var most = this.MaxFrequency
             if (this.trace.length < 4) { ink.Text(gx + gw / 2, gy + gh / 2 - 12, this.Word("waiting"), 0xB9D8C4, 11, 2) }
             else if (this.Display == "xy") { this.DrawXY(ink, gx, gy, gw, gh) }
@@ -566,6 +589,8 @@ namespace UI {
                 defined float peak = this.trace[UI.ScopeFace.Peak(this.trace)] ?? 0.0
                 if (UI.ScopeFace.Peak(this.trace) == 0) { peak = 0.0 }
                 if (this.Double && UI.ScopeFace.Peak(this.trace2) > 0) { peak = Math.Max(peak, this.trace2[UI.ScopeFace.Peak(this.trace2)])!float }
+                // (0 dB is the strongest line of a while: with the one of every single picture the weak lines would jump up and down with it)
+                peak = this.glow.Reference(peak)
                 if (this.Double) { this.DrawSpectrum(ink, this.trace2, peak, most, tones[1], gx, gy, gw, gh) }
                 this.DrawSpectrum(ink, this.trace, peak, most, tones[0], gx, gy, gw, gh)
             }
@@ -575,6 +600,15 @@ namespace UI {
                 if (k == 1 && !this.Double) { continue }
                 var middle = gy + gh / 2 - this.shiftUp[k] * gh / 8
                 this.DrawTrace(ink, k == 1 ? this.trace2 : this.trace, tones[k], volts[k], middle, gx, gy, gw, gh)
+            }
+            if (this.glow.IsOn) {
+                ink.Into(screen, px, py)
+                this.glow.End(screen, px, py)
+            }
+            for (var pass = 0; time && pass < 2; pass = pass + 1) {
+                var k = pass == 0 ? 1 - this.Active : this.Active
+                if (k == 1 && !this.Double) { continue }
+                var middle = gy + gh / 2 - this.shiftUp[k] * gh / 8
                 // zero, the level of the trigger: marks at the edges
                 if (middle >= gy && middle <= gy + gh) { ink.Polygon([gx - 7, middle - 4, gx, middle, gx - 7, middle + 4], tones[k]) }
                 if (this.Trigger != 0 && this.Source == k) {

@@ -575,6 +575,38 @@ static Value fire_gfx_FbSetTransparentIndex(Value id, Value index) {
     fire_gfxb_fbOf(id)->transparentIndex = (fire_gfx_int)fire_gfx_lmax(-1, fire_gfx_lmin(255, fire_gfxb_I(index)));
     return Undef();
 }
+/* The afterglow of a screen (Framebuffer.Afterglow): fb = max(fb * keep, fresh), channel by channel, where the two overlap. A byte that only loses a little per
+ * picture would stay for ever (rounded) or go far too fast (cut off): what is lost of the fraction changes from pixel to pixel and from picture to picture, so
+ * that it is right on average. */
+static Value fire_gfx_FbAfterglow(Value id, Value freshId, Value keepV) {
+    FireGfxFramebuffer* fb = fire_gfxb_fbOf(id);
+    FireGfxFramebuffer* fresh = fire_gfxb_fbOf(freshId);
+    double keep = fire_gfxb_D(keepV);
+    uint32_t k = !(keep > 0) ? 0u : keep >= 1 ? 65536u : (uint32_t)(keep * 65536.0);
+    fire_gfx_int w = fire_gfx_imin(fb->width, fresh->width), h = fire_gfx_imin(fb->height, fresh->height), x, y;
+    uint32_t noise;
+    if (fb->indices || fresh->indices || fb == fresh) return Bool(false);
+    fire_gfx_fbCpu(fresh, 0);
+    fire_gfx_fbCpu(fb, 1);
+    noise = fb->changes * 0x9E3779B9u; /* (another start for every picture) */
+    for (y = 0; y < h; y++) {
+        uint32_t* d = fb->pixels + (fire_gfx_size)y * (fire_gfx_size)fb->width;
+        const uint32_t* s = fresh->pixels + (fire_gfx_size)y * (fire_gfx_size)fresh->width;
+        for (x = 0; x < w; x++) {
+            uint32_t a = d[x], b = s[x], f, c0, c1, c2, c3;
+            if (a == b) continue; /* (most of a picture: the ground) */
+            noise = noise * 1664525u + 1013904223u;
+            f = k == 65536u ? 0u : noise >> 16;
+            c0 = ((a & 255u) * k + f) >> 16; c1 = ((a >> 8 & 255u) * k + f) >> 16; c2 = ((a >> 16 & 255u) * k + f) >> 16; c3 = ((a >> 24) * k + f) >> 16;
+            if (c0 < (b & 255u)) c0 = b & 255u;
+            if (c1 < (b >> 8 & 255u)) c1 = b >> 8 & 255u;
+            if (c2 < (b >> 16 & 255u)) c2 = b >> 16 & 255u;
+            if (c3 < b >> 24) c3 = b >> 24;
+            d[x] = c0 | c1 << 8 | c2 << 16 | c3 << 24;
+        }
+    }
+    return Bool(true);
+}
 static Value fire_gfx_FbToMask(Value id, Value threshold, Value darkIsRemoved, Value alphaThreshold) {
     FireGfxFramebuffer* src;
     FireGfxFramebuffer* mask;

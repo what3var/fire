@@ -1049,6 +1049,7 @@ namespace UI {
             }
             this.areaElements.Clear()
             this.areaValues.Clear()
+            foreach (g in this.glows) { g.Used = false }
             foreach (e in s.Elements()) {
                 this.tracking = true
                 this.tracked = false
@@ -1062,6 +1063,7 @@ namespace UI {
                     this.areaValues.Add(this.ty1)
                 }
             }
+            for (int i = this.glows.Count - 1; i >= 0; i--) { if (!this.glows[i].Used) { this.glows.RemoveAt(i) } }
             this.DrawDots(root)
             this.DrawPortMarks(root)
             // the selection
@@ -2766,6 +2768,21 @@ namespace UI {
             }
         }
 
+        // what the screens of the scopes keep from picture to picture (their afterglow, the reference of a spectrum)
+        List<UI.ScopeGlow> glows = new List<UI.ScopeGlow>()
+        UI.ScopeGlow GlowOf(Circuits.Element e) {
+            foreach (g in this.glows) {
+                if (g.Of == e) {
+                    g.Used = true
+                    return g
+                }
+            }
+            this.glows.Add(new UI.ScopeGlow())
+            var made = this.glows[this.glows.Count - 1]
+            made.Of = e
+            return made
+        }
+
         undefined DrawScope(Root root, Circuits.Element e) {
             var x0 = this.SX(UI.M.Min(e.X1, e.X2))
             var y0 = this.SY(UI.M.Min(e.Y1, e.Y2))
@@ -2773,10 +2790,27 @@ namespace UI {
             var y1 = this.SY(UI.M.Max(e.Y1, e.Y2))
             var w = x1 - x0
             var h = y1 - y0
+            var glow = this.GlowOf(e)
+            glow.Step(this.Running, this.circuit.TimeRaw())
+            var shines = UI.ScopeGlow.Persistence(e)
+            // with an afterglow the picture is made on a canvas of its own (from (0, 0) on) and joins what still shines there; the writing is not part of it
+            defined Renderer r = root.Renderer
+            var px = x0
+            var py = y0
+            if (shines > 0.0 && w >= 4 && h >= 4) {
+                r = glow.Begin(w, h, e.Get("display") + " " + e.Get("probe") + " " + e.Get("quantity") + " " + e.Get("range") + " " + e.Get("timePerDiv") + " " + e.Get("maxFrequency") + " " + e.Get("fftSize"), shines)
+                px = 0
+                py = 0
+            }
             this.brush.Color = UI.Color.Rgb(10, 18, 12)
-            root.Renderer.FillRect(x0, y0, w, h, this.brush)
+            r.FillRect(px, py, w, h, this.brush)
             this.thin.Color = UI.Color.Rgb(90, 90, 90)
-            root.Renderer.DrawRect(x0, y0, w, h, this.thin)
+            r.DrawRect(px, py, w, h, this.thin)
+            this.DrawScreen(root, r, glow, e, x0, y0, px, py, w, h)
+        }
+
+        // the picture of a scope: its lines on `r` at (px, py), the writing on the view at (x0, y0)
+        undefined DrawScreen(Root root, Renderer r, UI.ScopeGlow glow, Circuits.Element e, defined int x0, defined int y0, defined int px, defined int py, defined int w, defined int h) {
             var display = e.Get("display")
             var quantity = e.Get("quantity")
             var label = e.Get("probe")
@@ -2793,16 +2827,20 @@ namespace UI {
             var scope = e.Scope
             if (scope == undefined || w < 4 || h < 4) {
                 this.textBrush.Color = UI.Color.Rgb(140, 140, 140)
+                glow.End(root.Renderer, x0, y0)
                 this.DrawString(root, x0 + this.Dp(4), y0 + this.Dp(2), label, this.textBrush)
                 return
             }
-            if (scope.Count == 0) { return }
+            if (scope.Count == 0) {
+                glow.End(root.Renderer, x0, y0)
+                return
+            }
             if (display == "spectrum") {
-                this.DrawSpectrum(root, e, scope, x0, y0, w, h, label)
+                this.DrawSpectrum(root, r, glow, e, scope, x0, y0, px, py, w, h, label)
                 return
             }
             if (display == "xy") {
-                this.DrawXY(root, e, scope, x0, y0, w, h)
+                this.DrawXY(root, r, glow, e, scope, x0, y0, px, py, w, h)
                 return
             }
             // over time: the time base (10 divisions across), the trigger, the power as v * i
@@ -2822,12 +2860,12 @@ namespace UI {
             if (perDiv > 0.0) {
                 this.thin.Color = UI.Color.Rgb(40, 60, 44)
                 for (int d = 1; d < 10; d++) {
-                    var gx = x0 + 1 + d * columns / 10
-                    root.Renderer.DrawLine(gx, y0 + 1, gx, y1 - 1, this.thin)
+                    var gx = px + 1 + d * columns / 10
+                    r.DrawLine(gx, py + 1, gx, py + h - 1, this.thin)
                 }
             }
             this.thin.Color = UI.Color.Rgb(90, 90, 90)
-            root.Renderer.DrawLine(x0, y0 + h / 2, x1, y0 + h / 2, this.thin)
+            r.DrawLine(px, py + h / 2, px + w, py + h / 2, this.thin)
             // the scale and the points of the curve in one native call (a loop per column in the script cost milliseconds per scope)
             any range = Circuits.Symbols.Number(e.Get("range"))
             if (range == undefined) { range = 0.0 }
@@ -2836,16 +2874,17 @@ namespace UI {
             var hi = scale[1]
             if (trigger != 0 && level > lo && level < hi) {
                 // the trigger level: a short mark at the left edge
-                var ly = y0 + h / 2.0 - (level / (hi - lo) * 2.0) * (h / 2.0 - 2.0)
+                var ly = py + h / 2.0 - (level / (hi - lo) * 2.0) * (h / 2.0 - 2.0)
                 this.thin.Color = UI.Color.Rgb(220, 180, 60)
-                root.Renderer.DrawLine(x0 + 1, Math.Round(ly)!int, x0 + this.Dp(6), Math.Round(ly)!int, this.thin)
+                r.DrawLine(px + 1, Math.Round(ly)!int, px + this.Dp(6), Math.Round(ly)!int, this.thin)
             }
-            var curve = Circuits.Scope.TracePoints(trace, x0 + 0.0, y0 + 0.0, h + 0.0, lo, hi)
+            var curve = Circuits.Scope.TracePoints(trace, px + 0.0, py + 0.0, h + 0.0, lo, hi)
             if (curve.length >= 4) {
                 this.thin.Color = UI.Color.Rgb(80, 255, 80)
                 if (quantity == "power") { this.thin.Color = UI.Color.Rgb(255, 160, 60) }
-                root.Renderer.DrawPath(curve, this.thin)
+                r.DrawPath(curve, this.thin)
             }
+            glow.End(root.Renderer, x0, y0)
             this.textBrush.Color = UI.Color.Rgb(140, 200, 140)
             var text = label + " = " + UI.CircuitView.Short(trace[columns]) + unit + "  ±" + UI.CircuitView.Short(hi) + unit
             if (perDiv > 0.0) { text = text + "  " + UI.CircuitView.Short(perDiv) + "s/div" }
@@ -2853,7 +2892,7 @@ namespace UI {
         }
 
         // a scope as an XY display: the current of the element (up) over its voltage (across) - its characteristic curve
-        undefined DrawXY(Root root, Circuits.Element e, Circuits.Scope scope, defined int x0, defined int y0, defined int w, defined int h) {
+        undefined DrawXY(Root root, Renderer r, UI.ScopeGlow glow, Circuits.Element e, Circuits.Scope scope, defined int x0, defined int y0, defined int px, defined int py, defined int w, defined int h) {
             var vName = "y"
             var iName = "x"
             if (e.Get("quantity") != "voltage") {
@@ -2864,6 +2903,7 @@ namespace UI {
             this.textBrush.Color = UI.Color.Rgb(200, 160, 255)
             var label = "I(" + e.Get("probe") + ") over V"
             if (pairs.length < 4) {
+                glow.End(root.Renderer, x0, y0)
                 this.DrawString(root, x0 + this.Dp(4), y0 + this.Dp(2), label, this.textBrush)
                 return
             }
@@ -2890,36 +2930,39 @@ namespace UI {
             // the axes where they cross 0
             this.thin.Color = UI.Color.Rgb(70, 70, 70)
             if (vmin < 0.0 && vmax > 0.0) {
-                var ax = Math.Round(x0 + 2.0 + (0.0 - vmin) / (vmax - vmin) * pw)!int
-                root.Renderer.DrawLine(ax, y0 + 1, ax, y0 + h - 1, this.thin)
+                var ax = Math.Round(px + 2.0 + (0.0 - vmin) / (vmax - vmin) * pw)!int
+                r.DrawLine(ax, py + 1, ax, py + h - 1, this.thin)
             }
             if (imin < 0.0 && imax > 0.0) {
-                var ay = Math.Round(y0 + 2.0 + ph - (0.0 - imin) / (imax - imin) * ph)!int
-                root.Renderer.DrawLine(x0 + 1, ay, x0 + w - 1, ay, this.thin)
+                var ay = Math.Round(py + 2.0 + ph - (0.0 - imin) / (imax - imin) * ph)!int
+                r.DrawLine(px + 1, ay, px + w - 1, ay, this.thin)
             }
             var pts = new float[pairs.length]
             for (int k = 0; k < pairs.length; k = k + 2) {
-                pts[k] = x0 + 2.0 + (pairs[k] - vmin) / (vmax - vmin) * pw
-                pts[k + 1] = y0 + 2.0 + ph - (pairs[k + 1] - imin) / (imax - imin) * ph
+                pts[k] = px + 2.0 + (pairs[k] - vmin) / (vmax - vmin) * pw
+                pts[k + 1] = py + 2.0 + ph - (pairs[k + 1] - imin) / (imax - imin) * ph
             }
             this.thin.Color = UI.Color.Rgb(200, 160, 255)
-            root.Renderer.DrawPath(pts, this.thin)
+            r.DrawPath(pts, this.thin)
+            glow.End(root.Renderer, x0, y0)
             var last = pairs.length - 2
             this.DrawString(root, x0 + this.Dp(4), y0 + this.Dp(2), label + "  " + UI.CircuitView.Short(pairs[last]) + "V " + UI.CircuitView.Short(pairs[last + 1]) + "A", this.textBrush)
         }
 
         // a scope as an FFT analyzer: the spectrum of the last fftSize samples (taken at twice maxFrequency, Hann window; computed natively), in dB below its
         // strongest line, from 0 Hz to maxFrequency (0: at the rate of the simulation, up to a little above the highest line that is not 60 dB down)
-        undefined DrawSpectrum(Root root, Circuits.Element e, Circuits.Scope scope, defined int x0, defined int y0, defined int w, defined int h, string label) {
+        undefined DrawSpectrum(Root root, Renderer r, UI.ScopeGlow glow, Circuits.Element e, Circuits.Scope scope, defined int x0, defined int y0, defined int px, defined int py, defined int w, defined int h, string label) {
             var size = 512
             var sizeText = Circuits.Symbols.Number(e.Get("fftSize"))
             if (sizeText != undefined && sizeText >= 16.0) { size = trust Math.Round(sizeText)!int }
             var fmax = 0.0
             var fmaxText = Circuits.Symbols.Number(e.Get("maxFrequency"))
             if (fmaxText != undefined && fmaxText > 0.0) { fmax = trust fmaxText }
-            var spectrum = scope.Spectrum("y", size, fmax)
+            // (with an afterglow nothing between two pictures is left out)
+            var spectrum = scope.Spectrum("y", size, fmax, glow.IsOn ? glow.CircuitTime * 1s : 0s)
             this.textBrush.Color = UI.Color.Rgb(140, 200, 140)
             if (spectrum.length < 9) {
+                glow.End(root.Renderer, x0, y0)
                 this.DrawString(root, x0 + this.Dp(4), y0 + this.Dp(2), "FFT " + label, this.textBrush)
                 return
             }
@@ -2936,7 +2979,8 @@ namespace UI {
             }
             var top = mags.length - 1
             if (fmax > 0.0) {
-                top = UI.M.Min(mags.length - 1, UI.M.Max(4, Math.Ceiling(fmax / binHz)!int))
+                // (a simulation with a coarser step does not reach that far: the rest stays empty, the axis stays as it is)
+                top = UI.M.Max(4, Math.Ceiling(fmax / binHz - 0.001)!int)
             } else if (peak > 0.0) {
                 var last = peakBin
                 for (int k = 1; k < mags.length; k++) {
@@ -2944,7 +2988,9 @@ namespace UI {
                 }
                 top = UI.M.Min(mags.length - 1, UI.M.Max(16, Math.Ceiling(last * 1.25)!int))
             }
-            // the lines: one bar per column, the strongest bin of the column, 0 dB at the top, -80 dB at the bottom
+            // the lines: one bar per column, the strongest bin of the column, 0 dB at the top, -80 dB at the bottom. 0 dB is the strongest line - of a while: with the
+            // one of every single picture the weak lines would jump up and down with it
+            var full = glow.Reference(peak)
             this.brush.Color = UI.Color.Rgb(80, 220, 255)
             var inner = h - this.Dp(4)
             for (int col = 0; col < w - 2; col++) {
@@ -2955,12 +3001,13 @@ namespace UI {
                 for (int k = k0; k < k1 && k < mags.length; k++) {
                     if (mags[k] > m) { m = mags[k] }
                 }
-                if (m <= 0.0 || peak <= 0.0) { continue }
-                var db = 20.0 * Math.Log(m / peak) / Math.Log(10.0)
+                if (m <= 0.0 || full <= 0.0) { continue }
+                var db = 20.0 * Math.Log(m / full) / Math.Log(10.0)
                 if (db < -80.0) { continue }
                 var bar = Math.Round((db + 80.0) / 80.0 * inner)!int
-                if (bar > 0) { root.Renderer.FillRect(x0 + 1 + col, y0 + h - this.Dp(2) - bar, 1, bar, this.brush) }
+                if (bar > 0) { r.FillRect(px + 1 + col, py + h - this.Dp(2) - bar, 1, bar, this.brush) }
             }
+            glow.End(root.Renderer, x0, y0)
             this.textBrush.Color = UI.Color.Rgb(140, 200, 255)
             var unit = "V"
             if (e.Get("quantity") == "current") { unit = "A" }

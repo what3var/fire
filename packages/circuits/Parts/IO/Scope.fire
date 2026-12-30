@@ -125,8 +125,11 @@ namespace Circuits {
         public defined float[] Pairs(string x, string y, defined int count = 2000) { return __CirRecPairs(this.recorder, this.ChannelOf(x), this.ChannelOf(y), count)!float[] }
 
         /// <summary>The spectrum of a channel for an FFT analyzer: `size` samples (a power of two, 16 .. 8192) at the rate 2 * fmax (fmax 0: the rate of the
-        /// simulation), Hann window. Result: [bin width in Hz, amplitude of bin 1, ..., of bin size/2]; empty while there are too few samples.</summary>
-        public defined float[] Spectrum(string name, defined int size = 512, defined float fmax : any = 20000.0) { return __CirRecSpectrum(this.recorder, this.ChannelOf(name), size, Circuits.Units.Hertz(fmax))!float[] }
+        /// simulation), Hann window. `span`: the largest value of each bin over all windows that ended within that time (0: only the last window) - for a picture that
+        /// is made now and then and shall miss nothing in between. Result: [bin width in Hz, amplitude of bin 1, ..., of bin size/2]; empty while there are too few samples.</summary>
+        public defined float[] Spectrum(string name, defined int size = 512, defined float fmax : any = 20000.0, defined float span : any = 0) {
+            return __CirRecSpectrum(this.recorder, this.ChannelOf(name), size, Circuits.Units.Hertz(fmax), Circuits.Units.Seconds(span))!float[]
+        }
 
         /// <summary>Measurements of a channel over what the scope holds (with `times` another channel, multiplied in: the power): [count, min, max, average,
         /// rms, frequency in Hz (0: no period found), duration in seconds]. Average and rms over whole periods when there are two. `span`: only its last seconds (0: all; the frequency

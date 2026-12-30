@@ -368,6 +368,55 @@ class InstrumentTests {
     [Test]
     undefined DrawingDark() { InstrumentTests.Drawing("drawing-dark", true) }
 
+    // The afterglow of a scope: with `persistence` the line of a spectrum shines on where it was, without it is gone; in the drawing and on the thing.
+    static undefined Glows(string persistence, bool expected, bool face) {
+        var t = new Faces(900, 480)
+        var p = t.Plan
+        p.Set(p.Find("V1"), "waveform", "sine")
+        p.Set(p.Find("V1"), "frequency", "2k")
+        p.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "R1")
+        p.Add("Label", 0, 0, 0, 3, "text=in")
+        p.Add("Ground", 8, 0, 8, 4)
+        p.Add("Scope", 0, 10, 40, 30, "probe=R1;display=spectrum;maxFrequency=10k;persistence=" + persistence, "S1")
+        t.Board.Threaded = false
+        t.Board.Run(50ms)
+        if (face) { t.Face("S1", 10, 10) } else {
+            var view = new UI.CircuitView(t.Board, 0, 0, 900, 480)
+            t.Root.Add(view)
+            t.Root.Tick()
+            view.FitToView()
+        }
+        t.Read()
+        t.Root.Tick()
+        var before = t.Root.Framebuffer.ReadBytes()!byte[]
+        p.Set(p.Find("V1"), "frequency", "8k")
+        t.Board.Run(50ms)
+        t.Read()
+        t.Root.Invalidate()
+        t.Root.Tick()
+        var after = t.Root.Framebuffer.ReadBytes()!byte[]
+        // pixels that were bright before: how many of them still shine, and are no longer as bright?
+        var bright = 0
+        var dim = 0
+        for (var i = 0; i < before.length; i = i + 4) {
+            if (before[i + 1]!int < 150 || before[i + 1]!int + 60 < before[i]!int) { continue }
+            bright++
+            if (after[i + 1]!int > 60 && after[i + 1]!int < before[i + 1]!int) { dim++ }
+        }
+        Testing.Assert.IsTrue(bright > 100, "the line is there")
+        Testing.Assert.AreEqual(expected, dim > 100)
+    }
+    [Test]
+    undefined AfterglowInTheDrawing() {
+        InstrumentTests.Glows("2", true, false)
+        InstrumentTests.Glows("0", false, false)
+    }
+    [Test]
+    undefined AfterglowOfTheThing() {
+        InstrumentTests.Glows("2", true, true)
+        InstrumentTests.Glows("0", false, true)
+    }
+
     // A higher voltage outside: a supply with a limit takes nothing back, neither light is lit, and the text of the pointer says why; without a limit it does.
     [Test]
     undefined SupplyBlocked() {

@@ -269,7 +269,7 @@ namespace Circuits {
                 this.version = this.version + 1
                 return
             }
-            if ((e.Type == "Scope" || e.Type == "Oscilloscope") && (key == "range" || key == "range2" || key == "maxFrequency" || key == "fftSize" || key == "timePerDiv" || key == "trigger"
+            if ((e.Type == "Scope" || e.Type == "Oscilloscope") && (key == "range" || key == "range2" || key == "maxFrequency" || key == "fftSize" || key == "persistence" || key == "timePerDiv" || key == "trigger"
                 || key == "triggerLevel" || key == "triggerSource" || (key == "display" && (e.Type == "Oscilloscope" || (value != "xy" && was != "xy"))))) {
                 e.Dirty = false
                 this.version = this.version + 1

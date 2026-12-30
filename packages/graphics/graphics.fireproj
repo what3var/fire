@@ -133,7 +133,8 @@
       { "name": "__GRPHFntSetFallback", "arguments": 3, "c": "fire_gfx_FntSetFallback" },
       { "name": "__GRPHFntFontFor", "arguments": 2, "c": "fire_gfx_FntFontFor", "needsList": true },
       { "name": "__GRPHFntShape", "arguments": 4, "c": "fire_gfx_FntShape", "needsList": true },
-      { "name": "__GRPHTxtCluster", "arguments": 3, "c": "fire_gfx_TxtCluster" }
+      { "name": "__GRPHTxtCluster", "arguments": 3, "c": "fire_gfx_TxtCluster" },
+      { "name": "__GRPHFbAfterglow", "arguments": 3, "c": "fire_gfx_FbAfterglow" }
     ]
   }
 }

@@ -274,14 +274,17 @@ static void cir_sourceAdvance(CirSource* s, double dt) {
         s->held = (r * 2 - 1) * s->p0 + s->p2;
     } else if (s->wave >= CIR_W_SWEEP) {
         int flags = s->wave - CIR_W_SWEEP;
-        if (!s->started || s->freq < s->p1 || s->freq > s->p2) { s->freq = s->p1; s->phase = 0; s->dir = 1; s->started = 1; }
+        if (!s->started) { s->freq = s->p1; s->phase = 0; s->dir = 1; s->started = 1; }
+        /* (the limits moved while it runs: back between them, the phase goes on - a sine that starts anew is a step in the voltage) */
+        if (s->freq < s->p1) s->freq = s->p1;
+        if (s->freq > s->p2) s->freq = s->p2;
         s->held = sin(s->phase) * s->p0;
         s->phase += s->freq * 2 * 3.14159265358979323846 * dt;
         if (flags & 1) s->freq *= pow(s->p2 / s->p1, s->dir * dt / s->p3); else s->freq += s->dir * dt * (s->p2 - s->p1) / s->p3;
         if (s->freq >= s->p2 && s->dir == 1) {
-            if (flags & 2) s->dir = -1; else s->freq = s->p1;
+            if (flags & 2) { s->dir = -1; s->freq = s->p2; } else s->freq = s->p1;
         }
-        if (s->freq <= s->p1 && s->dir == -1) s->dir = 1;
+        if (s->freq <= s->p1 && s->dir == -1) { s->dir = 1; s->freq = s->p1; }
     }
 }
 
@@ -4248,19 +4251,23 @@ static Value cir_RecStats(Value h, Value chY, Value chX, Value spanV, OwnList* l
 static Value fire_cir_RecStats(Value h, Value chY, Value chX, Value span, OwnList* list) { CIR_LOCKED(cir_RecStats(h, chY, chX, span, list)); }
 
 /* The spectrum of a channel for an FFT analyzer: the last `size` samples (a power of two, 16 .. 8192), taken at the rate 2 * fmax (so the bins reach up to fmax;
- * fmax <= 0 or a coarser simulation: the rate of the simulation), the mean taken away, a Hann window, then the FFT. Result: [bin width in Hz, amplitude of bin 1,
- * ..., amplitude of bin size/2] (amplitudes of a sine as its peak value); empty if there are too few samples. */
-static Value cir_RecSpectrum(Value h, Value channel, Value sizeV, Value fmaxV, OwnList* list) {
+ * fmax <= 0 or a coarser simulation: the rate of the simulation), the mean taken away, a Hann window, then the FFT. `span` > 0: not only the last window, but those
+ * that ended within the last `span` seconds, each half a window before the next - of every bin the largest value (a picture that is made now and then misses
+ * nothing in between). Result: [bin width in Hz, amplitude of bin 1, ..., amplitude of bin size/2] (amplitudes of a sine as its peak value); empty if there are
+ * too few samples. */
+#define CIR_SPECTRA_MAX 16
+static Value cir_RecSpectrum(Value h, Value channel, Value sizeV, Value fmaxV, Value spanV, OwnList* list) {
     CirRecorder* r = cir_recorder(h);
     const double* v = NULL;
     const double* times;
-    size_t count = 0, n = 16, look, idx, valid = 0, k, half, i, j, len;
-    double simDt, fmax, dt, end, mean = 0, wsum = 0, scale;
+    size_t count = 0, n = 16, look, idx, last, k, half, i, j, len;
+    int pass, passes = 1;
+    double simDt, fmax, span, dt, hop, wsum = 0, scale;
     const double pi = 3.14159265358979323846;
     double* re;
     double* im;
-    double* x;
-    char* has;
+    double* w;
+    double* best;
     Arr* out;
     if (r && channel.i >= 0 && (size_t)channel.i < r->channels.n) { v = r->channels.d[channel.i].d; count = cir_minZ(r->channels.d[channel.i].n, r->times.n); }
     while (n < (size_t)cir_maxL(16, cir_minL(8192, sizeV.i))) n <<= 1;
@@ -4273,70 +4280,81 @@ static Value cir_RecSpectrum(Value h, Value channel, Value sizeV, Value fmaxV, O
     fmax = cir_D(fmaxV);
     dt = simDt;
     if (fmax > 0 && 1.0 / (2.0 * fmax) > simDt) dt = 1.0 / (2.0 * fmax);
-    /* resample the last n points (linear between the recorded ones); before the first sample: none */
+    span = cir_D(spanV);
+    hop = dt * (double)(n / 2);
+    if (span >= hop) passes = span / hop >= CIR_SPECTRA_MAX - 1 ? CIR_SPECTRA_MAX : 1 + (int)(span / hop);
+    half = n / 2;
     re = (double*)calloc(n, sizeof(double));
     im = (double*)calloc(n, sizeof(double));
-    x = (double*)calloc(n, sizeof(double));
-    has = (char*)calloc(n, 1);
-    if (!re || !im || !x || !has) { free(re); free(im); free(x); free(has); return ArrV(allocArr(0, list)); }
-    end = times[count - 1];
-    idx = count - 1;
-    for (k = n; k-- > 0;) {
-        double tk = end - (double)(n - 1 - k) * dt;
-        double y;
-        while (idx > 0 && times[idx - 1] >= tk) idx--;
-        if (idx == 0 && times[0] > tk) break;
-        if (times[idx] <= tk || idx == 0) y = v[idx];
-        else {
-            double t0 = times[idx - 1], t1 = times[idx];
-            double a = t1 > t0 ? (tk - t0) / (t1 - t0) : 1.0;
-            y = v[idx - 1] + (v[idx] - v[idx - 1]) * a;
+    w = (double*)calloc(n, sizeof(double));
+    best = (double*)calloc(half + 1, sizeof(double));
+    if (!re || !im || !w || !best) { free(re); free(im); free(w); free(best); return ArrV(allocArr(0, list)); }
+    for (k = 0; k < n; k++) { w[k] = 0.5 - 0.5 * cos(2.0 * pi * (double)k / (double)(n - 1)); wsum += w[k]; }
+    last = count - 1;
+    for (pass = 0; pass < passes; pass++) {
+        double end = times[count - 1] - pass * hop, mean = 0, weight = 0;
+        size_t valid = 0;
+        /* resample the last n points before `end` (linear between the recorded ones); before the first sample: none */
+        while (last > 0 && times[last - 1] >= end) last--;
+        idx = last;
+        for (k = n; k-- > 0;) {
+            double tk = end - (double)(n - 1 - k) * dt;
+            double y;
+            while (idx > 0 && times[idx - 1] >= tk) idx--;
+            if (idx == 0 && times[0] > tk) break;
+            if (times[idx] <= tk || idx == 0) y = v[idx];
+            else {
+                double t0 = times[idx - 1], t1 = times[idx];
+                double a = t1 > t0 ? (tk - t0) / (t1 - t0) : 1.0;
+                y = v[idx - 1] + (v[idx] - v[idx - 1]) * a;
+            }
+            re[k] = y;
+            mean += y * w[k];
+            weight += w[k];
+            valid++;
         }
-        x[k] = y;
-        has[k] = 1;
-        mean += y;
-        valid++;
-    }
-    if (valid < 16) { free(re); free(im); free(x); free(has); return ArrV(allocArr(0, list)); }
-    mean /= (double)valid;
-    for (k = 0; k < n; k++) {
-        double w = 0.5 - 0.5 * cos(2.0 * pi * (double)k / (double)(n - 1));
-        wsum += w;
-        re[k] = has[k] ? (x[k] - mean) * w : 0.0;
-    }
-    /* iterative radix-2 FFT */
-    for (i = 1, j = 0; i < n; i++) {
-        size_t bit = n >> 1;
-        for (; j & bit; bit >>= 1) j ^= bit;
-        j ^= bit;
-        if (i < j) { double t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
-    }
-    for (len = 2; len <= n; len <<= 1) {
-        double ang = -2.0 * pi / (double)len;
-        double wr = cos(ang), wi = sin(ang);
-        size_t s;
-        for (s = 0; s < n; s += len) {
-            double cr = 1, ci = 0;
-            for (k = 0; k < len / 2; k++) {
-                size_t a = s + k, b = s + k + len / 2;
-                double br = re[b] * cr - im[b] * ci, bi = re[b] * ci + im[b] * cr;
-                double ncr;
-                re[b] = re[a] - br; im[b] = im[a] - bi;
-                re[a] += br; im[a] += bi;
-                ncr = cr * wr - ci * wi;
-                ci = cr * wi + ci * wr;
-                cr = ncr;
+        if (valid < 16 && pass == 0) { free(re); free(im); free(w); free(best); return ArrV(allocArr(0, list)); }
+        if (valid < n && pass > 0) break;
+        /* (the mean as the window weighs it: with the plain one a rest of it stays as a line at the left that no signal makes) */
+        mean = weight > 0 ? mean / weight : 0;
+        for (k = 0; k < n; k++) { re[k] = k >= n - valid ? (re[k] - mean) * w[k] : 0.0; im[k] = 0.0; }
+        /* iterative radix-2 FFT */
+        for (i = 1, j = 0; i < n; i++) {
+            size_t bit = n >> 1;
+            for (; j & bit; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) { double t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+        }
+        for (len = 2; len <= n; len <<= 1) {
+            double ang = -2.0 * pi / (double)len;
+            double wr = cos(ang), wi = sin(ang);
+            size_t s;
+            for (s = 0; s < n; s += len) {
+                double cr = 1, ci = 0;
+                for (k = 0; k < len / 2; k++) {
+                    size_t a = s + k, b = s + k + len / 2;
+                    double br = re[b] * cr - im[b] * ci, bi = re[b] * ci + im[b] * cr;
+                    double ncr;
+                    re[b] = re[a] - br; im[b] = im[a] - bi;
+                    re[a] += br; im[a] += bi;
+                    ncr = cr * wr - ci * wi;
+                    ci = cr * wi + ci * wr;
+                    cr = ncr;
+                }
             }
         }
+        for (k = 1; k <= half; k++) {
+            double m = re[k] * re[k] + im[k] * im[k];
+            if (m > best[k]) best[k] = m;
+        }
     }
-    half = n / 2;
     out = allocArr((FireLen)(half + 1), list);
     arrItems(out)[0] = Float((Real)(1.0 / (dt * (double)n)));
     scale = wsum > 0 ? 2.0 / wsum : 0.0;
-    for (k = 1; k <= half; k++) arrItems(out)[k] = Float((Real)(sqrt(re[k] * re[k] + im[k] * im[k]) * scale));
-    free(re); free(im); free(x); free(has);
+    for (k = 1; k <= half; k++) arrItems(out)[k] = Float((Real)(sqrt(best[k]) * scale));
+    free(re); free(im); free(w); free(best);
     return ArrV(out);
 }
-static Value fire_cir_RecSpectrum(Value h, Value channel, Value sizeV, Value fmaxV, OwnList* list) { CIR_LOCKED(cir_RecSpectrum(h, channel, sizeV, fmaxV, list)); }
+static Value fire_cir_RecSpectrum(Value h, Value channel, Value sizeV, Value fmaxV, Value spanV, OwnList* list) { CIR_LOCKED(cir_RecSpectrum(h, channel, sizeV, fmaxV, spanV, list)); }
 
 #endif /* FIRE_BRIDGE_CIRCUITS_H */
