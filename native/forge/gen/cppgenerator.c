@@ -1125,6 +1125,35 @@ static int DeclaredResultType(int declared) {
     return TypeOf(KindInt, 0) | (nonNull ? (fgDkKeepsWidth(declared) ? 0 : NarrowBit) : NullableBit | CutBit);
 }
 
+/* What a method certainly gives, by its bytecode alone: TypeUndefined where every `return` is one without a value, the number or bool it is declared to give
+ * (DeclaredReturn); TypeUnknown otherwise. For a method of another module, whose C is not looked at: it is a part of the hash of its interface (fgAbiProto). */
+static int CodeReturnTypeOf(FgGen* g, const FcProto* proto) {
+    FgCode code;
+    int i, k, declared;
+    bool nothing = true;
+    if (!proto->chunk) return TypeUnknown;
+    code = fgDecodedOf(g, proto->chunk);
+    for (i = 0; i < code.n && nothing; i++) {
+        if (code.p[i].op != OP_Return) continue;
+        if (i == 0 || code.p[i - 1].op != OP_LoadConst || fgConst(proto->chunk, code.p[i - 1].a[0])->kind != CK_Undefined) nothing = false;
+        for (k = 0; k < code.n && nothing; k++) {   /* (a jump to the `return` itself brings another value: any operand that could be its address) */
+            int o;
+            for (o = 0; o < code.p[k].n; o++) if (code.p[k].a[o] == code.p[i].addr) nothing = false;
+        }
+    }
+    if (nothing) return TypeUndefined;
+    return (declared = DeclaredReturn(g, proto)) != -1 ? DeclaredResultType(declared) : TypeUnknown;
+}
+static int CodeReturnType(FgGen* g, const FcProto* proto) {   /* (once per method and generation) */
+    void* known;
+    int type;
+    if (!g->codeReturns) g->codeReturns = FG_PERM(FcDict*, fcDictNew(g->c, FC_KEY_PTR));
+    if (fcDictTry(g->codeReturns, proto, &known)) return FC_VALI(known);
+    type = CodeReturnTypeOf(g, proto);
+    FG_PERM_DO(fcDictPut(g->codeReturns, proto, FC_IVAL(type)));
+    return type;
+}
+
 static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCount) {
     FgFunc* existing;
     FgFunc* func;
@@ -2770,7 +2799,8 @@ static bool FitsClassType(FgGen* g, int type, const char* spec) {
 static const char* ReturnKey(FgGen* g, const FgFunc* f) { return fcFmt(g->c, "ret:%s", f->name); }
 static int ReturnType(FgGen* g, const FgFunc* f) {
     int type;
-    if (f->kind == FK_Ctor || f->external) return TypeUnknown;
+    if (f->kind == FK_Ctor) return TypeUnknown;
+    if (f->external) return f->proto ? CodeReturnType(g, f->proto) : TypeUnknown;
     return fgVarTypeTry(g, ReturnKey(g, f), &type) ? type : TypeNone;
 }
 
@@ -2797,11 +2827,11 @@ static int DispatchResultType(FgGen* g, const char* name, int argc, const char* 
             FgFunc* target;
             int type;
             if (!(target = (FgFunc*)fcDictGet(g->funcByProto, method))) {
-                if (Modular) return TypeUnknown;   /* (a method of a library: it has no function here) */
-                open = true;   /* (RegisterTargets makes it: the next round knows) */
-                continue;
+                if (!Modular) { open = true; continue; }   /* (RegisterTargets makes it: the next round knows) */
+                type = CodeReturnType(g, method);   /* (a method of a library: it has no function here) */
+                if (type == TypeUndefined && g->openWorld) return TypeUnknown;   /* (a plugin may replace a method that gives nothing by one of any result: SPEC 5.1) */
             }
-            type = ReturnType(g, target);
+            else type = ReturnType(g, target);
             if (type == TypeUnknown) return TypeUnknown;
             result = result != INT32_MIN ? JoinTypes(result, type) : type;
             if (result == TypeUnknown) return TypeUnknown;

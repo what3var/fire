@@ -404,6 +404,7 @@ struct FgGen {
     FcDict* dbgLines;           /* the lines with code, "src,line" (sorted when written) */
     /* gen/trace.c */
     FcDict* traceFrameless;     /* function name -> 1: no frame (it cannot throw), 0: a frame */
+    FcDict* codeReturns;        /* FcProto* -> what the method certainly gives (CodeReturnType) */
     FcDict* traceCallees;       /* the C names of the functions (fN, fN_c) -> the name */
     int traceCalleesCount;
     FcDict* traceNames;         /* FcChunk* -> its name in a trace */

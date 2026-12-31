@@ -245,6 +245,7 @@ static void fgAbiProto(FgGen* g, FcBuf* sb, const char* what, const FcProto* p) 
     fcBufStr(sb, "] d");
     for (i = 0; i < p->paramDefaults->count; i++) fcBufChar(sb, p->paramDefaults->items[i] ? '1' : '0');
     fcBufStr(sb, CExportText(g, p));   /* (its entry with C numbers) */
+    if (CodeReturnType(g, p) != TypeUnknown) fcBufFmt(sb, " gives %d", CodeReturnType(g, p));   /* (what a call in another module relies on: ReturnType) */
     fcBufChar(sb, '\n');
 }
 /* The hash of the module made of `classes` (sorted by name) whose code is in `sources`. */

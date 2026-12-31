@@ -1105,7 +1105,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     getCalls = HandSpecCalls(g, getIndex->specializations, grecv);
     generic = GetFunc(g, getIndex, FK_Method, 0);
     resultType = ReturnType(g, generic);
-    if (g->usesThreads) { awayCall = xAwayCall(x, "GetIndex", 1, grecv); away = fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, grecv), grecv, awayCall); }
+    if (g->usesThreads) { awayCall = xAwayCall(x, getIndex, "GetIndex", 1, grecv); away = fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, grecv), grecv, awayCall); }
     fcBufStr(&arms, "");
     for (i = 0; i < getCalls->count; i++) {
         FgHandSpec* gc = (FgHandSpec*)getCalls->items[i];

@@ -595,26 +595,35 @@ Module rechnen immer mit Threads):
 
 | Programm | ein Stück | Module | | Programm | ein Stück | Module |
 |---|---|---|---|---|---|---|
-| `lambda` | 13,0 | 11,9 (vorher 49,1) | | `fib` | 4,9 | 5,1 (vorher 6,5) |
-| `array` | 42,4 | 78,8 (+86 %) | | `shapes` | 5,0 | 6,0 (+19 %) |
-| `list` | 11,7 | 14,8 (vorher 21,6) | | `string` | 48,9 | 54,3 (+11 %) |
-| `method` | 18,2 | 31,0 (+70 %) | | `alloc`, `tree` | | gleich |
-| `words` | 30,2 | 39,8 (vorher 48,1) | | `List<int>`: `Add`, `l[i]` | 8,7 | 9,1 (vorher 23,3) |
+| `lambda` | 13,0 | 10,5 (vorher 49,1) | | `fib` | 4,9 | 5,1 (vorher 6,5) |
+| `array` | 42,4 | 43,3 (vorher 78,8) | | `shapes` | 5,0 | 6,0 (+19 %) |
+| `list` | 11,7 | 11,7 (vorher 21,6) | | `string` | 48,9 | 52,5 (vorher 54,4) |
+| `method` | 18,2 | 21,0 (vorher 31,0) | | Aufrufe über ein Interface | 24,2 | 36,2 (vorher 39,2) |
+| `words` | 30,2 | 39,7 (vorher 48,1) | | `List<int>`: `Add`, `l[i]` | 8,7 | 9,1 (vorher 23,3) |
+| `alloc`, `tree` | | gleich | | `foreach` über eine Liste | 35,2 | 34,4 |
 
 **Zahlen als C-Zahlen** gibt es seit dem 30.12.2026 auch in Modulen: den C-Rumpf (`CAbiOf`), die Kopien für Zahlen (`NumberCopy`) und die bekannten Lambdas (`lamIs`), jeweils für die eigenen Funktionen des Moduls (Fälle 4720, 4730, 4740, 6203).
 Von ui haben 497 Funktionen so eine Fassung; sein Maschinencode ist dadurch 1,2 % kleiner, die Übersetzungszeit gleich.
 
 **Aufrufe in ein anderes Modul** gehen seit dem 31.12.2026 mit C-Zahlen, wo die Methode `defined`-Zahlen nimmt oder gibt ([NATIVE_BACKEND](NATIVE_BACKEND.md#parameter-und-rückgaben-als-c-typen)); `l.Add(zahl)` und `l[i]` einer Liste aus `core` stehen an der Aufrufstelle,
 und private Felder einer Bibliothek haben ihren deklarierten Typ (Fall `linkage/numbers-across-modules`). Mit `resume` - auch in jeder Bibliothek mit linkage `shared` - gibt ein C-Rumpf seitdem ebenfalls eine C-Zahl zurück; vorher war es immer ein Value.
-Eine Schleife mit 200 000 Aufrufen von `UI.M.Max` und `UI.M.Clamp` braucht 13,4 statt 36,1 Millionen Instruktionen (`-O1`). Ein Programm mit ui ist dabei 0,2 % kleiner, und Generator und C-Compiler brauchen nicht länger.
+Eine Schleife mit 200 000 Aufrufen von `UI.M.Max` und `UI.M.Clamp` braucht 10,2 statt 36,1 Millionen Instruktionen (`-O1`). Ein Programm mit ui ist dabei 0,2 % kleiner, und Generator und C-Compiler brauchen nicht länger.
 
-Was der Generator in Modulen heute noch auslässt (die Muster dazu stehen in den `.cgen-contains` unter `%one piece`):
+**Zweite Runde vom 31.12.2026:**
 
-1. **Methoden, die überschrieben sein können**, ruft eine Bibliothek über `OpenCall` mit Values (rund 20 % der Aufrufe in ein anderes Modul in einem Programm mit ui, circuits.ui und http.pages). Was eine Liste außer Zahlen aufnimmt (Texte, Objekte), geht wie bisher in `List.Add`.
-2. **Kleine Funktionen** (Fall 6566) haben dort Trace-Frame, Stack-Prüfung und Haltestelle; ob das nötig ist, ist noch nicht untersucht.
-3. **`foreach` über eine Liste** (Fälle 5550, 5556, 6563): gezählt wird auch in Modulen, aber der Weg über den Enumerator bleibt daneben stehen, und die Schleife hat eine Liste für Temporäre. `List` ließe sich an ihrer Klasse erkennen wie bei den direkten Aufrufen (`OpenCall`).
-4. **Schreiben einer Globalen** (Fall 5510): immer ein Abschnitt, denn ein anderes Modul kann Threads haben. In einem Programm in einem Stück ohne Threads entfällt er zu Recht.
-5. **Verteiler für ein Interface** (Fall 4710): ein anderes Modul kann das Interface auch erfüllen, der Weg über den Namen muss bleiben; die eigenen Klassen ließen sich davor erkennen.
+- **Globale des Hauptprogramms**, die nur das Hauptprogramm benutzt, sind auch in Modulen C-Variablen (`PromotableGlobals`, Fall 5510). Das brachte `array`, `list` und `method` am meisten.
+- **Kleine Funktionen** haben auch in Modulen keinen Trace-Frame und keine Stack-Prüfung mehr, solange nichts schiefgeht (Fall 6566).
+- **Was eine Methode einer Bibliothek sicher gibt** (nichts, eine Zahl, einen bool), weiß das Programm aus ihrem Bytecode (`CodeReturnType`). Ein Override gibt dasselbe (SPEC 5.1). Die Angabe gehört zum Hash der Schnittstelle (`fgAbiProto`).
+  Ausnahme: Eine Methode, die `undefined` gibt, darf ein Plugin durch eine mit beliebigem Ergebnis ersetzen; ein Programm, das Plugins laden kann, verlässt sich dort auf nichts (`linkage/plugin-result-types`).
+- **Verteiler**, deren Ergebnis eine Zahl ist, legen in einer Schleife keine Liste je Runde mehr an (`xDispatchList`).
+
+Was Module heute noch auslassen (die Muster dazu stehen in den `.cgen-contains` unter `%one piece`):
+
+1. **Verteiler für ein Interface** (Fall 4710): Jedes Modul kann das Interface erfüllen, der Weg über den Namen bleibt. Das ist der größte Rest (+50 %).
+2. **Texte und `Dictionary`** (`words`, +31 %): Methoden von `string` gehen über den Verteiler, die von `Dictionary` und `HashTable` mit Values in das Modul `core`.
+3. **Methoden, die überschrieben sein können**, ruft eine Bibliothek über `OpenCall` mit Values. Die Klasse, die sie kennt, wird dabei schon direkt aufgerufen; übrig ist das Verpacken der Zahlen (nicht gemessen).
+4. **`foreach` über eine Liste** (Fälle 5556, 6563): Der Weg über den Enumerator steht weiter daneben. Das kostet nur Platz, keine Zeit.
+5. **Schreiben eines statischen Feldes**: ein Abschnitt, denn ein anderes Modul kann Threads haben. Gegen ein Programm in einem Stück mit Threads ist das gleich schnell (9,8 und 10,1), ohne Threads braucht es 6,2.
 
 #### Wie viele `return` hat eine Methode?
 

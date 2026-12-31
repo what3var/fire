@@ -774,23 +774,25 @@ static const char* xSpecCall(FgSpecCallCtx* c, int n) {
 /* With threads, a method called at the place (DirectMethod): a fire thread that calls one of an object of the globals goes through the dispatcher, which takes the call
  * to the main program. The test, the call, the call as what stands in front of an `if` or a block - "" where every thread runs the method itself. */
 static const char* xAwayTest(FgSC* x, const char* recv) { return fcFmt(g->c, "FIRE_UNLIKELY(g_isThread) && callsGlobals(%s)", recv); }
-static const char* xAwayCall(FgSC* x, const char* method, int argc, const char* recv) {
+static const char* xAwayCall(FgSC* x, const FcProto* proto, const char* method, int argc, const char* recv) {
     FcBuf args = {0};
     int i;
+    /* (the dispatcher finds `proto`, called with all its arguments: it needs no list - the scope around the call would exist for nothing else) */
+    const char* list = !DispatchNeedsList(g, method, argc) ? "" : proto->paramCount == argc ? "g_globalOwn" : fcFmt(g->c, "&%s", OwnerList());
     xAddDispatcher(x, method, argc);
     fcBufStr(&args, "");
     for (i = d - argc; i < d; i++)
         fcBufFmt(&args, ", %s", IsScalar(i) ? ScalarValueOf(g, BaseKindOfType(Ty(i)), UnitOfType(Ty(i)), ScalarName(g, f, st, i)) : SR(i));
     return fcFmt(g->c, "%s(%s%s%s)", CallFn(g, method, argc, "call_"), recv, fcBufDone(g->c, &args),
-        DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", OwnerList()) : "", CallerId(g, f)));
+        DispatchTail(g, method, argc, list, CallerId(g, f)));
 }
 static const char* xAwayFirst(FgSC* x, const FcProto* proto, const char* method, int argc, const char* recv, const char* target) {
-    return !g->usesThreads || proto->readsOnly ? "" : fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, recv), target, xAwayCall(x, method, argc, recv));
+    return !g->usesThreads || proto->readsOnly ? "" : fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, recv), target, xAwayCall(x, proto, method, argc, recv));
 }
 /* ... and in front of the number `call` gives */
 static const char* xAwayNumber(FgSC* x, const FcProto* proto, const char* method, int argc, const char* recv, int type, const char* call) {
     return !g->usesThreads || proto->readsOnly ? call
-        : fcFmt(g->c, "(%s) ? %s : (%s)", xAwayTest(x, recv), CNumberOf(g, type, fcFmt(g->c, "(%s)", xAwayCall(x, method, argc, recv))), call);
+        : fcFmt(g->c, "(%s) ? %s : (%s)", xAwayTest(x, recv), CNumberOf(g, type, fcFmt(g->c, "(%s)", xAwayCall(x, proto, method, argc, recv))), call);
 }
 
 static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcProto* directProto, FgFunc* target, FcList* specCalls, int64_t mask) {
@@ -1217,7 +1219,7 @@ static FgStep xCallMethod(FgSC* x) {
     }
     xAddDispatcher(x, method, argc);
     if (passesAddresses) fgAddNameArgc(g, g->refCallSites, method, argc);
-    extra = DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", OwnerList()) : "", CallerId(g, f));
+    extra = DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", xDispatchList(x, resultType)) : "", CallerId(g, f));
     dmask = ArgMask();
     if (reflected) ES(ReflectionCallerAssign(g, f));
     ArgsBefore(d - argc, argc, dmask);

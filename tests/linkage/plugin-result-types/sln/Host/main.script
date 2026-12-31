@@ -1,0 +1,17 @@
+#import "Api"
+#import "reflection"
+// (what the program knows of the methods of Api holds for the classes of a plugin, too: a method that gives nothing may be replaced by one that gives a number)
+Library.Load(Environment.Get("FIRE_TEST_PLUGIN"))
+int sum = 0
+foreach (name in ["Api.Part", "Kit.Bolt"]) {
+    Api.Part part = Reflect.New(name, [])
+    any done = part.Done()
+    print(done)
+    print(done == undefined)
+    any told = part.Told(name)
+    print(told)
+    sum = sum + part.Size()
+    if (part.Ready()) { sum = sum + 100 }
+    print(part.Label())
+}
+print(sum)

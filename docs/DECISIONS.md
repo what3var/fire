@@ -3624,6 +3624,8 @@ umgesetzt, der Zeiger merkt sich beim `&`, was `T` dort ist (Fall 6977). Die nor
 **Frage** (31.12.2026): Was von der Liste der offenen Punkte ist als Nächstes dran?
 **Antwort des Besitzers, 31.12.2026** (wörtlich): **"Mir persönlich sind 7,9 und 10 momentan am wichtigsten. Haben wir noch genug freien speicher? Sonst räume vielleicht schonmal ein paar arbeitskopien weg"** und **"Ach und 6 sollten
 wir unbedingt noch angehen"** (7: ein Objekt, das eine `changing`-Probe ablehnt, lebte bis zum Ende seines Besitzers; 9: die möglichen Speicherfehler aus ROADMAP_TASKS; 10: was Programme aus Modulen noch an Tempo verlieren;
-6: `new Resource` im Code eines Plugins). Stand: 7 und 9 umgesetzt. Ein abgelehntes Objekt endet sofort (SPEC 8.14, Fall 6979). Zu 9: Vier Fehler waren echt und sind behoben: `ref o.f` nach dem Ende von `o` las fremden Speicher
+6: `new Resource` im Code eines Plugins). Stand: 6, 7, 9 und 10 umgesetzt. Ein abgelehntes Objekt endet sofort (SPEC 8.14, Fall 6979). Zu 9: Vier Fehler waren echt und sind behoben: `ref o.f` nach dem Ende von `o` las fremden Speicher
 (jetzt `DestroyedException`, Fall 6980); in der VM verlor `&x` seine Variable, wenn danach viele weitere deklariert wurden (6981); `ref` aus einem Thread auf etwas vom Hauptprogramm lief ohne Sperre (6982); und zwei Pakete, deren
-Natives über Rückrufe einander aufrufen, blieben für immer stehen (`linkage/package-callbacks`). Die übrigen Notizen (`Pair(G.name, Change())`, Rückrufe von `Sort`) waren überholt: geprüft, kein Fehler mehr.
+Natives über Rückrufe einander aufrufen, blieben für immer stehen (`linkage/package-callbacks`). Die übrigen Notizen (`Pair(G.name, Change())`, Rückrufe von `Sort`) waren überholt: geprüft, kein Fehler mehr. 6 war seit dem
+29.12.2026 gelöst (`linkage/plugin-resources`), nur die Notiz in ROADMAP_IDE war veraltet. Zu 10: Globale des Hauptprogramms und kleine Funktionen sind in Modulen jetzt so schnell wie in einem Stück oder fast so schnell; Aufrufe über ein
+Interface (+50 %) und Texte (`words`, +31 %) bleiben langsamer. Tabelle und Rest: TYPED_CODEGEN "Was Module noch verlieren".

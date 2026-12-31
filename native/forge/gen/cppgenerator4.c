@@ -359,6 +359,16 @@ static const char* xOwnerList(FgSC* x) {
     return ListName(g, TempOf(home));
 }
 #define OwnerList() xOwnerList(x)
+/* The list for a dispatcher of a program of modules, which always takes one: only the default values of a method of another module put something into it, when the result
+ * is a number or nothing. Then it is the one of the function - in a loop the scope of the round would exist for nothing else. */
+static const char* xDispatchList(FgSC* x, int resultType) {
+    int home = st->scopes[0].id;
+    if (!Modular || st->scopeCount < 2 || resultType == TypeNone || !IsPlainType(resultType)) return OwnerList();
+    st->tempsDirty |= 1;
+    fgISetAdd(g->c, f->needsList, home);
+    fgISetAdd(g->c, f->needsList, TempOf(home));
+    return ListName(g, TempOf(home));
+}
 /* `slot = variable` of a global or a static field in code a fire thread may run (fire_rt.h FIRE_DOM_LOAD). Before the read a thread may have to wait for the
  * section of another one, and meanwhile others write into its originals: the strings borrowed from them are held first, the arrays known in locals and a proven
  * `this` are looked at again after it. All of that only when it waits; the main program pays one test. */

@@ -44283,6 +44283,7 @@ struct FgGen {
     FcDict* dbgLines;           /* the lines with code, "src,line" (sorted when written) */
     /* gen/trace.c */
     FcDict* traceFrameless;     /* function name -> 1: no frame (it cannot throw), 0: a frame */
+    FcDict* codeReturns;        /* FcProto* -> what the method certainly gives (CodeReturnType) */
     FcDict* traceCallees;       /* the C names of the functions (fN, fN_c) -> the name */
     int traceCalleesCount;
     FcDict* traceNames;         /* FcChunk* -> its name in a trace */
@@ -47194,6 +47195,35 @@ static int DeclaredResultType(int declared) {
     return TypeOf(KindInt, 0) | (nonNull ? (fgDkKeepsWidth(declared) ? 0 : NarrowBit) : NullableBit | CutBit);
 }
 
+/* What a method certainly gives, by its bytecode alone: TypeUndefined where every `return` is one without a value, the number or bool it is declared to give
+ * (DeclaredReturn); TypeUnknown otherwise. For a method of another module, whose C is not looked at: it is a part of the hash of its interface (fgAbiProto). */
+static int CodeReturnTypeOf(FgGen* g, const FcProto* proto) {
+    FgCode code;
+    int i, k, declared;
+    bool nothing = true;
+    if (!proto->chunk) return TypeUnknown;
+    code = fgDecodedOf(g, proto->chunk);
+    for (i = 0; i < code.n && nothing; i++) {
+        if (code.p[i].op != OP_Return) continue;
+        if (i == 0 || code.p[i - 1].op != OP_LoadConst || fgConst(proto->chunk, code.p[i - 1].a[0])->kind != CK_Undefined) nothing = false;
+        for (k = 0; k < code.n && nothing; k++) {   /* (a jump to the `return` itself brings another value: any operand that could be its address) */
+            int o;
+            for (o = 0; o < code.p[k].n; o++) if (code.p[k].a[o] == code.p[i].addr) nothing = false;
+        }
+    }
+    if (nothing) return TypeUndefined;
+    return (declared = DeclaredReturn(g, proto)) != -1 ? DeclaredResultType(declared) : TypeUnknown;
+}
+static int CodeReturnType(FgGen* g, const FcProto* proto) {   /* (once per method and generation) */
+    void* known;
+    int type;
+    if (!g->codeReturns) g->codeReturns = FG_PERM(FcDict*, fcDictNew(g->c, FC_KEY_PTR));
+    if (fcDictTry(g->codeReturns, proto, &known)) return FC_VALI(known);
+    type = CodeReturnTypeOf(g, proto);
+    FG_PERM_DO(fcDictPut(g->codeReturns, proto, FC_IVAL(type)));
+    return type;
+}
+
 static FgFunc* GetFunc(FgGen* g, FcProto* proto, FgFuncKind kind, int captureCount) {
     FgFunc* existing;
     FgFunc* func;
@@ -48839,7 +48869,8 @@ static bool FitsClassType(FgGen* g, int type, const char* spec) {
 static const char* ReturnKey(FgGen* g, const FgFunc* f) { return fcFmt(g->c, "ret:%s", f->name); }
 static int ReturnType(FgGen* g, const FgFunc* f) {
     int type;
-    if (f->kind == FK_Ctor || f->external) return TypeUnknown;
+    if (f->kind == FK_Ctor) return TypeUnknown;
+    if (f->external) return f->proto ? CodeReturnType(g, f->proto) : TypeUnknown;
     return fgVarTypeTry(g, ReturnKey(g, f), &type) ? type : TypeNone;
 }
 
@@ -48866,11 +48897,11 @@ static int DispatchResultType(FgGen* g, const char* name, int argc, const char* 
             FgFunc* target;
             int type;
             if (!(target = (FgFunc*)fcDictGet(g->funcByProto, method))) {
-                if (Modular) return TypeUnknown;   /* (a method of a library: it has no function here) */
-                open = true;   /* (RegisterTargets makes it: the next round knows) */
-                continue;
+                if (!Modular) { open = true; continue; }   /* (RegisterTargets makes it: the next round knows) */
+                type = CodeReturnType(g, method);   /* (a method of a library: it has no function here) */
+                if (type == TypeUndefined && g->openWorld) return TypeUnknown;   /* (a plugin may replace a method that gives nothing by one of any result: SPEC 5.1) */
             }
-            type = ReturnType(g, target);
+            else type = ReturnType(g, target);
             if (type == TypeUnknown) return TypeUnknown;
             result = result != INT32_MIN ? JoinTypes(result, type) : type;
             if (result == TypeUnknown) return TypeUnknown;
@@ -52274,7 +52305,7 @@ static void FgPeepholeCalls(FgGen* g, FcBuf* code) {
 }
 
 /* (not in a debug build - the debugger reads the globals by address - nor where the main program is not the program's: a library, a plugin) */
-static bool PromotableGlobals(FgGen* g) { return !DebugBuild && g->role == 0 && !g->openWorld && g->main != NULL && g->cur == g->main; }
+static bool PromotableGlobals(FgGen* g) { return !DebugBuild && !LibraryRole && g->main != NULL && g->cur == g->main; }
 /* A function other than the main program writes (or takes the address of) a global: the main program's reads of it are no longer safe without a count of their own. */
 static void NoteGlobalWrite(FgGen* g, int slot) {
     if (g->cur != g->main && fgISetAdd(g->c, g->writtenGlobals, slot)) g->version++;
@@ -59006,11 +59037,11 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
 typedef struct FgRareCall { const char* name; bool cond; } FgRareCall;
 static const FgRareCall fgRareCalls[] = {
     { "add", false }, { "sub", false }, { "mul", false }, { "divide", false }, { "modulo", false }, { "destroyedError", false }, { "guardSlotV", false }, { "guardKind", false },
-    { "guardKindNN", false }, { "missingMethod", false }, { "missingField", false }, { "divideByZero", false }, { "lt", true }, { "le", true }, { "gt", true }, { "ge", true }, { "truthy", true }, { "typeArray", true }, { "aget_gs", false } };
+    { "guardKindNN", false }, { "guardStr", false }, { "missingMethod", false }, { "missingField", false }, { "divideByZero", false }, { "lt", true }, { "le", true }, { "gt", true }, { "ge", true }, { "truthy", true }, { "typeArray", true }, { "aget_gs", false } };
 /* (what never throws, runs no fire code and looks at no frame - besides the names of TraceCannotThrow) */
 static bool fgTrQuiet(const char* p, size_t n) {
     static const char* const quiet[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "Char", "WordV", "EnumV", "StrV", "FIRE_LIKELY", "FIRE_UNLIKELY", "FIRE_UW", "FIRE_UWR",
-        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objAt", "objLive", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain", "FIRE_POLL_GUARD", "FIRE_SELF_GUARD", "fieldTaken", "FIRE_FLAGS_READ" };
+        "FIRE_STACK_GUARD", "FIRE_HDR", "IntOp", "IntOp1", "objFields", "objRaw", "objAt", "objLive", "leafAlive", "strOf", "arrOf", "bufOf", "strEq", "sameLeaf", "accTakeHandOff", "fatal", "arrPackedAt", "arrPackedGet", "retain", "FIRE_POLL_GUARD", "FIRE_SELF_GUARD", "fieldTaken", "FIRE_FLAGS_READ", "IntW", "FIRE_CC_FEQ", "foreignObj", "leafAliveP", "targSame" };
     size_t k;
     for (k = 0; k < sizeof quiet / sizeof quiet[0]; k++) if (strlen(quiet[k]) == n && memcmp(quiet[k], p, n) == 0) return true;
     return false;
@@ -61404,6 +61435,16 @@ static const char* xOwnerList(FgSC* x) {
     return ListName(g, TempOf(home));
 }
 #define OwnerList() xOwnerList(x)
+/* The list for a dispatcher of a program of modules, which always takes one: only the default values of a method of another module put something into it, when the result
+ * is a number or nothing. Then it is the one of the function - in a loop the scope of the round would exist for nothing else. */
+static const char* xDispatchList(FgSC* x, int resultType) {
+    int home = st->scopes[0].id;
+    if (!Modular || st->scopeCount < 2 || resultType == TypeNone || !IsPlainType(resultType)) return OwnerList();
+    st->tempsDirty |= 1;
+    fgISetAdd(g->c, f->needsList, home);
+    fgISetAdd(g->c, f->needsList, TempOf(home));
+    return ListName(g, TempOf(home));
+}
 /* `slot = variable` of a global or a static field in code a fire thread may run (fire_rt.h FIRE_DOM_LOAD). Before the read a thread may have to wait for the
  * section of another one, and meanwhile others write into its originals: the strings borrowed from them are held first, the arrays known in locals and a proven
  * `this` are looked at again after it. All of that only when it waits; the main program pays one test. */
@@ -64998,23 +65039,25 @@ static const char* xSpecCall(FgSpecCallCtx* c, int n) {
 /* With threads, a method called at the place (DirectMethod): a fire thread that calls one of an object of the globals goes through the dispatcher, which takes the call
  * to the main program. The test, the call, the call as what stands in front of an `if` or a block - "" where every thread runs the method itself. */
 static const char* xAwayTest(FgSC* x, const char* recv) { return fcFmt(g->c, "FIRE_UNLIKELY(g_isThread) && callsGlobals(%s)", recv); }
-static const char* xAwayCall(FgSC* x, const char* method, int argc, const char* recv) {
+static const char* xAwayCall(FgSC* x, const FcProto* proto, const char* method, int argc, const char* recv) {
     FcBuf args = {0};
     int i;
+    /* (the dispatcher finds `proto`, called with all its arguments: it needs no list - the scope around the call would exist for nothing else) */
+    const char* list = !DispatchNeedsList(g, method, argc) ? "" : proto->paramCount == argc ? "g_globalOwn" : fcFmt(g->c, "&%s", OwnerList());
     xAddDispatcher(x, method, argc);
     fcBufStr(&args, "");
     for (i = d - argc; i < d; i++)
         fcBufFmt(&args, ", %s", IsScalar(i) ? ScalarValueOf(g, BaseKindOfType(Ty(i)), UnitOfType(Ty(i)), ScalarName(g, f, st, i)) : SR(i));
     return fcFmt(g->c, "%s(%s%s%s)", CallFn(g, method, argc, "call_"), recv, fcBufDone(g->c, &args),
-        DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", OwnerList()) : "", CallerId(g, f)));
+        DispatchTail(g, method, argc, list, CallerId(g, f)));
 }
 static const char* xAwayFirst(FgSC* x, const FcProto* proto, const char* method, int argc, const char* recv, const char* target) {
-    return !g->usesThreads || proto->readsOnly ? "" : fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, recv), target, xAwayCall(x, method, argc, recv));
+    return !g->usesThreads || proto->readsOnly ? "" : fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, recv), target, xAwayCall(x, proto, method, argc, recv));
 }
 /* ... and in front of the number `call` gives */
 static const char* xAwayNumber(FgSC* x, const FcProto* proto, const char* method, int argc, const char* recv, int type, const char* call) {
     return !g->usesThreads || proto->readsOnly ? call
-        : fcFmt(g->c, "(%s) ? %s : (%s)", xAwayTest(x, recv), CNumberOf(g, type, fcFmt(g->c, "(%s)", xAwayCall(x, method, argc, recv))), call);
+        : fcFmt(g->c, "(%s) ? %s : (%s)", xAwayTest(x, recv), CNumberOf(g, type, fcFmt(g->c, "(%s)", xAwayCall(x, proto, method, argc, recv))), call);
 }
 
 static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcProto* directProto, FgFunc* target, FcList* specCalls, int64_t mask) {
@@ -65441,7 +65484,7 @@ static FgStep xCallMethod(FgSC* x) {
     }
     xAddDispatcher(x, method, argc);
     if (passesAddresses) fgAddNameArgc(g, g->refCallSites, method, argc);
-    extra = DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", OwnerList()) : "", CallerId(g, f));
+    extra = DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", xDispatchList(x, resultType)) : "", CallerId(g, f));
     dmask = ArgMask();
     if (reflected) ES(ReflectionCallerAssign(g, f));
     ArgsBefore(d - argc, argc, dmask);
@@ -66667,7 +66710,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
     getCalls = HandSpecCalls(g, getIndex->specializations, grecv);
     generic = GetFunc(g, getIndex, FK_Method, 0);
     resultType = ReturnType(g, generic);
-    if (g->usesThreads) { awayCall = xAwayCall(x, "GetIndex", 1, grecv); away = fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, grecv), grecv, awayCall); }
+    if (g->usesThreads) { awayCall = xAwayCall(x, getIndex, "GetIndex", 1, grecv); away = fcFmt(g->c, "if (%s) %s = %s; else ", xAwayTest(x, grecv), grecv, awayCall); }
     fcBufStr(&arms, "");
     for (i = 0; i < getCalls->count; i++) {
         FgHandSpec* gc = (FgHandSpec*)getCalls->items[i];
@@ -70088,6 +70131,7 @@ static void fgAbiProto(FgGen* g, FcBuf* sb, const char* what, const FcProto* p) 
     fcBufStr(sb, "] d");
     for (i = 0; i < p->paramDefaults->count; i++) fcBufChar(sb, p->paramDefaults->items[i] ? '1' : '0');
     fcBufStr(sb, CExportText(g, p));   /* (its entry with C numbers) */
+    if (CodeReturnType(g, p) != TypeUnknown) fcBufFmt(sb, " gives %d", CodeReturnType(g, p));   /* (what a call in another module relies on: ReturnType) */
     fcBufChar(sb, '\n');
 }
 /* The hash of the module made of `classes` (sorted by name) whose code is in `sources`. */

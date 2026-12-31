@@ -163,7 +163,7 @@ static void FgPeepholeCalls(FgGen* g, FcBuf* code) {
 }
 
 /* (not in a debug build - the debugger reads the globals by address - nor where the main program is not the program's: a library, a plugin) */
-static bool PromotableGlobals(FgGen* g) { return !DebugBuild && g->role == 0 && !g->openWorld && g->main != NULL && g->cur == g->main; }
+static bool PromotableGlobals(FgGen* g) { return !DebugBuild && !LibraryRole && g->main != NULL && g->cur == g->main; }
 /* A function other than the main program writes (or takes the address of) a global: the main program's reads of it are no longer safe without a count of their own. */
 static void NoteGlobalWrite(FgGen* g, int slot) {
     if (g->cur != g->main && fgISetAdd(g->c, g->writtenGlobals, slot)) g->version++;

@@ -4,6 +4,4 @@
 !call_MoveNext_0
 !addR(
 !claimToListP(&s1
-# (made of modules the loop has a list of temporaries)
-%one piece
 !.mark = poolMark()
