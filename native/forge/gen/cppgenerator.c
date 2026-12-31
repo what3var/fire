@@ -150,6 +150,8 @@ static const char* CName(FgGen* g, const FgFunc* f);
 static const char* CSignature(FgGen* g, FgFunc* f, FgCAbi* abi);
 static const char* UndefReturnOf(const FgCAbi* abi);
 static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi);
+static const char* CExportCode(FgGen* g, FgFunc* f);
+static bool NeedsModuleOf(FgGen* g, const FcProto* p);
 
 static const char* Mangle(FgGen* g, const char* name) {
     FcBuf b = {0};
@@ -723,13 +725,23 @@ static bool ArrayOfParamParts(FgGen* g, const FcRtClass* rc, const char* name, c
 static FcList* KnownSelfTypeArgs(FgGen* g, FgFunc* f, const char* owner);
 static bool fgFieldAddressTaken(FgGen* g, const char* name) { return fcDictHas(g->fieldAddressTaken, name); }
 
+/* Does the program take the address of a field of this name with `&` (`unsafe`)? */
+static bool UnsafeAddress(const FcLinked* program, const char* name) { return program->program->unsafeAddresses && fcListHasStr(program->program->unsafeAddresses, name); }
+/* A library: a private field, in which every module that stores a value keeps to its declaration. One of a derived class cannot reach it, a `ref` takes only a variable of
+ * its own type. A pointer of `unsafe` checks nothing for an array or an object: with one anywhere (`class extends` of another module reaches private members too) the library is
+ * another one, that does not trust the declaration (AbiHash has it). */
+static bool PrivateField(FgGen* g, const FcRtClass* rc, const char* name) {
+    const FcFieldInfo* info = rc ? fgFindField(rc, name) : NULL;
+    return info && !info->isStatic && info->access == ACC_Private && !UnsafeAddress(g->program, name);
+}
+
 /* SpecArrayOfParamType: a field `T items[]` of `this` in code for known type arguments of the class; -1 otherwise */
 static int SpecArrayOfParamType(FgGen* g, FgFunc* f, const FcRtClass* rc, const char* field) {
     const char* owner = f->proto && f->proto->specOwner ? f->proto->specOwner : f->specClassOwner;
     FcList* args = f->proto && f->proto->specArgs ? f->proto->specArgs : f->specClassArgs;
     const char* ofCls;
     int ofK, code;
-    if (!owner || !args || LibraryRole || HasProperty(g, field) || fgFieldAddressTaken(g, field)) return -1;
+    if (!owner || !args || (LibraryRole && !PrivateField(g, rc, field)) || HasProperty(g, field) || fgFieldAddressTaken(g, field)) return -1;
     if (!ArrayOfParamParts(g, rc, field, &ofCls, &ofK)) return -1;
     if (!streq0(ofCls, owner)) args = KnownSelfTypeArgs(g, f, ofCls);
     if (!args || ofK >= args->count) return -1;
@@ -748,7 +760,7 @@ static int SpecFieldType(FgGen* g, FgFunc* f, const FgInstr* ins, const char* fi
     {   /* (a field `T items[]` whose T is open: an array or undefined, its elements of any kind - KindArr without an element) */
         const char* ofCls;
         int ofK;
-        if (rc && ScalarsOn && !LibraryRole && !HasProperty(g, field) && !fgFieldAddressTaken(g, field) && ArrayOfParamParts(g, rc, field, &ofCls, &ofK) && !streq0(ofCls, "$array")) return TypeOf(KindArr, 0) | NullableBit;
+        if (rc && ScalarsOn && (!LibraryRole || PrivateField(g, rc, field)) && !HasProperty(g, field) && !fgFieldAddressTaken(g, field) && ArrayOfParamParts(g, rc, field, &ofCls, &ofK) && !streq0(ofCls, "$array")) return TypeOf(KindArr, 0) | NullableBit;
     }
     if (!f->specClassOwner || !f->specClassArgs || !rc) return -1;
     if (!(required = fgFieldRequiredType(rc, field))) return -1;
@@ -1682,7 +1694,7 @@ static int BufferFieldOf(const FcRtClass* rc, const char* name) {
 static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
     FcList* list;
     int result = INT32_MIN, i;
-    if (LibraryRole) {   /* (the module of a class derived from it may store through an address: only a number that is packed - what is there is one) */
+    if (LibraryRole && !PrivateField(g, of, name)) {   /* (the module of a class derived from it may store through an address: only a number that is packed - what is there is one) */
         int at = of ? fgFieldIndexOf(g, of, name) : -1;
         if (at < 0 || RawTypeAt(g, of, at) == 0) return TypeUnknown;
     }

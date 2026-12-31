@@ -244,14 +244,14 @@ static void fgAbiProto(FgGen* g, FcBuf* sb, const char* what, const FcProto* p) 
     if (p->paramTypes) for (i = 0; i < p->paramTypes->count; i++) { const char* t = (const char*)p->paramTypes->items[i]; fcBufFmt(sb, "%s%s", i ? "," : "", t ? t : "?"); }
     fcBufStr(sb, "] d");
     for (i = 0; i < p->paramDefaults->count; i++) fcBufChar(sb, p->paramDefaults->items[i] ? '1' : '0');
+    fcBufStr(sb, CExportText(g, p));   /* (its entry with C numbers) */
     fcBufChar(sb, '\n');
-    (void)g;
 }
 /* The hash of the module made of `classes` (sorted by name) whose code is in `sources`. */
 static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec* spec) {
     FcBuf sb = {0};
     int i, k;
-    fcBufFmt(&sb, "fire-abi %d\n", 1);
+    fcBufFmt(&sb, "fire-abi %d\n", 2);
     for (i = 0; i < spec->classes->count; i++) {
         FcRtClass* rc = (FcRtClass*)fcDictGet(program->program->classes, spec->classes->items[i]);
         FcList* names = FG_NAMES(rc);
@@ -273,6 +273,7 @@ static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec
                 info->requiredUnit ? info->requiredUnit : "", info->requiredType ? info->requiredType : "", info->typeText ? info->typeText : "");
             if (info->requiredArray != 0) fcBufFmt(&sb, " a%d", info->requiredArray);
             if (info->requiredArrayType) fcBufFmt(&sb, " e%s", info->requiredArrayType);
+            if (info->access == ACC_Private && UnsafeAddress(program, (const char*)fields->items[k])) fcBufStr(&sb, " unsafe");   /* (PrivateField) */
             fcBufChar(&sb, '\n');
         }
         /* ([RawList]: another module reads that array itself - a class that takes the promise back is another interface) */

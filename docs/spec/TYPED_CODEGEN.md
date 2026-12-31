@@ -597,16 +597,20 @@ Module rechnen immer mit Threads):
 |---|---|---|---|---|---|---|
 | `lambda` | 13,0 | 11,9 (vorher 49,1) | | `fib` | 4,9 | 5,1 (vorher 6,5) |
 | `array` | 42,4 | 78,8 (+86 %) | | `shapes` | 5,0 | 6,0 (+19 %) |
-| `list` | 11,7 | 21,6 (+85 %) | | `string` | 48,9 | 54,3 (+11 %) |
+| `list` | 11,7 | 14,8 (vorher 21,6) | | `string` | 48,9 | 54,3 (+11 %) |
 | `method` | 18,2 | 31,0 (+70 %) | | `alloc`, `tree` | | gleich |
-| `words` | 30,2 | 48,1 (+59 %) | | | | |
+| `words` | 30,2 | 39,8 (vorher 48,1) | | `List<int>`: `Add`, `l[i]` | 8,7 | 9,1 (vorher 23,3) |
 
-**Zahlen als C-Zahlen** gibt es seit dem 30.12.2026 auch in Modulen: den C-Rumpf (`CAbiOf`), die Kopien für Zahlen (`NumberCopy`) und die bekannten Lambdas (`lamIs`), jeweils für die eigenen Funktionen des Moduls (Fälle 4720, 4730, 4740, 6203). Nach außen steht weiter nur die Funktion mit Values.
+**Zahlen als C-Zahlen** gibt es seit dem 30.12.2026 auch in Modulen: den C-Rumpf (`CAbiOf`), die Kopien für Zahlen (`NumberCopy`) und die bekannten Lambdas (`lamIs`), jeweils für die eigenen Funktionen des Moduls (Fälle 4720, 4730, 4740, 6203).
 Von ui haben 497 Funktionen so eine Fassung; sein Maschinencode ist dadurch 1,2 % kleiner, die Übersetzungszeit gleich.
+
+**Aufrufe in ein anderes Modul** gehen seit dem 31.12.2026 mit C-Zahlen, wo die Methode `defined`-Zahlen nimmt oder gibt ([NATIVE_BACKEND](NATIVE_BACKEND.md#parameter-und-rückgaben-als-c-typen)); `l.Add(zahl)` und `l[i]` einer Liste aus `core` stehen an der Aufrufstelle,
+und private Felder einer Bibliothek haben ihren deklarierten Typ (Fall `linkage/numbers-across-modules`). Mit `resume` - auch in jeder Bibliothek mit linkage `shared` - gibt ein C-Rumpf seitdem ebenfalls eine C-Zahl zurück; vorher war es immer ein Value.
+Eine Schleife mit 200 000 Aufrufen von `UI.M.Max` und `UI.M.Clamp` braucht 13,4 statt 36,1 Millionen Instruktionen (`-O1`). Ein Programm mit ui ist dabei 0,2 % kleiner, und Generator und C-Compiler brauchen nicht länger.
 
 Was der Generator in Modulen heute noch auslässt (die Muster dazu stehen in den `.cgen-contains` unter `%one piece`):
 
-1. **Aufrufe in ein anderes Modul** (`List.Add`, Fall 6203): sie gehen mit Values an den Namen, den das Modul exportiert. Der C-Rumpf müsste dafür in seiner Schnittstelle stehen.
+1. **Methoden, die überschrieben sein können**, ruft eine Bibliothek über `OpenCall` mit Values (rund 20 % der Aufrufe in ein anderes Modul in einem Programm mit ui, circuits.ui und http.pages). Was eine Liste außer Zahlen aufnimmt (Texte, Objekte), geht wie bisher in `List.Add`.
 2. **Kleine Funktionen** (Fall 6566) haben dort Trace-Frame, Stack-Prüfung und Haltestelle; ob das nötig ist, ist noch nicht untersucht.
 3. **`foreach` über eine Liste** (Fälle 5550, 5556, 6563): gezählt wird auch in Modulen, aber der Weg über den Enumerator bleibt daneben stehen, und die Schleife hat eine Liste für Temporäre. `List` ließe sich an ihrer Klasse erkennen wie bei den direkten Aufrufen (`OpenCall`).
 4. **Schreiben einer Globalen** (Fall 5510): immer ein Abschnitt, denn ein anderes Modul kann Threads haben. In einem Programm in einem Stück ohne Threads entfällt er zu Recht.

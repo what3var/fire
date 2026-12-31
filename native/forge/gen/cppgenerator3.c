@@ -1206,6 +1206,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     for (i = 0; i < listMacros->count; i++) fcBufFmt(&sb, "#undef %s\n", (const char*)listMacros->items[i]);
     if (dbg) for (i = 0; i < catchRegions->count; i++) fcBufFmt(&sb, "%s\n", DebugCatchWrapper(g, f, CatchName(g, f, (FgRegion*)catchRegions->items[i])));
     if (f->cabi && !f->numberCopy) fcBufStr(&sb, CAbiWrapper(g, f, f->cabi));   /* (a copy for numbers is only called with them) */
+    if (!f->numberCopy) fcBufStr(&sb, CExportCode(g, f));
     if (!streq0(defName, f->name)) {
         FcList* args = fcListNew(g->c);
         FcList* pn = fgParamNames(g, f);

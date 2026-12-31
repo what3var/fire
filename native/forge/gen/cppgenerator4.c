@@ -105,6 +105,12 @@ static const FgInstr* RawAddOf(FgGen* gg, FgFunc* fn, int* items, FgCField* coun
     count->rc = rc; count->index = n; count->type = TypeOf(KindInt, 0) | NarrowBit; count->ok = true;
     return add;
 }
+/* Where the number of the elements lies, for the helpers of the runtime (rawAddPlace): a slot and its half; -2: the offset of a packed field */
+static void RawCountPlace(FgGen* gg, const FcRtClass* rc, const FgCField* count, int* slot, int* half) {
+    const FgRawLayout* l = RawLayoutOf(gg, LayoutClass(gg, rc, count->index));
+    *slot = count->slot; *half = count->half;
+    if (count->index < l->count && l->off[count->index] >= 0) { *slot = l->off[count->index]; *half = -2; }
+}
 /* The same step at the place of the call (docs/spec/NATIVE_BACKEND.md, `[RawAdd]`): `callee` - Add<int>, Add<float> or a copy for numbers - gets the plain number `arg`
  * (an int, a float; for a copy its Value). The condition that has stored it; NULL: the call is made as ever. `recv`: an object that is alive. */
 static const char* RawAddHere(FgGen* gg, FgFunc* callee, const char* recv, const char* arg) {
@@ -112,14 +118,40 @@ static const char* RawAddHere(FgGen* gg, FgFunc* callee, const char* recv, const
     FgCAbi* abi = CAbiOf(gg, callee);
     const FgInstr* add;
     FgCField count;
-    int items, slot, half, kind;
+    int items, slot, half, kind, countSlot, countHalf;
     if (gg->program->optimize != 0 || fgDebugBuild(gg) || !abi || abi->paramType[0] == 0 || UnitOfType(abi->paramType[0]) != 0 || !(add = RawAddOf(gg, callee, &items, &count))) return NULL;
-    if (RawRef(gg, rc, items, "o") || RawRef(gg, rc, count.index, "o") || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[0])) || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[1]))) return NULL;
+    if (RawRef(gg, rc, items, "o") || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[0])) || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[1]))) return NULL;
     FieldPlace(gg, rc, items, &slot, &half);
     kind = KindOfType(abi->paramType[0]);
     if (half >= 0 || !(callee->numberCopy ? kind == KindInt || kind == KindFloat || kind == KindBool : callee->proto && callee->proto->specOwner && (kind == KindInt || kind == KindFloat))) return NULL;
+    RawCountPlace(gg, rc, &count, &countSlot, &countHalf);
     return fcFmt(gg->c, "%srawAdd%sTo(objAt(%s), %d, %d, %d, %s)", gg->usesThreads ? fcFmt(gg->c, "!(FIRE_DOM_THREAD && sharedValue(%s)) && ", recv) : "",
-        callee->numberCopy ? "Plain" : kind == KindInt ? "Int" : "Real", recv, slot, count.slot, count.half, arg);
+        callee->numberCopy ? "Plain" : kind == KindInt ? "Int" : "Real", recv, slot, countSlot, countHalf, arg);
+}
+/* The same for `[RawAdd]` of a class of another module, whose copies for numbers do not exist here: a plain number of the static type `type` in `arg`. `*test`: the
+ * list has no type argument - a number fits as it is. */
+static const char* RawAddThere(FgGen* gg, FgFunc* callee, const char* recv, const char* arg, int type, const char** test) {
+    const FcRtClass* rc = callee->chunk->ownerClass;
+    const FgInstr* add;
+    FgCField count;
+    FgCode code;
+    const FgSpec* spec = NULL;
+    int items, slot, half, countSlot, countHalf, kind = BaseKindOfType(type), i;
+    if (!callee->external || gg->program->optimize != 0 || fgDebugBuild(gg) || IsNullable(type) || (type & TypeNone) != 0 || UnitOfType(type) != 0
+        || !(kind == KindInt ? (type & (NarrowBit | CutBit)) != 0 : kind == KindFloat || kind == KindBool) || !(add = RawAddOf(gg, callee, &items, &count))) return NULL;
+    code = fgDecodedOf(gg, callee->chunk);
+    for (i = 0; i < code.n; i++) {
+        if (code.p[i].op == OP_GuardLocal && code.p[i].a[0] == 0) return NULL;
+        if (code.p[i].op != OP_GuardLocalType || code.p[i].a[0] != 0) continue;
+        spec = fgParseSpec(gg->c, gg->specCache, gg->condCache, fgConstStr(callee->chunk, code.p[i].a[1]));
+        if (spec->typeParamIndex < 0 || spec->altCount != 0 || spec->typeArgs || !spec->typeParamClass || !spec->typeParamClass[0] || spec->typeParamClass[0] == '$') return NULL;
+    }
+    if (RawRef(gg, rc, items, "o") || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[0])) || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[1]))) return NULL;
+    FieldPlace(gg, rc, items, &slot, &half);
+    if (half >= 0) return NULL;
+    RawCountPlace(gg, rc, &count, &countSlot, &countHalf);
+    *test = spec ? fcFmt(gg->c, "%s == NULL", TArgOfExpr(gg, spec->typeParamClass, spec->typeParamIndex, OwnerIn(gg, recv))) : "";
+    return fcFmt(gg->c, "%srawAddPlainTo(objAt(%s), %d, %d, %d, %s)", gg->usesThreads ? fcFmt(gg->c, "!(FIRE_DOM_THREAD && sharedValue(%s)) && ", recv) : "", recv, slot, countSlot, countHalf, arg);
 }
 /* `[RawAdd]` (SPEC 8.5): a method that begins with the instruction RawAdd stores a value without an owner behind the last element at once - before its frame, its guards
  * and its copies for a type argument - and is over: rawAddTyped of the runtime says whether the value fits as it is. "" for every other function. */

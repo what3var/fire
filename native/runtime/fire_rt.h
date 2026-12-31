@@ -12281,16 +12281,16 @@ FIRE_ALWAYS_INLINE FIRE_FN bool rawAddPlain(Arr* arr, FireLen i, Value v) {   /*
     return true;
 }
 /* ... at the call itself (gen/cppgenerator4.c RawAddHere): `o`, alive, is an object with `[RawList]`, `items` and `count` the slots of its array and of the number of its
- * elements (`half`: the half of the slot a 32-bit number lies in, -1: the whole slot). False: the method. */
+ * elements (`half`: the half of the slot a 32-bit number lies in, -1: the whole slot, -2: `count` is its offset among the packed fields). False: the method. */
 FIRE_ALWAYS_INLINE FIRE_FN Arr* rawAddPlace(Obj* o, int items, int count, int half, FireLen* n) {
     const Value* a = &objFields(o)[items];
-    int64_t at = half < 0 ? (int64_t)objFields(o)[count].i : (int64_t)nvGetI(&objFields(o)[count], half);
+    int64_t at = half == -2 ? (int64_t)*(const FireInt*)(objRaw(o) + count) : half < 0 ? (int64_t)objFields(o)[count].i : (int64_t)nvGetI(&objFields(o)[count], half);
     if (FIRE_UNLIKELY(a->kind != K_Array || !leafAlive(*a) || (uint64_t)at >= arrOf(*a)->length)) return NULL;
     *n = (FireLen)at;
     return arrOf(*a);
 }
 FIRE_ALWAYS_INLINE FIRE_FN void rawAddCount(Obj* o, int count, int half, FireLen n) {
-    if (half < 0) objFields(o)[count].i = (int64_t)n; else nvPutI(&objFields(o)[count], half, (int32_t)n);
+    if (half == -2) *(FireInt*)(objRaw(o) + count) = (FireInt)n; else if (half < 0) objFields(o)[count].i = (int64_t)n; else nvPutI(&objFields(o)[count], half, (int32_t)n);
 }
 FIRE_ALWAYS_INLINE FIRE_FN bool rawAddIntTo(Obj* o, int items, int count, int half, FireInt v) {
     FireLen n;

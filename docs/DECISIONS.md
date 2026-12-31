@@ -3606,3 +3606,8 @@ jetzt die der letzten Augenblicke. Ein Sweep ohne `bidirectional` springt weiter
 **Frage** (30.12.2026): Soll der Generator die Kopien für Zahlen auch innerhalb von Modulen anlegen?
 **Antwort des Besitzers, 30.12.2026** (wörtlich): **"Zahlenkopien einbauen"** Stand: umgesetzt, dazu der C-Rumpf für `defined`-Zahlen und die bekannten Lambdas, die an derselben Stelle abgeschaltet waren. Es gilt für die eigenen Funktionen
 eines Moduls; seine Schnittstelle bleibt gleich. Messung und Rest der Liste: [TYPED_CODEGEN](spec/TYPED_CODEGEN.md#was-module-noch-verlieren).
+
+**Frage** (31.12.2026): Soll ich als Nächstes Zahlen auch über Modulgrenzen als C-Zahlen übergeben?
+**Antwort des Besitzers, 31.12.2026** (wörtlich): **"Modulgrenzen angehen"** Stand: umgesetzt. Methoden mit `defined`-Zahlen haben für andere Module einen Eingang mit C-Typen, der im Hash der Schnittstelle steht; `l.Add(zahl)` und `l[i]`
+einer Liste aus `core` stehen an der Aufrufstelle; private Felder einer Bibliothek haben ihren deklarierten Typ ([NATIVE_BACKEND](spec/NATIVE_BACKEND.md#parameter-und-rückgaben-als-c-typen)). Offen: ein Zeiger aus `unsafe` prüft bei
+Array- und Objektfeldern nicht, was er schreibt, obwohl SPEC 8.3 es verlangt - in der VM und nativ.

@@ -499,7 +499,10 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     out->exports = fcListNew(c);
     for (i = 0; i < generator->funcs->count; i++) {
         FgFunc* f = (FgFunc*)generator->funcs->items[i];
-        if (f->exportName && !f->external && !fcListHasStr(out->exports, f->exportName)) fcListAdd(c, out->exports, (void*)f->exportName);
+        if (f->exportName && !f->external && !fcListHasStr(out->exports, f->exportName)) {
+            fcListAdd(c, out->exports, (void*)f->exportName);
+            if (CExportSignature(generator, f)) fcListAdd(c, out->exports, (void*)fcFmt(c, "%s_x", f->exportName));
+        }
     }
     out->hostImports = fcDictCopy(c, generator->hostImports);
     out->linkC = dll ? LibraryLinkC(generator) : "";

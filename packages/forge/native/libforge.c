@@ -34236,6 +34236,8 @@ typedef struct FcCompiled {
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
     bool typesHold;           /* the static types of its chunks (typeNotes) were made: they are proofs. An `e.resume()` leaves the statement that threw (SPEC 7.5): what
                                * is read behind it has a value of its type; a field has one type in a class and those derived from it (TC041) */
+    FcList* unsafeAddresses;  /* the names of the fields whose address `&x.name` takes in an `unsafe` block (NULL: none); only for the native
+                               * generator, never written into a program file: through such a pointer code can store what the declaration of the field refuses */
     bool usesResume;          /* it has a `e.resume()` or a `e.CanResume`: its chunks have their places (ResumeAt, SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;
@@ -34308,6 +34310,7 @@ typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class 
 
 typedef struct FcCompShared {
     FcCtx* c;
+    FcList* unsafeAddresses;   /* FcCompiled.unsafeAddresses */
     FcResolveResult* rr;
     FcDict* refs;
     FcNatives* natives;
@@ -35477,6 +35480,7 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         }
     compiled->typesHold = rr->typeNotes != NULL;
     compiled->usesResume = rr->resumeTypes != NULL;
+    compiled->unsafeAddresses = compiler->sh->unsafeAddresses;
     return compiled;
 }
 
@@ -40699,6 +40703,8 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
         CompileExpr(cm, ((FcMemberExpr*)operand)->target);
         E_op(cm, OP_AddressOfField);
         E_u16(cm, E_str(cm, ((FcMemberExpr*)operand)->name));
+        if (!cm->sh->unsafeAddresses) cm->sh->unsafeAddresses = fcListNew(CC_);
+        fcListAdd(CC_, cm->sh->unsafeAddresses, (void*)((FcMemberExpr*)operand)->name);
         return;
     }
     fcCompNotSupported(cm, "'&' can only be applied to variables or object fields (not a valid address target).");
@@ -43880,6 +43886,7 @@ struct FgCAbi {
     int* paramWidth;       /* the width a number is checked to before its kind (storeWidth's code: `defined byte`, `defined word`), 0: none */
     int paramCount;
     int retType;
+    int exportRet;         /* a function other modules can call: the type of what its entry for them gives (`fx_M_..._x`, ExportedReturn), 0: a Value */
 };
 typedef struct FgFuncStat FgFuncStat;
 typedef struct FgFuncDebug FgFuncDebug;
@@ -46149,6 +46156,8 @@ static const char* CName(FgGen* g, const FgFunc* f);
 static const char* CSignature(FgGen* g, FgFunc* f, FgCAbi* abi);
 static const char* UndefReturnOf(const FgCAbi* abi);
 static const char* CAbiWrapper(FgGen* g, FgFunc* f, FgCAbi* abi);
+static const char* CExportCode(FgGen* g, FgFunc* f);
+static bool NeedsModuleOf(FgGen* g, const FcProto* p);
 
 static const char* Mangle(FgGen* g, const char* name) {
     FcBuf b = {0};
@@ -46722,13 +46731,23 @@ static bool ArrayOfParamParts(FgGen* g, const FcRtClass* rc, const char* name, c
 static FcList* KnownSelfTypeArgs(FgGen* g, FgFunc* f, const char* owner);
 static bool fgFieldAddressTaken(FgGen* g, const char* name) { return fcDictHas(g->fieldAddressTaken, name); }
 
+/* Does the program take the address of a field of this name with `&` (`unsafe`)? */
+static bool UnsafeAddress(const FcLinked* program, const char* name) { return program->program->unsafeAddresses && fcListHasStr(program->program->unsafeAddresses, name); }
+/* A library: a private field, in which every module that stores a value keeps to its declaration. One of a derived class cannot reach it, a `ref` takes only a variable of
+ * its own type. A pointer of `unsafe` checks nothing for an array or an object: with one anywhere (`class extends` of another module reaches private members too) the library is
+ * another one, that does not trust the declaration (AbiHash has it). */
+static bool PrivateField(FgGen* g, const FcRtClass* rc, const char* name) {
+    const FcFieldInfo* info = rc ? fgFindField(rc, name) : NULL;
+    return info && !info->isStatic && info->access == ACC_Private && !UnsafeAddress(g->program, name);
+}
+
 /* SpecArrayOfParamType: a field `T items[]` of `this` in code for known type arguments of the class; -1 otherwise */
 static int SpecArrayOfParamType(FgGen* g, FgFunc* f, const FcRtClass* rc, const char* field) {
     const char* owner = f->proto && f->proto->specOwner ? f->proto->specOwner : f->specClassOwner;
     FcList* args = f->proto && f->proto->specArgs ? f->proto->specArgs : f->specClassArgs;
     const char* ofCls;
     int ofK, code;
-    if (!owner || !args || LibraryRole || HasProperty(g, field) || fgFieldAddressTaken(g, field)) return -1;
+    if (!owner || !args || (LibraryRole && !PrivateField(g, rc, field)) || HasProperty(g, field) || fgFieldAddressTaken(g, field)) return -1;
     if (!ArrayOfParamParts(g, rc, field, &ofCls, &ofK)) return -1;
     if (!streq0(ofCls, owner)) args = KnownSelfTypeArgs(g, f, ofCls);
     if (!args || ofK >= args->count) return -1;
@@ -46747,7 +46766,7 @@ static int SpecFieldType(FgGen* g, FgFunc* f, const FgInstr* ins, const char* fi
     {   /* (a field `T items[]` whose T is open: an array or undefined, its elements of any kind - KindArr without an element) */
         const char* ofCls;
         int ofK;
-        if (rc && ScalarsOn && !LibraryRole && !HasProperty(g, field) && !fgFieldAddressTaken(g, field) && ArrayOfParamParts(g, rc, field, &ofCls, &ofK) && !streq0(ofCls, "$array")) return TypeOf(KindArr, 0) | NullableBit;
+        if (rc && ScalarsOn && (!LibraryRole || PrivateField(g, rc, field)) && !HasProperty(g, field) && !fgFieldAddressTaken(g, field) && ArrayOfParamParts(g, rc, field, &ofCls, &ofK) && !streq0(ofCls, "$array")) return TypeOf(KindArr, 0) | NullableBit;
     }
     if (!f->specClassOwner || !f->specClassArgs || !rc) return -1;
     if (!(required = fgFieldRequiredType(rc, field))) return -1;
@@ -47681,7 +47700,7 @@ static int BufferFieldOf(const FcRtClass* rc, const char* name) {
 static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
     FcList* list;
     int result = INT32_MIN, i;
-    if (LibraryRole) {   /* (the module of a class derived from it may store through an address: only a number that is packed - what is there is one) */
+    if (LibraryRole && !PrivateField(g, of, name)) {   /* (the module of a class derived from it may store through an address: only a number that is packed - what is there is one) */
         int at = of ? fgFieldIndexOf(g, of, name) : -1;
         if (at < 0 || RawTypeAt(g, of, at) == 0) return TypeUnknown;
     }
@@ -53168,6 +53187,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     for (i = 0; i < listMacros->count; i++) fcBufFmt(&sb, "#undef %s\n", (const char*)listMacros->items[i]);
     if (dbg) for (i = 0; i < catchRegions->count; i++) fcBufFmt(&sb, "%s\n", DebugCatchWrapper(g, f, CatchName(g, f, (FgRegion*)catchRegions->items[i])));
     if (f->cabi && !f->numberCopy) fcBufStr(&sb, CAbiWrapper(g, f, f->cabi));   /* (a copy for numbers is only called with them) */
+    if (!f->numberCopy) fcBufStr(&sb, CExportCode(g, f));
     if (!streq0(defName, f->name)) {
         FcList* args = fcListNew(g->c);
         FcList* pn = fgParamNames(g, f);
@@ -54596,7 +54616,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* p = (const FgSpecParam*)f->specParams->items[i]; abi->paramType[p->slot] = TypeOf(p->kind, p->unit) | p->bits; }
         return abi;
     }
-    if (!ScalarsOn || Wrapped || f->external || !(f->kind == FK_Method || f->kind == FK_Static)) return NULL;
+    if (!ScalarsOn || Wrapped || !(f->kind == FK_Method || f->kind == FK_Static)) return NULL;
     if (f->specParams || f->specTArgs || f->specClassOwner || !proto || f->chunk->handlers->count > 0) return NULL;
     if (proto->specializations) return NULL;
     if (MethodKey(g, proto, &mname, &margc) && fcStartsWith(mname, "set_")) return NULL;
@@ -54642,15 +54662,88 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     }
     return abi;
 }
-/* The C interface of a method, or NULL when it has none */
+/* The end of a method that returns something: a `return` nobody comes to - `undefined`, which its check refuses; in a program with `resume` also the value a method has
+ * that a `resume` left (EmitResultLeft): one of its type. False: it ends another way. */
+static bool EndsChecked(FgGen* g, const FcChunk* chunk, const FgCode* code) {
+    const FcConst* k;
+    int n = code->n;
+    if (n < 3 || code->p[n - 1].op != OP_Return || code->p[n - 2].op != OP_GuardTop || code->p[n - 3].op != OP_LoadConst || !fgDkIsNonNull((code->p[n - 2].a[0] + 1) & 0xFF)) return false;
+    k = fgConst(chunk, code->p[n - 3].a[0]);
+    return k->kind == CK_Undefined || (g->program->program->usesResume && (k->kind == CK_Int || k->kind == CK_Float || k->kind == CK_Bool || k->kind == CK_Word));
+}
+/* Does another module call this member through an entry with C numbers? Both sides ask the declarations alone (AbiHash has them): what a module finds out about its
+ * own code is not known elsewhere. Not a private member - only its class calls it; its copies for type arguments are called by whoever calls the general one. */
+static bool CExports(FgGen* g, const FcProto* proto) {
+    FgModuleSpec* owner;
+    if (!Modular || !proto || (fgAccessOf(proto) == ACC_Private && !proto->specOwner) || !ProtoKey(g, proto, &owner, NULL) || !owner) return false;
+    return owner == g->self || !LibraryRole || NeedsModuleOf(g, proto);
+}
+/* The checks of the `return`s of a method: the one DeclaredKind all have, the one demand of a unit (NULL: none is checked); -1: they differ, or it has none */
+static int ReturnChecks(FgGen* g, const FcProto* proto, const char** demand) {
+    const FcChunk* chunk = proto->chunk;
+    FgCode code = fgDecodedOf(g, chunk);
+    int declared = -1, i;
+    *demand = NULL;
+    if (!EndsChecked(g, chunk, &code)) return -1;
+    for (i = 1; i < code.n - 1; i++) {
+        int d, before = i - 2;
+        const char* unit;
+        if (code.p[i].op != OP_Return) continue;
+        if (code.p[i - 1].op != OP_GuardTop) return -1;
+        d = (code.p[i - 1].a[0] + 1) & 0xFF;
+        while (before >= 0 && code.p[before].op == OP_GuardTop) before--;
+        unit = before >= 0 && code.p[before].op == OP_CheckUnit ? fgConstStr(chunk, code.p[before].a[0]) : NULL;
+        if (!fgDkIsNonNull(d) || (declared >= 0 && (declared != d || (unit == NULL) != (*demand == NULL) || (unit && !streq0(unit, *demand))))) return -1;
+        declared = d; *demand = unit;
+    }
+    return declared;
+}
+static int ExportedReturn(FgGen* g, const FcProto* proto) {
+    const char* demand;
+    int declared = ReturnChecks(g, proto, &demand), kind, unit = 0;
+    if (declared < 0) return 0;
+    kind = KindOfDeclared(declared);
+    if (kind == KindBool || kind == KindWord) return TypeOf(kind, 0);
+    if (!(kind == KindInt || kind == KindFloat) || (kind == KindInt && fgDkKeepsWidth(declared))) return 0;
+    if (demand && !streq0(fgTrimStart(demand, '#'), "unitless")) { if ((unit = DemandedUnitId(g, demand)) <= 0) return 0; }
+    else if (!demand && !fgDkIsUnitless(declared)) return 0;
+    return TypeOf(kind, unit) | (kind == KindInt ? NarrowBit : 0);
+}
+/* What of the code of a member decides about its entry with C numbers (CAbiParams, ExportedReturn): for the hash of the interface of its module */
+static const char* CExportText(FgGen* g, const FcProto* proto) {
+    FgCode code;
+    FcBuf b = {0};
+    const char* demand;
+    int i, declared;
+    if ((fgAccessOf(proto) == ACC_Private && !proto->specOwner) || !proto->chunk) return "";
+    if (proto->chunk->handlers->count > 0 || proto->specializations) return "";
+    code = fgDecodedOf(g, proto->chunk);
+    fcBufStr(&b, "");
+    for (i = 0; i < code.n; i++) {
+        const FgInstr* c = &code.p[i];
+        const char* of;
+        if (c->op == OP_TakeCallTypeArgs) { fcBufFree(&b); return ""; }
+        if (!proto->isStatic && c->op == OP_GuardLocalType && (of = FG_SPEC(fgConstStr(proto->chunk, c->a[1]))->typeParamClass) != NULL && *of) { fcBufFree(&b); return ""; }
+        if (c->op == OP_GuardLocal && c->a[0] < proto->paramCount && fgDkIsNonNull(((c->a[1] & 0x7F) + 1) | (c->a[1] & DK_UnitlessBit)))
+            fcBufFmt(&b, " %d:%d:%s", c->a[0], c->a[1], c->a[3] == 0xFFFF ? "" : fgConstStr(proto->chunk, c->a[3]));
+    }
+    if ((declared = ReturnChecks(g, proto, &demand)) >= 0) fcBufFmt(&b, " =%d:%s", declared, demand ? demand : "-");
+    return fcBufDone(g->c, &b);
+}
+/* The C interface of a method, or NULL when it has none. Of another module: that of its entry for others. */
 static FgCAbi* CAbiOf(FgGen* g, FgFunc* f) {
     FgCAbi* abi;
     void* v;
     if (Wrapped) return NULL;
-    if (!fcDictTry(g->cAbiParams, f, &v)) { abi = FG_PERM(FgCAbi*, CAbiParams(g, f)); fcDictPut(g->cAbiParams, f, abi); }   /* (once per function) */
+    if (!fcDictTry(g->cAbiParams, f, &v)) {   /* (once per function) */
+        bool exports = f->exportName && CExports(g, f->proto);
+        abi = f->external && !exports ? NULL : FG_PERM(FgCAbi*, CAbiParams(g, f));
+        if (abi && exports) abi->exportRet = ExportedReturn(g, f->proto);
+        fcDictPut(g->cAbiParams, f, abi);
+    }
     else abi = (FgCAbi*)v;
     if (!abi) return NULL;
-    abi->retType = fcDictTry(g->cRet, f, &v) ? FC_VALI(v) : 0;
+    abi->retType = f->external ? abi->exportRet : fcDictTry(g->cRet, f, &v) ? FC_VALI(v) : 0;
     return fgCAbiActive(abi) ? abi : NULL;
 }
 /* After a round's code of the method: the C return value it can have */
@@ -54664,8 +54757,7 @@ static void NoteCReturn(FgGen* g, FgFunc* f) {
         int rt = ReturnType(g, f), kind = KindOfType(rt);
         if ((rt & TypeNone) == 0 && (IsNarrowIntType(rt) || kind == KindFloat || kind == KindBool)) ret = kind == KindBool ? TypeOf(kind, 0) : rt & ~CutBit;
     }
-    else if (code.n >= 3 && code.p[code.n - 1].op == OP_Return && code.p[code.n - 2].op == OP_GuardTop && fgDkIsNonNull((code.p[code.n - 2].a[0] + 1) & 0xFF)
-        && code.p[code.n - 3].op == OP_LoadConst && fgConst(f->chunk, code.p[code.n - 3].a[0])->kind == CK_Undefined) {
+    else if (EndsChecked(g, f->chunk, &code)) {
         int rt = ReturnType(g, f);
         int kind = KindOfType(rt);
         if (IsNarrowIntType(rt) || kind == KindFloat || kind == KindBool || kind == KindWord) ret = kind == KindBool || kind == KindWord ? TypeOf(kind, 0) : rt & ~(CutBit | NullableBit | TypeNone);
@@ -54675,7 +54767,7 @@ static void NoteCReturn(FgGen* g, FgFunc* f) {
     if (ret == 0) fcDictRemove(g->cRet, f); else if (fcDictHas(g->cRet, f)) *fcDictRef(g->cRet, f) = FC_IVAL(ret); else fcDictPut(g->cRet, f, FC_IVAL(ret));
     g->version++;
 }
-static const char* CName(FgGen* g, const FgFunc* f) { return fcFmt(g->c, "%s_c", f->name); }
+static const char* CName(FgGen* g, const FgFunc* f) { return fcFmt(g->c, f->external ? "%s_x" : "%s_c", f->name); }
 static const char* CTypeOf(int type) { return ScalarCType(KindOfType(type)); }
 static const char* CParamName(FgGen* g, FgFunc* f, int i) { const char* p = fcFmt(g->c, "P%d", i); return ScalarVarOf(g, f, p) ? p : fcFmt(g->c, "P%d_c", i); }
 static const char* CSignature(FgGen* g, FgFunc* f, FgCAbi* abi) {
@@ -54688,6 +54780,25 @@ static const char* CSignature(FgGen* g, FgFunc* f, FgCAbi* abi) {
         fcListAdd(g->c, ps, (void*)(abi->paramType[i] != 0 ? fcFmt(g->c, "%s %s", CTypeOf(abi->paramType[i]), CParamName(g, f, i)) : fcFmt(g->c, "Value P%d", i)));
     inl = NumberCopyInline(f) ? "FIRE_ALWAYS_INLINE static inline" : f->proto && f->proto->specOwner && f->chunk->len <= 40 && !DebugBuild && g->program->optimize == 0 ? "FIRE_ALWAYS_INLINE static inline" : "static";
     return fcFmt(g->c, "%s %s %s(%s)", inl, abi->retType != 0 ? CTypeOf(abi->retType) : "Value", CName(g, f), ps->count == 0 ? "void" : fgJoin(g->c, ps, ", "));
+}
+/* The entry other modules call (CExports), without its body; NULL: none. A function of its own beside the C body: that one stays `static`, the C compiler may put it
+ * into its callers in this module, and gives what this module found out. */
+static const char* CExportSignature(FgGen* g, FgFunc* f) {
+    void* v;
+    FgCAbi* abi;
+    FcList* ps;
+    bool active;
+    int i;
+    CAbiOf(g, f);
+    if (Wrapped || !f->exportName || !CExports(g, f->proto) || !fcDictTry(g->cAbiParams, f, &v) || !(abi = (FgCAbi*)v)) return NULL;
+    active = abi->exportRet != 0;
+    ps = fcListNew(g->c);
+    if (fgHasSelf(f)) fcListAdd(g->c, ps, (void*)"Value self");
+    for (i = 0; i < abi->paramCount; i++) {
+        if (abi->paramType[i] != 0) active = true;
+        fcListAdd(g->c, ps, (void*)fcFmt(g->c, "%s P%d", abi->paramType[i] != 0 ? CTypeOf(abi->paramType[i]) : "Value", i));
+    }
+    return !active ? NULL : fcFmt(g->c, "%s %s_x(%s)", abi->exportRet != 0 ? CTypeOf(abi->exportRet) : "Value", f->name, ps->count == 0 ? "void" : fgJoin(g->c, ps, ", "));
 }
 /* What a function returns when it is left by an exception (the caller looks at the unwinding flag). */
 static const char* UndefReturnOf(const FgCAbi* abi) {
@@ -54705,6 +54816,28 @@ static int CDeclared(int type) {
 static const char* CNumberOf(FgGen* g, int type, const char* value) {
     int k = KindOfType(type);
     return k == KindFloat ? fcFmt(g->c, "%s.f", value) : k == KindWord ? fcFmt(g->c, "%s.w", value) : fcFmt(g->c, "(FireInt)%s.i", value);
+}
+/* The entry for other modules: the C body, or the function with Values where this module has none (a number it returns is checked there, exportRet) */
+static const char* CExportCode(FgGen* g, FgFunc* f) {
+    const char* signature = CExportSignature(g, f);
+    FgCAbi* abi;
+    FgCAbi* own;
+    FcList* args;
+    const char* call;
+    int i;
+    if (!signature) return "";
+    abi = (FgCAbi*)fcDictGet(g->cAbiParams, f);
+    own = f->cabi;
+    args = fcListNew(g->c);
+    if (fgHasSelf(f)) fcListAdd(g->c, args, (void*)"self");
+    for (i = 0; i < abi->paramCount; i++) {
+        const char* p = fcFmt(g->c, "P%d", i);
+        fcListAdd(g->c, args, (void*)(own || abi->paramType[i] == 0 ? p : ScalarValueOf(g, KindOfType(abi->paramType[i]), UnitOfType(abi->paramType[i]), p)));
+    }
+    call = fcFmt(g->c, "%s(%s)", own ? CName(g, f) : f->name, fgJoin(g->c, args, ", "));
+    if (own && own->retType != 0) return fcFmt(g->c, "%s { return %s; }\n", signature, abi->exportRet != 0 ? call : ScalarValueOf(g, KindOfType(own->retType), UnitOfType(own->retType), call));
+    if (abi->exportRet == 0) return fcFmt(g->c, "%s { return %s; }\n", signature, call);
+    return fcFmt(g->c, "%s { Value r = %s; return %s; }\n", signature, call, KindOfType(abi->exportRet) == KindBool ? "r.i != 0" : CNumberOf(g, abi->exportRet, "r"));
 }
 static int64_t CopyMask(const FgInstr* copy) { return (int64_t)copy->a[0] | ((int64_t)copy->a[1] << 16) | ((int64_t)copy->a[2] << 32) | ((int64_t)copy->a[3] << 48); }
 /* A CopyArgs whose marks mean nothing for the C body */
@@ -56290,7 +56423,6 @@ static const char* Constant(FgGen* g, const FcConst* v) {
 }
 
 /* ---- the prototypes of the functions of a module ---- */
-static bool NeedsModuleOf(FgGen* g, const FcProto* p);
 static const char* HostDecl(FgGen* g, const char* name, const char* decl);
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
@@ -56302,6 +56434,7 @@ static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
          * a pointer the program fills) */
         if (f->external && f->proto && g->dll && !g->plugin && LibraryRole && !NeedsModuleOf(g, f->proto)) fcBufStr(sb, HostDecl(g, f->name, fcFmt(g->c, "%s;", fgSignature(g, f))));
         else fcBufFmt(sb, "%s;\n", fgSignature(g, f));
+        { const char* x = CExportSignature(g, f); if (x) fcBufFmt(sb, "%s;\n", x); }
     }
     for (i = 0; i < g->funcs->count; i++) { FgFunc* f = (FgFunc*)g->funcs->items[i]; if (f->csig) fcBufFmt(sb, "%s;\n", f->csig); }
     {
@@ -60699,7 +60832,7 @@ static const char* NoCAbiReason(FgGen* g, FgFunc* f) {
     bool unitAny = false;
     if (DebugBuild) return "debug build";
     if (!ScalarsOn) return "no scalars";
-    if (f->external) return "function of another module";
+    if (f->external && !(f->exportName && CExports(g, f->proto))) return "function of another module";
     if (!(f->kind == FK_Method || f->kind == FK_Static))
         switch (f->kind) {
             case FK_Main: return "the top level";
@@ -60879,6 +61012,12 @@ static const FgInstr* RawAddOf(FgGen* gg, FgFunc* fn, int* items, FgCField* coun
     count->rc = rc; count->index = n; count->type = TypeOf(KindInt, 0) | NarrowBit; count->ok = true;
     return add;
 }
+/* Where the number of the elements lies, for the helpers of the runtime (rawAddPlace): a slot and its half; -2: the offset of a packed field */
+static void RawCountPlace(FgGen* gg, const FcRtClass* rc, const FgCField* count, int* slot, int* half) {
+    const FgRawLayout* l = RawLayoutOf(gg, LayoutClass(gg, rc, count->index));
+    *slot = count->slot; *half = count->half;
+    if (count->index < l->count && l->off[count->index] >= 0) { *slot = l->off[count->index]; *half = -2; }
+}
 /* The same step at the place of the call (docs/spec/NATIVE_BACKEND.md, `[RawAdd]`): `callee` - Add<int>, Add<float> or a copy for numbers - gets the plain number `arg`
  * (an int, a float; for a copy its Value). The condition that has stored it; NULL: the call is made as ever. `recv`: an object that is alive. */
 static const char* RawAddHere(FgGen* gg, FgFunc* callee, const char* recv, const char* arg) {
@@ -60886,14 +61025,40 @@ static const char* RawAddHere(FgGen* gg, FgFunc* callee, const char* recv, const
     FgCAbi* abi = CAbiOf(gg, callee);
     const FgInstr* add;
     FgCField count;
-    int items, slot, half, kind;
+    int items, slot, half, kind, countSlot, countHalf;
     if (gg->program->optimize != 0 || fgDebugBuild(gg) || !abi || abi->paramType[0] == 0 || UnitOfType(abi->paramType[0]) != 0 || !(add = RawAddOf(gg, callee, &items, &count))) return NULL;
-    if (RawRef(gg, rc, items, "o") || RawRef(gg, rc, count.index, "o") || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[0])) || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[1]))) return NULL;
+    if (RawRef(gg, rc, items, "o") || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[0])) || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[1]))) return NULL;
     FieldPlace(gg, rc, items, &slot, &half);
     kind = KindOfType(abi->paramType[0]);
     if (half >= 0 || !(callee->numberCopy ? kind == KindInt || kind == KindFloat || kind == KindBool : callee->proto && callee->proto->specOwner && (kind == KindInt || kind == KindFloat))) return NULL;
+    RawCountPlace(gg, rc, &count, &countSlot, &countHalf);
     return fcFmt(gg->c, "%srawAdd%sTo(objAt(%s), %d, %d, %d, %s)", gg->usesThreads ? fcFmt(gg->c, "!(FIRE_DOM_THREAD && sharedValue(%s)) && ", recv) : "",
-        callee->numberCopy ? "Plain" : kind == KindInt ? "Int" : "Real", recv, slot, count.slot, count.half, arg);
+        callee->numberCopy ? "Plain" : kind == KindInt ? "Int" : "Real", recv, slot, countSlot, countHalf, arg);
+}
+/* The same for `[RawAdd]` of a class of another module, whose copies for numbers do not exist here: a plain number of the static type `type` in `arg`. `*test`: the
+ * list has no type argument - a number fits as it is. */
+static const char* RawAddThere(FgGen* gg, FgFunc* callee, const char* recv, const char* arg, int type, const char** test) {
+    const FcRtClass* rc = callee->chunk->ownerClass;
+    const FgInstr* add;
+    FgCField count;
+    FgCode code;
+    const FgSpec* spec = NULL;
+    int items, slot, half, countSlot, countHalf, kind = BaseKindOfType(type), i;
+    if (!callee->external || gg->program->optimize != 0 || fgDebugBuild(gg) || IsNullable(type) || (type & TypeNone) != 0 || UnitOfType(type) != 0
+        || !(kind == KindInt ? (type & (NarrowBit | CutBit)) != 0 : kind == KindFloat || kind == KindBool) || !(add = RawAddOf(gg, callee, &items, &count))) return NULL;
+    code = fgDecodedOf(gg, callee->chunk);
+    for (i = 0; i < code.n; i++) {
+        if (code.p[i].op == OP_GuardLocal && code.p[i].a[0] == 0) return NULL;
+        if (code.p[i].op != OP_GuardLocalType || code.p[i].a[0] != 0) continue;
+        spec = fgParseSpec(gg->c, gg->specCache, gg->condCache, fgConstStr(callee->chunk, code.p[i].a[1]));
+        if (spec->typeParamIndex < 0 || spec->altCount != 0 || spec->typeArgs || !spec->typeParamClass || !spec->typeParamClass[0] || spec->typeParamClass[0] == '$') return NULL;
+    }
+    if (RawRef(gg, rc, items, "o") || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[0])) || MayBeProbed(gg, rc, fgConstStr(callee->chunk, add->a[1]))) return NULL;
+    FieldPlace(gg, rc, items, &slot, &half);
+    if (half >= 0) return NULL;
+    RawCountPlace(gg, rc, &count, &countSlot, &countHalf);
+    *test = spec ? fcFmt(gg->c, "%s == NULL", TArgOfExpr(gg, spec->typeParamClass, spec->typeParamIndex, OwnerIn(gg, recv))) : "";
+    return fcFmt(gg->c, "%srawAddPlainTo(objAt(%s), %d, %d, %d, %s)", gg->usesThreads ? fcFmt(gg->c, "!(FIRE_DOM_THREAD && sharedValue(%s)) && ", recv) : "", recv, slot, countSlot, countHalf, arg);
 }
 /* `[RawAdd]` (SPEC 8.5): a method that begins with the instruction RawAdd stores a value without an owner behind the last element at once - before its frame, its guards
  * and its copies for a type argument - and is over: rawAddTyped of the runtime says whether the value fits as it is. "" for every other function. */
@@ -64837,6 +65002,10 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
         FgFunc* here = !exact ? (hinted >= 0 ? ((FgHandSpec*)specCalls->items[hinted])->callee : copy) : exactSpec >= 0 ? ((FgHandSpec*)specCalls->items[exactSpec])->callee : copy;
         const char* add = mask == 0 && argc == 1 && here && (here == copy || cSpecArgs[exact ? exactSpec : hinted]) ? RawAddHere(g, here, hrecv, here == copy ? S(d - 1) : cSpecArgs[exact ? exactSpec : hinted] + 2) : NULL;
         const char* test = exact || !add ? "" : here == copy ? copyTest : ((FgHandSpec*)specCalls->items[hinted])->condition;
+        if (!add && mask == 0 && argc == 1 && !copy && hinted < 0 && exactSpec < 0) {
+            add = RawAddThere(g, target, hrecv, S(d - 1), Ty(d - 1), &test);
+            if (exact || !add) test = "";
+        }
         if (*away) ES(away);
         if (add) E("if (FIRE_LIKELY(%s%sleafAlive(%s)%s%s && %s)) %s = Undef();", IsNullable(Ty(slot)) ? fcFmt(g->c, "%s.kind == K_Class" , hrecv) : "", IsNullable(Ty(slot)) ? " && " : "", hrecv, *test ? " && " : "", test, add, hslot);
         E("%s{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = %s; }", add ? "else " : "", hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc), hslot, fcBufDone(g->c, &chain));
@@ -66334,7 +66503,7 @@ static const char* fgReceiverArgs(const FcChunk* chunk, int addr) {
 static const char* ListElementHere(FgSC* x, const FcProto* getIndex, const char* recv, int at, int type) {
     const FcRtClass* rc = getIndex->chunk->ownerClass;
     int items, slot, half, kind = BaseKindOfType(type);
-    if (g->program->optimize != 0 || fgDebugBuild(g) || Modular || !SlotScalars() || !IsPreludeList(g, rc) || !IsPreludeClass(rc, "GetIndex", 1, g)) return NULL;
+    if (g->program->optimize != 0 || fgDebugBuild(g) || !SlotScalars() || !IsPreludeList(g, rc) || !IsPreludeClass(rc, "GetIndex", 1, g)) return NULL;
     if (!NarrowInt(at) || U(at) != 0 || (items = fgFieldIndexOf(g, rc, "items")) < 0 || RawRef(g, rc, items, "o") || MayBeProbed(g, rc, "items")) return NULL;
     FieldPlace(g, rc, items, &slot, &half);
     if (half >= 0 || (type != TypeUnknown && (type & TypeNone) != 0) || (type != TypeUnknown && kind != KindInt && kind != KindFloat)) return NULL;
@@ -67929,7 +68098,10 @@ static FgModuleOutput* GenerateLibrary(FcCtx* c, FcLinked* program, FcList* nati
     out->exports = fcListNew(c);
     for (i = 0; i < generator->funcs->count; i++) {
         FgFunc* f = (FgFunc*)generator->funcs->items[i];
-        if (f->exportName && !f->external && !fcListHasStr(out->exports, f->exportName)) fcListAdd(c, out->exports, (void*)f->exportName);
+        if (f->exportName && !f->external && !fcListHasStr(out->exports, f->exportName)) {
+            fcListAdd(c, out->exports, (void*)f->exportName);
+            if (CExportSignature(generator, f)) fcListAdd(c, out->exports, (void*)fcFmt(c, "%s_x", f->exportName));
+        }
     }
     out->hostImports = fcDictCopy(c, generator->hostImports);
     out->linkC = dll ? LibraryLinkC(generator) : "";
@@ -69757,14 +69929,14 @@ static void fgAbiProto(FgGen* g, FcBuf* sb, const char* what, const FcProto* p) 
     if (p->paramTypes) for (i = 0; i < p->paramTypes->count; i++) { const char* t = (const char*)p->paramTypes->items[i]; fcBufFmt(sb, "%s%s", i ? "," : "", t ? t : "?"); }
     fcBufStr(sb, "] d");
     for (i = 0; i < p->paramDefaults->count; i++) fcBufChar(sb, p->paramDefaults->items[i] ? '1' : '0');
+    fcBufStr(sb, CExportText(g, p));   /* (its entry with C numbers) */
     fcBufChar(sb, '\n');
-    (void)g;
 }
 /* The hash of the module made of `classes` (sorted by name) whose code is in `sources`. */
 static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec* spec) {
     FcBuf sb = {0};
     int i, k;
-    fcBufFmt(&sb, "fire-abi %d\n", 1);
+    fcBufFmt(&sb, "fire-abi %d\n", 2);
     for (i = 0; i < spec->classes->count; i++) {
         FcRtClass* rc = (FcRtClass*)fcDictGet(program->program->classes, spec->classes->items[i]);
         FcList* names = FG_NAMES(rc);
@@ -69786,6 +69958,7 @@ static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec
                 info->requiredUnit ? info->requiredUnit : "", info->requiredType ? info->requiredType : "", info->typeText ? info->typeText : "");
             if (info->requiredArray != 0) fcBufFmt(&sb, " a%d", info->requiredArray);
             if (info->requiredArrayType) fcBufFmt(&sb, " e%s", info->requiredArrayType);
+            if (info->access == ACC_Private && UnsafeAddress(program, (const char*)fields->items[k])) fcBufStr(&sb, " unsafe");   /* (PrivateField) */
             fcBufChar(&sb, '\n');
         }
         /* ([RawList]: another module reads that array itself - a class that takes the promise back is another interface) */

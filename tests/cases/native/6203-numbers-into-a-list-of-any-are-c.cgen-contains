@@ -1,9 +1,12 @@
 # numbers reach the code that takes them as C numbers (docs/spec/NATIVE_BACKEND.md "Kopien für Zahlen")
 # the list, made in the function as a list of `any` (no type argument to check): the number is stored at the place of the call ([RawAdd]), else the copy of Add for an int
-# (made of modules List is a class of another module: its Add is called by its exported name - docs/spec/TYPED_CODEGEN.md, "Was Module noch verlieren")
+# (made of modules List is a class of another module, which has no copy of Add for this one: the test at the place of the call is there all the same)
 %one piece
 if (FIRE_LIKELY(leafAliveP(&P*) && rawAddPlainTo(objAtP(&P*), 
 else s* = f*_c(P*, (FireInt)s*.i)
+!targOf_List_0(objAtP(&P
+%modules
+if (FIRE_LIKELY(leafAliveP(&P*) && !(FIRE_DOM_THREAD && sharedValue(P*)) && rawAddPlainTo(objAtP(&P*), 0, 0, -2, s*))) s* = Undef();
 !targOf_List_0(objAtP(&P
 %
 # the lambda: one test that it is the literal the variable was given, then its copy for two ints; the other way stays

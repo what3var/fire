@@ -68,6 +68,7 @@ struct FgCAbi {
     int* paramWidth;       /* the width a number is checked to before its kind (storeWidth's code: `defined byte`, `defined word`), 0: none */
     int paramCount;
     int retType;
+    int exportRet;         /* a function other modules can call: the type of what its entry for them gives (`fx_M_..._x`, ExportedReturn), 0: a Value */
 };
 typedef struct FgFuncStat FgFuncStat;
 typedef struct FgFuncDebug FgFuncDebug;

@@ -19,7 +19,7 @@ static const char* NoCAbiReason(FgGen* g, FgFunc* f) {
     bool unitAny = false;
     if (DebugBuild) return "debug build";
     if (!ScalarsOn) return "no scalars";
-    if (f->external) return "function of another module";
+    if (f->external && !(f->exportName && CExports(g, f->proto))) return "function of another module";
     if (!(f->kind == FK_Method || f->kind == FK_Static))
         switch (f->kind) {
             case FK_Main: return "the top level";

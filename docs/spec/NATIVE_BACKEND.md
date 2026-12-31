@@ -116,7 +116,15 @@ Ein `defined`-Feld mit fester Einheit hat Art und Einheit seines Platzes ab dem 
 ### Parameter und Rückgaben als C-Typen
 
 Eine Methode mit `defined int`-, `defined float`- oder `defined word`-Parametern oder einer `defined`-Rückgabe bekommt einen C-Rumpf `fN_c` mit diesen Typen (`gen/cabi.c`). Ein direkter Aufruf geht dorthin; was die Zahl nicht beweist, prüft die Aufrufstelle. `fN` bleibt die Hülle mit Values für Weichen, Interfaces, Lambdas und Reflection.
-Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try` und Debug-Builds. In einem Modul haben ihn nur dessen eigene Funktionen: andere Module rufen die Hülle. `trust x` prüft einmal an Ort und Stelle, dahinter entfällt die Prüfung.
+Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try` und Debug-Builds. `trust x` prüft einmal an Ort und Stelle, dahinter entfällt die Prüfung.
+
+**Über die Grenze eines Moduls** (`--linkage static/shared/plugin`) führt ein dritter Eingang: `fx_<Modul>_<Klasse>__<Name>_x`. Er hat dieselben C-Typen und ruft den C-Rumpf, der `static` bleibt. Beide Seiten bestimmen seine Signatur allein aus dem Bytecode der Methode (`CAbiParams`, `ExportedReturn`), nie aus dem, was der Generator über den Rumpf herausfindet. Deshalb steht sie im Hash der Schnittstelle (`CExportText` in `AbiHash`): ändert sich eine Prüfung, ist es eine andere Bibliothek.
+
+* Eine Zahl kommt nur zurück, wenn jedes `return` dieselbe `defined`-Art mit derselben festen Einheit prüft. Sonst gibt der Eingang einen Value.
+* Private Methoden haben keinen, außer ihren Fassungen für Typargumente (`Add<int>`): die ruft, wer die allgemeine Methode ruft.
+* Wo eine Methode überschrieben sein kann, läuft der Aufruf weiter durch `OpenCall` mit Values.
+
+**Private Felder in einer Bibliothek** haben ihren deklarierten Typ. Bei `protected` und `public` weiß die Bibliothek nicht, was der Code einer abgeleiteten Klasse über eine Adresse speichert. Private Felder erreicht sonst nur `class extends` aus einem anderen Modul, und dort prüft allein ein Zeiger aus `unsafe` nicht, was er in ein Array- oder Objektfeld schreibt. Nimmt das Programm mit `&` die Adresse eines Felds dieses Namens, steht das im Hash der Schnittstelle, und die Bibliothek wird ohne die Annahme gebaut (`PrivateField`; Fall `linkage/numbers-across-modules`).
 
 ### Kopien für Zahlen
 
@@ -138,7 +146,7 @@ Eine Methode mit `[RawAdd]` ([SPEC](SPEC.md) 8.5) beginnt mit dem Opcode `RawAdd
 * Was passt, entscheidet `rawAddTyped` der Laufzeit nach Elementtyp, Einheit und Typargument, für ein Array ohne Elementtyp `rawAddUntyped`. Bei jedem Zweifel ist die Antwort nein. Beide Engines benutzen dieselbe Funktion.
 * In den Kopien für Zahlen und in `Add<int>`, `Add<float>` ist die Art des Werts bekannt: dort stehen `rawAddInt`, `rawAddReal` und `rawAddPlain` an Ort und Stelle.
 * Ein Thread an einem Objekt der Globals nimmt immer den Rumpf, ebenso ein Objekt mit einem beobachteten Feld (`probe`).
-* **Am Aufruf** steht der Versuch zusätzlich, wo der Generator die Methode ohnehin direkt ruft und das Argument sicher eine Zahl ist (`RawAddHere`; `rawAddIntTo`, `rawAddRealTo`, `rawAddPlainTo`). Welche Fassung gemeint ist, sagt das statische Typargument des Empfängers, sonst die Kopie für `any`. Gelingt der Versuch nicht, folgt der Aufruf wie bisher.
+* **Am Aufruf** steht der Versuch zusätzlich, wo der Generator die Methode ohnehin direkt ruft und das Argument sicher eine Zahl ist (`RawAddHere`; `rawAddIntTo`, `rawAddRealTo`, `rawAddPlainTo`). Welche Fassung gemeint ist, sagt das statische Typargument des Empfängers, sonst die Kopie für `any`. Gelingt der Versuch nicht, folgt der Aufruf wie bisher. Kommt die Liste aus einem anderen Modul (`List` aus `core`), gibt es dort keine Kopie für `any`: der Aufruf prüft dann selbst, ob die Liste kein Typargument hat (`RawAddThere`). Die Anzahl liegt in Modulen gepackt hinter den Feldern (`half` = -2 in `rawAddPlace`).
 * Eine Liste, die die Funktion selbst mit `new List<...>()` angelegt hat und die in ihrem Platz bleibt (`ExactObjType`), hat bekannte Typargumente. Dort entfällt die Prüfung, und nur die passende Fassung wird gerufen.
 
 ### `l[i]` und `l.Count` einer Liste

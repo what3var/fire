@@ -46,7 +46,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* p = (const FgSpecParam*)f->specParams->items[i]; abi->paramType[p->slot] = TypeOf(p->kind, p->unit) | p->bits; }
         return abi;
     }
-    if (!ScalarsOn || Wrapped || f->external || !(f->kind == FK_Method || f->kind == FK_Static)) return NULL;
+    if (!ScalarsOn || Wrapped || !(f->kind == FK_Method || f->kind == FK_Static)) return NULL;
     if (f->specParams || f->specTArgs || f->specClassOwner || !proto || f->chunk->handlers->count > 0) return NULL;
     if (proto->specializations) return NULL;
     if (MethodKey(g, proto, &mname, &margc) && fcStartsWith(mname, "set_")) return NULL;
@@ -92,15 +92,88 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
     }
     return abi;
 }
-/* The C interface of a method, or NULL when it has none */
+/* The end of a method that returns something: a `return` nobody comes to - `undefined`, which its check refuses; in a program with `resume` also the value a method has
+ * that a `resume` left (EmitResultLeft): one of its type. False: it ends another way. */
+static bool EndsChecked(FgGen* g, const FcChunk* chunk, const FgCode* code) {
+    const FcConst* k;
+    int n = code->n;
+    if (n < 3 || code->p[n - 1].op != OP_Return || code->p[n - 2].op != OP_GuardTop || code->p[n - 3].op != OP_LoadConst || !fgDkIsNonNull((code->p[n - 2].a[0] + 1) & 0xFF)) return false;
+    k = fgConst(chunk, code->p[n - 3].a[0]);
+    return k->kind == CK_Undefined || (g->program->program->usesResume && (k->kind == CK_Int || k->kind == CK_Float || k->kind == CK_Bool || k->kind == CK_Word));
+}
+/* Does another module call this member through an entry with C numbers? Both sides ask the declarations alone (AbiHash has them): what a module finds out about its
+ * own code is not known elsewhere. Not a private member - only its class calls it; its copies for type arguments are called by whoever calls the general one. */
+static bool CExports(FgGen* g, const FcProto* proto) {
+    FgModuleSpec* owner;
+    if (!Modular || !proto || (fgAccessOf(proto) == ACC_Private && !proto->specOwner) || !ProtoKey(g, proto, &owner, NULL) || !owner) return false;
+    return owner == g->self || !LibraryRole || NeedsModuleOf(g, proto);
+}
+/* The checks of the `return`s of a method: the one DeclaredKind all have, the one demand of a unit (NULL: none is checked); -1: they differ, or it has none */
+static int ReturnChecks(FgGen* g, const FcProto* proto, const char** demand) {
+    const FcChunk* chunk = proto->chunk;
+    FgCode code = fgDecodedOf(g, chunk);
+    int declared = -1, i;
+    *demand = NULL;
+    if (!EndsChecked(g, chunk, &code)) return -1;
+    for (i = 1; i < code.n - 1; i++) {
+        int d, before = i - 2;
+        const char* unit;
+        if (code.p[i].op != OP_Return) continue;
+        if (code.p[i - 1].op != OP_GuardTop) return -1;
+        d = (code.p[i - 1].a[0] + 1) & 0xFF;
+        while (before >= 0 && code.p[before].op == OP_GuardTop) before--;
+        unit = before >= 0 && code.p[before].op == OP_CheckUnit ? fgConstStr(chunk, code.p[before].a[0]) : NULL;
+        if (!fgDkIsNonNull(d) || (declared >= 0 && (declared != d || (unit == NULL) != (*demand == NULL) || (unit && !streq0(unit, *demand))))) return -1;
+        declared = d; *demand = unit;
+    }
+    return declared;
+}
+static int ExportedReturn(FgGen* g, const FcProto* proto) {
+    const char* demand;
+    int declared = ReturnChecks(g, proto, &demand), kind, unit = 0;
+    if (declared < 0) return 0;
+    kind = KindOfDeclared(declared);
+    if (kind == KindBool || kind == KindWord) return TypeOf(kind, 0);
+    if (!(kind == KindInt || kind == KindFloat) || (kind == KindInt && fgDkKeepsWidth(declared))) return 0;
+    if (demand && !streq0(fgTrimStart(demand, '#'), "unitless")) { if ((unit = DemandedUnitId(g, demand)) <= 0) return 0; }
+    else if (!demand && !fgDkIsUnitless(declared)) return 0;
+    return TypeOf(kind, unit) | (kind == KindInt ? NarrowBit : 0);
+}
+/* What of the code of a member decides about its entry with C numbers (CAbiParams, ExportedReturn): for the hash of the interface of its module */
+static const char* CExportText(FgGen* g, const FcProto* proto) {
+    FgCode code;
+    FcBuf b = {0};
+    const char* demand;
+    int i, declared;
+    if ((fgAccessOf(proto) == ACC_Private && !proto->specOwner) || !proto->chunk) return "";
+    if (proto->chunk->handlers->count > 0 || proto->specializations) return "";
+    code = fgDecodedOf(g, proto->chunk);
+    fcBufStr(&b, "");
+    for (i = 0; i < code.n; i++) {
+        const FgInstr* c = &code.p[i];
+        const char* of;
+        if (c->op == OP_TakeCallTypeArgs) { fcBufFree(&b); return ""; }
+        if (!proto->isStatic && c->op == OP_GuardLocalType && (of = FG_SPEC(fgConstStr(proto->chunk, c->a[1]))->typeParamClass) != NULL && *of) { fcBufFree(&b); return ""; }
+        if (c->op == OP_GuardLocal && c->a[0] < proto->paramCount && fgDkIsNonNull(((c->a[1] & 0x7F) + 1) | (c->a[1] & DK_UnitlessBit)))
+            fcBufFmt(&b, " %d:%d:%s", c->a[0], c->a[1], c->a[3] == 0xFFFF ? "" : fgConstStr(proto->chunk, c->a[3]));
+    }
+    if ((declared = ReturnChecks(g, proto, &demand)) >= 0) fcBufFmt(&b, " =%d:%s", declared, demand ? demand : "-");
+    return fcBufDone(g->c, &b);
+}
+/* The C interface of a method, or NULL when it has none. Of another module: that of its entry for others. */
 static FgCAbi* CAbiOf(FgGen* g, FgFunc* f) {
     FgCAbi* abi;
     void* v;
     if (Wrapped) return NULL;
-    if (!fcDictTry(g->cAbiParams, f, &v)) { abi = FG_PERM(FgCAbi*, CAbiParams(g, f)); fcDictPut(g->cAbiParams, f, abi); }   /* (once per function) */
+    if (!fcDictTry(g->cAbiParams, f, &v)) {   /* (once per function) */
+        bool exports = f->exportName && CExports(g, f->proto);
+        abi = f->external && !exports ? NULL : FG_PERM(FgCAbi*, CAbiParams(g, f));
+        if (abi && exports) abi->exportRet = ExportedReturn(g, f->proto);
+        fcDictPut(g->cAbiParams, f, abi);
+    }
     else abi = (FgCAbi*)v;
     if (!abi) return NULL;
-    abi->retType = fcDictTry(g->cRet, f, &v) ? FC_VALI(v) : 0;
+    abi->retType = f->external ? abi->exportRet : fcDictTry(g->cRet, f, &v) ? FC_VALI(v) : 0;
     return fgCAbiActive(abi) ? abi : NULL;
 }
 /* After a round's code of the method: the C return value it can have */
@@ -114,8 +187,7 @@ static void NoteCReturn(FgGen* g, FgFunc* f) {
         int rt = ReturnType(g, f), kind = KindOfType(rt);
         if ((rt & TypeNone) == 0 && (IsNarrowIntType(rt) || kind == KindFloat || kind == KindBool)) ret = kind == KindBool ? TypeOf(kind, 0) : rt & ~CutBit;
     }
-    else if (code.n >= 3 && code.p[code.n - 1].op == OP_Return && code.p[code.n - 2].op == OP_GuardTop && fgDkIsNonNull((code.p[code.n - 2].a[0] + 1) & 0xFF)
-        && code.p[code.n - 3].op == OP_LoadConst && fgConst(f->chunk, code.p[code.n - 3].a[0])->kind == CK_Undefined) {
+    else if (EndsChecked(g, f->chunk, &code)) {
         int rt = ReturnType(g, f);
         int kind = KindOfType(rt);
         if (IsNarrowIntType(rt) || kind == KindFloat || kind == KindBool || kind == KindWord) ret = kind == KindBool || kind == KindWord ? TypeOf(kind, 0) : rt & ~(CutBit | NullableBit | TypeNone);
@@ -125,7 +197,7 @@ static void NoteCReturn(FgGen* g, FgFunc* f) {
     if (ret == 0) fcDictRemove(g->cRet, f); else if (fcDictHas(g->cRet, f)) *fcDictRef(g->cRet, f) = FC_IVAL(ret); else fcDictPut(g->cRet, f, FC_IVAL(ret));
     g->version++;
 }
-static const char* CName(FgGen* g, const FgFunc* f) { return fcFmt(g->c, "%s_c", f->name); }
+static const char* CName(FgGen* g, const FgFunc* f) { return fcFmt(g->c, f->external ? "%s_x" : "%s_c", f->name); }
 static const char* CTypeOf(int type) { return ScalarCType(KindOfType(type)); }
 static const char* CParamName(FgGen* g, FgFunc* f, int i) { const char* p = fcFmt(g->c, "P%d", i); return ScalarVarOf(g, f, p) ? p : fcFmt(g->c, "P%d_c", i); }
 static const char* CSignature(FgGen* g, FgFunc* f, FgCAbi* abi) {
@@ -138,6 +210,25 @@ static const char* CSignature(FgGen* g, FgFunc* f, FgCAbi* abi) {
         fcListAdd(g->c, ps, (void*)(abi->paramType[i] != 0 ? fcFmt(g->c, "%s %s", CTypeOf(abi->paramType[i]), CParamName(g, f, i)) : fcFmt(g->c, "Value P%d", i)));
     inl = NumberCopyInline(f) ? "FIRE_ALWAYS_INLINE static inline" : f->proto && f->proto->specOwner && f->chunk->len <= 40 && !DebugBuild && g->program->optimize == 0 ? "FIRE_ALWAYS_INLINE static inline" : "static";
     return fcFmt(g->c, "%s %s %s(%s)", inl, abi->retType != 0 ? CTypeOf(abi->retType) : "Value", CName(g, f), ps->count == 0 ? "void" : fgJoin(g->c, ps, ", "));
+}
+/* The entry other modules call (CExports), without its body; NULL: none. A function of its own beside the C body: that one stays `static`, the C compiler may put it
+ * into its callers in this module, and gives what this module found out. */
+static const char* CExportSignature(FgGen* g, FgFunc* f) {
+    void* v;
+    FgCAbi* abi;
+    FcList* ps;
+    bool active;
+    int i;
+    CAbiOf(g, f);
+    if (Wrapped || !f->exportName || !CExports(g, f->proto) || !fcDictTry(g->cAbiParams, f, &v) || !(abi = (FgCAbi*)v)) return NULL;
+    active = abi->exportRet != 0;
+    ps = fcListNew(g->c);
+    if (fgHasSelf(f)) fcListAdd(g->c, ps, (void*)"Value self");
+    for (i = 0; i < abi->paramCount; i++) {
+        if (abi->paramType[i] != 0) active = true;
+        fcListAdd(g->c, ps, (void*)fcFmt(g->c, "%s P%d", abi->paramType[i] != 0 ? CTypeOf(abi->paramType[i]) : "Value", i));
+    }
+    return !active ? NULL : fcFmt(g->c, "%s %s_x(%s)", abi->exportRet != 0 ? CTypeOf(abi->exportRet) : "Value", f->name, ps->count == 0 ? "void" : fgJoin(g->c, ps, ", "));
 }
 /* What a function returns when it is left by an exception (the caller looks at the unwinding flag). */
 static const char* UndefReturnOf(const FgCAbi* abi) {
@@ -155,6 +246,28 @@ static int CDeclared(int type) {
 static const char* CNumberOf(FgGen* g, int type, const char* value) {
     int k = KindOfType(type);
     return k == KindFloat ? fcFmt(g->c, "%s.f", value) : k == KindWord ? fcFmt(g->c, "%s.w", value) : fcFmt(g->c, "(FireInt)%s.i", value);
+}
+/* The entry for other modules: the C body, or the function with Values where this module has none (a number it returns is checked there, exportRet) */
+static const char* CExportCode(FgGen* g, FgFunc* f) {
+    const char* signature = CExportSignature(g, f);
+    FgCAbi* abi;
+    FgCAbi* own;
+    FcList* args;
+    const char* call;
+    int i;
+    if (!signature) return "";
+    abi = (FgCAbi*)fcDictGet(g->cAbiParams, f);
+    own = f->cabi;
+    args = fcListNew(g->c);
+    if (fgHasSelf(f)) fcListAdd(g->c, args, (void*)"self");
+    for (i = 0; i < abi->paramCount; i++) {
+        const char* p = fcFmt(g->c, "P%d", i);
+        fcListAdd(g->c, args, (void*)(own || abi->paramType[i] == 0 ? p : ScalarValueOf(g, KindOfType(abi->paramType[i]), UnitOfType(abi->paramType[i]), p)));
+    }
+    call = fcFmt(g->c, "%s(%s)", own ? CName(g, f) : f->name, fgJoin(g->c, args, ", "));
+    if (own && own->retType != 0) return fcFmt(g->c, "%s { return %s; }\n", signature, abi->exportRet != 0 ? call : ScalarValueOf(g, KindOfType(own->retType), UnitOfType(own->retType), call));
+    if (abi->exportRet == 0) return fcFmt(g->c, "%s { return %s; }\n", signature, call);
+    return fcFmt(g->c, "%s { Value r = %s; return %s; }\n", signature, call, KindOfType(abi->exportRet) == KindBool ? "r.i != 0" : CNumberOf(g, abi->exportRet, "r"));
 }
 static int64_t CopyMask(const FgInstr* copy) { return (int64_t)copy->a[0] | ((int64_t)copy->a[1] << 16) | ((int64_t)copy->a[2] << 32) | ((int64_t)copy->a[3] << 48); }
 /* A CopyArgs whose marks mean nothing for the C body */

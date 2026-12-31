@@ -1079,7 +1079,7 @@ static const char* fgReceiverArgs(const FcChunk* chunk, int addr) {
 static const char* ListElementHere(FgSC* x, const FcProto* getIndex, const char* recv, int at, int type) {
     const FcRtClass* rc = getIndex->chunk->ownerClass;
     int items, slot, half, kind = BaseKindOfType(type);
-    if (g->program->optimize != 0 || fgDebugBuild(g) || Modular || !SlotScalars() || !IsPreludeList(g, rc) || !IsPreludeClass(rc, "GetIndex", 1, g)) return NULL;
+    if (g->program->optimize != 0 || fgDebugBuild(g) || !SlotScalars() || !IsPreludeList(g, rc) || !IsPreludeClass(rc, "GetIndex", 1, g)) return NULL;
     if (!NarrowInt(at) || U(at) != 0 || (items = fgFieldIndexOf(g, rc, "items")) < 0 || RawRef(g, rc, items, "o") || MayBeProbed(g, rc, "items")) return NULL;
     FieldPlace(g, rc, items, &slot, &half);
     if (half >= 0 || (type != TypeUnknown && (type & TypeNone) != 0) || (type != TypeUnknown && kind != KindInt && kind != KindFloat)) return NULL;

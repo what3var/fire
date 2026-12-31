@@ -1,0 +1,1 @@
+{ "name": "All", "projects": ["Base/Base.fireproj", "App/App.fireproj", "Unsafe/Unsafe.fireproj"], "startup": "App" }

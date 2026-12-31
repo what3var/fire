@@ -2367,6 +2367,8 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
         CompileExpr(cm, ((FcMemberExpr*)operand)->target);
         E_op(cm, OP_AddressOfField);
         E_u16(cm, E_str(cm, ((FcMemberExpr*)operand)->name));
+        if (!cm->sh->unsafeAddresses) cm->sh->unsafeAddresses = fcListNew(CC_);
+        fcListAdd(CC_, cm->sh->unsafeAddresses, (void*)((FcMemberExpr*)operand)->name);
         return;
     }
     fcCompNotSupported(cm, "'&' can only be applied to variables or object fields (not a valid address target).");

@@ -145,7 +145,6 @@ static const char* Constant(FgGen* g, const FcConst* v) {
 }
 
 /* ---- the prototypes of the functions of a module ---- */
-static bool NeedsModuleOf(FgGen* g, const FcProto* p);
 static const char* HostDecl(FgGen* g, const char* name, const char* decl);
 static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
     int i, k;
@@ -157,6 +156,7 @@ static void FunctionPrototypes(FgGen* g, FcBuf* sb) {
          * a pointer the program fills) */
         if (f->external && f->proto && g->dll && !g->plugin && LibraryRole && !NeedsModuleOf(g, f->proto)) fcBufStr(sb, HostDecl(g, f->name, fcFmt(g->c, "%s;", fgSignature(g, f))));
         else fcBufFmt(sb, "%s;\n", fgSignature(g, f));
+        { const char* x = CExportSignature(g, f); if (x) fcBufFmt(sb, "%s;\n", x); }
     }
     for (i = 0; i < g->funcs->count; i++) { FgFunc* f = (FgFunc*)g->funcs->items[i]; if (f->csig) fcBufFmt(sb, "%s;\n", f->csig); }
     {
