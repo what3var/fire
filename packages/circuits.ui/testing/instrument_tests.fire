@@ -368,6 +368,51 @@ class InstrumentTests {
     [Test]
     undefined DrawingDark() { InstrumentTests.Drawing("drawing-dark", true) }
 
+    // where the info box at the top right begins: the first place from the left whose next 10 pixels are not the ground
+    static int InfoLeft(Faces t) {
+        t.Root.Invalidate()
+        t.Root.Tick()
+        var width = t.Root.Framebuffer.Width()
+        var r = new Renderer(t.Root.Framebuffer)
+        var y = 65   // (between the lines of the grid)
+        var ground = r.GetPixel(305, y)
+        var run = 0
+        for (var x = 305; x < width; x = x + 1) {
+            if (r.GetPixel(x, y) != ground) { run = run + 1 } else { run = 0 }
+            if (run == 10) { return x - 9 }
+        }
+        return width
+    }
+    // The info box of the selected element grows with its values and does not shrink again; another element starts with its own width.
+    [Test]
+    undefined InfoBoxKeepsItsWidth() {
+        var t = new Faces(900, 480)
+        var p = t.Plan
+        p.Add("Resistor", 0, 0, 8, 0, "resistance=1k", "R1")
+        p.Add("Resistor", 0, 0, 0, 8, "resistance=1k", "R2")
+        p.Add("Ground", 8, 0, 8, 4)
+        p.Add("Ground", 0, 8, 0, 12)
+        t.Board.Threaded = false
+        t.Board.Run(1ms)
+        var view = new UI.CircuitView(t.Board, 0, 0, 900, 480)
+        view.Running = false
+        t.Root.Add(view)
+        t.Root.Tick()
+        view.Select(p.Find("R1"))
+        var narrow = InstrumentTests.InfoLeft(t)
+        p.Set(p.Find("R1"), "resistance", "1.234567k")
+        t.Board.Run(1ms)
+        var wide = InstrumentTests.InfoLeft(t)
+        Testing.Assert.IsTrue(wide < narrow, "the box grows: " + narrow + " -> " + wide)
+        p.Set(p.Find("R1"), "resistance", "1k")
+        t.Board.Run(1ms)
+        Testing.Assert.AreEqual(wide, InstrumentTests.InfoLeft(t))
+        view.Select(p.Find("R2"))
+        Testing.Assert.AreEqual(narrow, InstrumentTests.InfoLeft(t))
+        view.Select(p.Find("R1"))
+        Testing.Assert.AreEqual(narrow, InstrumentTests.InfoLeft(t))
+    }
+
     // The afterglow of a scope: with `persistence` the line of a spectrum shines on where it was, without it is gone; in the drawing and on the thing.
     static undefined Glows(string persistence, bool expected, bool face) {
         var t = new Faces(900, 480)

@@ -873,7 +873,8 @@ The view draws at the full resolution of the screen (a UI.Root with `Scaling` ab
 **Info box.** While exactly one element is selected, a box at the top right shows its values, like the one at the bottom right of Falstad's simulator: its kind
 and name, its properties with a unit, the voltage across it, the current through it and the power (a part with more pins: the voltage of each pin). For a scope
 (also as FFT analyzer or XY) and a probe it shows what was recorded: max, min, peak to peak, average, rms, frequency and period, the time it covers - and for a
-spectrum the strongest line and the width of a bin. `InfoLines(e)` gives the lines.
+spectrum the strongest line and the width of a bin. `InfoLines(e)` gives the lines. The box grows with its values and does not shrink again, so it stands still while they
+change quickly; another element starts with its own width.
 
 **Colours.** The view takes the ground of the theme of its root, and in a light theme (`Root.Dark` false) lines, texts, wires and marks are dark; it follows when
 the theme changes. The screens of the scopes, the light of LEDs, displays and lamps and the colours of the inputs and outputs are the same in both. With

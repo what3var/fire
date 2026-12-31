@@ -70,6 +70,11 @@ namespace UI {
         // the info box: the element it was made for and the properties with a unit of its kind ("resistance", "Ω", ...)
         string infoType = ""
         List<string> infoProps
+        // the element the info box was drawn for last, the width of its text then and the height of a line (another scaling starts again): the box grows with the values
+        // of an element, it does not shrink - it would tremble with values that change quickly
+        Circuits.Element infoElement
+        defined int infoWidth = 0
+        defined int infoLine = 0
         // what the mouse does: 0 nothing, 1 move the selection, 2 select with a rectangle, 3 place a new element, 4 draw a wire, 5 pan, 6 stretch one end, 7 hold a momentary switch
         defined int mode = 0
         string placeType = ""
@@ -127,6 +132,7 @@ namespace UI {
             this.redo = new List<string>()
             this.phases = new List<float>()
             this.wireCurrents = new List<any>()
+            this.infoElement = undefined
             this.junctions = new List<any>()
             this.openPins = new List<any>()
             this.ghost = undefined
@@ -1099,7 +1105,7 @@ namespace UI {
             if (share >= 99 || !this.Running) { this.textBrush.Color = this.Ink(120, 200, 120) } else { this.textBrush.Color = this.Ink(230, 180, 80) }
             this.DrawString(root, ax + w - this.TextWidth(root, rt) - this.Dp(6), ay + this.Dp(6) + this.TextHeight(root), rt, this.textBrush)
             var infoTop = ay + this.Dp(12) + 2 * this.TextHeight(root)
-            if (this.selection.Count == 1) { this.DrawInfo(root, this.selection[0], ax + w - this.Dp(6), infoTop) }
+            if (this.selection.Count == 1) { this.DrawInfo(root, this.selection[0], ax + w - this.Dp(6), infoTop) } else { this.infoElement = undefined }
         }
 
         // ---- the info box (top right, like the one at the bottom right of Falstad's simulator) ----
@@ -1109,8 +1115,13 @@ namespace UI {
             var lines = this.InfoLines(e)
             if (lines.Count == 0) { return }
             var lh = this.TextHeight(root) + this.Dp(1)
-            var bw = 0
-            foreach (l in lines) { bw = UI.M.Max(bw, this.TextWidth(root, l)) }
+            if (this.infoElement != e || this.infoLine != lh) {
+                this.infoElement = e
+                this.infoLine = lh
+                this.infoWidth = 0
+            }
+            foreach (l in lines) { this.infoWidth = UI.M.Max(this.infoWidth, this.TextWidth(root, l)) }
+            var bw = this.infoWidth
             var pad = this.Dp(6)
             var x0 = right - bw - 2 * pad
             var bh = lines.Count * lh + 2 * pad
