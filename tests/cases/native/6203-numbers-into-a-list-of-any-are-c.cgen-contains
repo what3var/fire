@@ -1,10 +1,11 @@
 # numbers reach the code that takes them as C numbers (docs/spec/NATIVE_BACKEND.md "Kopien für Zahlen")
 # the list, made in the function as a list of `any` (no type argument to check): the number is stored at the place of the call ([RawAdd]), else the copy of Add for an int
-# (made of modules no function has a copy for numbers: docs/spec/TYPED_CODEGEN.md, "Was Module noch verlieren")
+# (made of modules List is a class of another module: its Add is called by its exported name - docs/spec/TYPED_CODEGEN.md, "Was Module noch verlieren")
 %one piece
 if (FIRE_LIKELY(leafAliveP(&P*) && rawAddPlainTo(objAtP(&P*), 
 else s* = f*_c(P*, (FireInt)s*.i)
 !targOf_List_0(objAtP(&P
+%
 # the lambda: one test that it is the literal the variable was given, then its copy for two ints; the other way stays
 if (FIRE_LIKELY(lamIs(s*, f*_t))) s*_n = f*_c(s*, (FireInt)s*.i, (FireInt)s*.i); else *callLamU(
 @FIRE_ALWAYS_INLINE static inline FireInt f*_c(Value lam, FireInt P0, FireInt P1)

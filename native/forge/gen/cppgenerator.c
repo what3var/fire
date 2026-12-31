@@ -644,10 +644,11 @@ static bool NumberFitsGuard(const FgFunc* f, const FgInstr* guard, int type) {
     if (tag != (BaseKindOfType(type) == KindInt ? TAG_Int : TAG_Float)) return false;
     return (type >> 8) == 0 ? !*demand || streq0(demand, "unitless") || streq0(demand, "any") : !fgDkIsUnitless(declared) && streq0(demand, "any");
 }
+/* (a function of another module has none: only its exported name is known here; a copy is `static` in its module, whatever the function is) */
 static bool NumberCopyable(FgGen* g, const FgFunc* f) {
     FgCode code;
     int i;
-    if (!ScalarsOn || Wrapped || Modular || LibraryRole || g->program->optimize != 0 || !f->proto || f->external || f->exportName || f->specParams || f->specTArgs
+    if (!ScalarsOn || Wrapped || g->program->optimize != 0 || !f->proto || f->external || f->specParams || f->specTArgs
         || !(f->kind == FK_Method || f->kind == FK_Static || f->kind == FK_Lambda) || f->chunk->handlers->count > 0 || f->chunk->len > NumberCopyMaxCode) return false;
     code = fgDecodedOf(g, f->chunk);
     for (i = 0; i < code.n; i++) if (code.p[i].op == OP_TakeCallTypeArgs) return false;

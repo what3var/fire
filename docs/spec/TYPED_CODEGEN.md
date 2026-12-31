@@ -595,20 +595,22 @@ Module rechnen immer mit Threads):
 
 | Programm | ein Stück | Module | | Programm | ein Stück | Module |
 |---|---|---|---|---|---|---|
-| `lambda` | 12,8 | 49,1 (+282 %) | | `fib` | 4,9 | 6,5 (+33 %) |
+| `lambda` | 13,0 | 11,9 (vorher 49,1) | | `fib` | 4,9 | 5,1 (vorher 6,5) |
 | `array` | 42,4 | 78,8 (+86 %) | | `shapes` | 5,0 | 6,0 (+19 %) |
 | `list` | 11,7 | 21,6 (+85 %) | | `string` | 48,9 | 54,3 (+11 %) |
-| `method` | 18,2 | 30,3 (+66 %) | | `alloc`, `tree` | | gleich |
+| `method` | 18,2 | 31,0 (+70 %) | | `alloc`, `tree` | | gleich |
 | `words` | 30,2 | 48,1 (+59 %) | | | | |
 
-Nicht alles davon ist nötig. Was der Generator dort heute auslässt (die Muster dazu stehen in den `.cgen-contains` unter `%one piece`):
+**Zahlen als C-Zahlen** gibt es seit dem 30.12.2026 auch in Modulen: den C-Rumpf (`CAbiOf`), die Kopien für Zahlen (`NumberCopy`) und die bekannten Lambdas (`lamIs`), jeweils für die eigenen Funktionen des Moduls (Fälle 4720, 4730, 4740, 6203). Nach außen steht weiter nur die Funktion mit Values.
+Von ui haben 497 Funktionen so eine Fassung; sein Maschinencode ist dadurch 1,2 % kleiner, die Übersetzungszeit gleich.
 
-1. **Kopien für Zahlen** (`_c`, `ScalarFunction`; Fälle 4720, 4730, 4740, 6203): in Modulen ganz abgeschaltet, auch für Funktionen, die das Modul nicht verlassen. Dort weiß der Generator so viel wie sonst; das ist der Punkt mit dem größten Nutzen.
-2. **Bekannte Lambdas** (`lamIs`, Fall 6203): ebenso ganz aus. **Kleine Funktionen** (Fall 6566) haben dort Trace-Frame, Stack-Prüfung und Haltestelle; ob das nötig ist, ist noch nicht untersucht.
+Was der Generator in Modulen heute noch auslässt (die Muster dazu stehen in den `.cgen-contains` unter `%one piece`):
+
+1. **Aufrufe in ein anderes Modul** (`List.Add`, Fall 6203): sie gehen mit Values an den Namen, den das Modul exportiert. Der C-Rumpf müsste dafür in seiner Schnittstelle stehen.
+2. **Kleine Funktionen** (Fall 6566) haben dort Trace-Frame, Stack-Prüfung und Haltestelle; ob das nötig ist, ist noch nicht untersucht.
 3. **`foreach` über eine Liste** (Fälle 5550, 5556, 6563): gezählt wird auch in Modulen, aber der Weg über den Enumerator bleibt daneben stehen, und die Schleife hat eine Liste für Temporäre. `List` ließe sich an ihrer Klasse erkennen wie bei den direkten Aufrufen (`OpenCall`).
-4. **Konstanten anderer Module** (`Word.Bits`, Fall 4720): ein Feld des Moduls `core`, das beim Start gesetzt wird; der Wert könnte in der Schnittstelle des Moduls stehen.
-5. **Schreiben einer Globalen** (Fall 5510): immer ein Abschnitt, denn ein anderes Modul kann Threads haben. In einem Programm in einem Stück ohne Threads entfällt er zu Recht.
-6. **Verteiler für ein Interface** (Fall 4710): ein anderes Modul kann das Interface auch erfüllen, der Weg über den Namen muss bleiben; die eigenen Klassen ließen sich davor erkennen.
+4. **Schreiben einer Globalen** (Fall 5510): immer ein Abschnitt, denn ein anderes Modul kann Threads haben. In einem Programm in einem Stück ohne Threads entfällt er zu Recht.
+5. **Verteiler für ein Interface** (Fall 4710): ein anderes Modul kann das Interface auch erfüllen, der Weg über den Namen muss bleiben; die eigenen Klassen ließen sich davor erkennen.
 
 #### Wie viele `return` hat eine Methode?
 

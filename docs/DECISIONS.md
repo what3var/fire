@@ -3602,3 +3602,7 @@ Schutz gezählt (Zugriff auf freigegebenen Speicher, Fall 6972); die Liste der `
 Stand: umgesetzt. `persistence` an Scope und Oscilloscope (0 = aus, die Voreinstellung), gerechnet wie beschrieben (`Framebuffer.Afterglow`); mit Nachleuchten zeigt ein Spektrum auch, was zwischen zwei Bildern war. Die Geistersignale: Ein
 Sweep mit `bidirectional` kehrte oben nicht um, sondern sprang mit Phase 0 auf die untere Frequenz; der Mittelwert wurde ohne das Fenster abgezogen (eine feste Linie ganz links); 0 dB war die stärkste Linie jedes einzelnen Bildes,
 jetzt die der letzten Augenblicke. Ein Sweep ohne `bidirectional` springt weiterhin, das ist im Spektrum zu sehen (Fall 6973).
+
+**Frage** (30.12.2026): Soll der Generator die Kopien für Zahlen auch innerhalb von Modulen anlegen?
+**Antwort des Besitzers, 30.12.2026** (wörtlich): **"Zahlenkopien einbauen"** Stand: umgesetzt, dazu der C-Rumpf für `defined`-Zahlen und die bekannten Lambdas, die an derselben Stelle abgeschaltet waren. Es gilt für die eigenen Funktionen
+eines Moduls; seine Schnittstelle bleibt gleich. Messung und Rest der Liste: [TYPED_CODEGEN](spec/TYPED_CODEGEN.md#was-module-noch-verlieren).

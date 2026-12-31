@@ -562,7 +562,7 @@ static int xLamOf(FgSC* x, int k) {
 static void xNoteLam(FgSC* x, const char* key, int k) {
     int lam = xLamOf(x, k);
     void* old;
-    if (lam == 0 || Modular || LibraryRole || Wrapped) return;
+    if (lam == 0 || Wrapped) return;
     if (!fcDictTry(g->lamGuesses, key, &old)) fcDictPut(g->lamGuesses, fcStr(g->c, key), FC_IVAL(lam));
     else if (FC_VALI(old) != lam && FC_VALI(old) != -1) *fcDictRef(g->lamGuesses, key) = FC_IVAL(-1);
     else return;

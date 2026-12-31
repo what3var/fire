@@ -46,7 +46,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* p = (const FgSpecParam*)f->specParams->items[i]; abi->paramType[p->slot] = TypeOf(p->kind, p->unit) | p->bits; }
         return abi;
     }
-    if (!ScalarsOn || Wrapped || Modular || LibraryRole || f->external || f->exportName || !(f->kind == FK_Method || f->kind == FK_Static)) return NULL;
+    if (!ScalarsOn || Wrapped || f->external || !(f->kind == FK_Method || f->kind == FK_Static)) return NULL;
     if (f->specParams || f->specTArgs || f->specClassOwner || !proto || f->chunk->handlers->count > 0) return NULL;
     if (proto->specializations) return NULL;
     if (MethodKey(g, proto, &mname, &margc) && fcStartsWith(mname, "set_")) return NULL;

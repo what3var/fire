@@ -116,14 +116,15 @@ Ein `defined`-Feld mit fester Einheit hat Art und Einheit seines Platzes ab dem 
 ### Parameter und Rückgaben als C-Typen
 
 Eine Methode mit `defined int`-, `defined float`- oder `defined word`-Parametern oder einer `defined`-Rückgabe bekommt einen C-Rumpf `fN_c` mit diesen Typen (`gen/cabi.c`). Ein direkter Aufruf geht dorthin; was die Zahl nicht beweist, prüft die Aufrufstelle. `fN` bleibt die Hülle mit Values für Weichen, Interfaces, Lambdas und Reflection.
-Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try`, Module und Debug-Builds. `trust x` prüft einmal an Ort und Stelle, dahinter entfällt die Prüfung.
+Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try` und Debug-Builds. In einem Modul haben ihn nur dessen eigene Funktionen: andere Module rufen die Hülle. `trust x` prüft einmal an Ort und Stelle, dahinter entfällt die Prüfung.
 
 ### Kopien für Zahlen
 
 Wird eine Methode ohne `defined` oder ein Lambda mit einfachen Zahlen aufgerufen, bekommt sie eine Kopie `fN_c`, deren Parameter an diesen Stellen C-Zahlen sind (`NumberCopy` in `gen/cppgenerator.c`). In der Kopie steht das Ergebnis von `value is of int` fest, der andere Zweig wird nicht erzeugt, und die Zahl hat keinen Besitzer. Gibt jedes `return` eine Zahl derselben Art, ist auch die Rückgabe eine C-Zahl.
 
 * Ein Parameter vom Typ `T` einer Klasse: die Aufrufstelle fragt, ob die Liste kein Typargument hat (`List<any>`), sonst geht der Aufruf in die allgemeine Funktion, die prüft.
-* Grenzen: 3 Kopien je Funktion, 200 je Programm, 700 Bytes Bytecode. Nicht für Module, Bibliotheken, Debug-Builds, `--optimize size` und Funktionen mit `try`.
+* Grenzen: 3 Kopien je Funktion, 200 je Programm (oder Modul), 700 Bytes Bytecode. Nicht für Debug-Builds, `--optimize size` und Funktionen mit `try`.
+* In einem Modul (`--linkage static/shared/plugin`) bekommen nur seine eigenen Funktionen eine Kopie, und nur dieses Modul ruft sie: sie ist `static` und steht nicht in seiner Schnittstelle. Wo eine Methode später überschrieben werden kann (Bibliothek, Plugin, `shared`), läuft ihr Aufruf weiter durch `OpenCall`; Kopien gibt es dort für statische Methoden und Lambdas.
 * Eine kleine Kopie mit einer oder zwei Aufrufstellen steht als `FIRE_ALWAYS_INLINE` in ihrem Aufrufer. Eine Kopie, die eine andere Kopie aufruft, nie (sonst könnten sich zwei gegenseitig enthalten).
 * Lambdas: der Generator merkt sich je Variable, Parameter und Feld, aus welchem Literal das Lambda wahrscheinlich kommt (`lamGuesses`). `xCallKnownLambda` prüft mit `lamIs`, ob es dieses ist, lebt, an kein Objekt gebunden ist und in diesem Thread zu Hause ist, und ruft dann die Kopie. Sonst läuft der gewöhnliche Aufruf. Steht das Literal fest (`KindLam`), ist das Ergebnis auf beiden Wegen eine Zahl.
 * `v = v + w` (auch `-`) mit zwei einfachen ints schreibt nur die Zahl von `v` (`xIntInPlace`).

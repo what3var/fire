@@ -46643,10 +46643,11 @@ static bool NumberFitsGuard(const FgFunc* f, const FgInstr* guard, int type) {
     if (tag != (BaseKindOfType(type) == KindInt ? TAG_Int : TAG_Float)) return false;
     return (type >> 8) == 0 ? !*demand || streq0(demand, "unitless") || streq0(demand, "any") : !fgDkIsUnitless(declared) && streq0(demand, "any");
 }
+/* (a function of another module has none: only its exported name is known here; a copy is `static` in its module, whatever the function is) */
 static bool NumberCopyable(FgGen* g, const FgFunc* f) {
     FgCode code;
     int i;
-    if (!ScalarsOn || Wrapped || Modular || LibraryRole || g->program->optimize != 0 || !f->proto || f->external || f->exportName || f->specParams || f->specTArgs
+    if (!ScalarsOn || Wrapped || g->program->optimize != 0 || !f->proto || f->external || f->specParams || f->specTArgs
         || !(f->kind == FK_Method || f->kind == FK_Static || f->kind == FK_Lambda) || f->chunk->handlers->count > 0 || f->chunk->len > NumberCopyMaxCode) return false;
     code = fgDecodedOf(g, f->chunk);
     for (i = 0; i < code.n; i++) if (code.p[i].op == OP_TakeCallTypeArgs) return false;
@@ -54595,7 +54596,7 @@ static FgCAbi* CAbiParams(FgGen* g, FgFunc* f) {
         for (i = 0; i < f->specParams->count; i++) { const FgSpecParam* p = (const FgSpecParam*)f->specParams->items[i]; abi->paramType[p->slot] = TypeOf(p->kind, p->unit) | p->bits; }
         return abi;
     }
-    if (!ScalarsOn || Wrapped || Modular || LibraryRole || f->external || f->exportName || !(f->kind == FK_Method || f->kind == FK_Static)) return NULL;
+    if (!ScalarsOn || Wrapped || f->external || !(f->kind == FK_Method || f->kind == FK_Static)) return NULL;
     if (f->specParams || f->specTArgs || f->specClassOwner || !proto || f->chunk->handlers->count > 0) return NULL;
     if (proto->specializations) return NULL;
     if (MethodKey(g, proto, &mname, &margc) && fcStartsWith(mname, "set_")) return NULL;
@@ -60698,8 +60699,7 @@ static const char* NoCAbiReason(FgGen* g, FgFunc* f) {
     bool unitAny = false;
     if (DebugBuild) return "debug build";
     if (!ScalarsOn) return "no scalars";
-    if (Modular || LibraryRole) return "module";
-    if (f->external || f->exportName) return "exported";
+    if (f->external) return "function of another module";
     if (!(f->kind == FK_Method || f->kind == FK_Static))
         switch (f->kind) {
             case FK_Main: return "the top level";
@@ -61336,7 +61336,7 @@ static int xLamOf(FgSC* x, int k) {
 static void xNoteLam(FgSC* x, const char* key, int k) {
     int lam = xLamOf(x, k);
     void* old;
-    if (lam == 0 || Modular || LibraryRole || Wrapped) return;
+    if (lam == 0 || Wrapped) return;
     if (!fcDictTry(g->lamGuesses, key, &old)) fcDictPut(g->lamGuesses, fcStr(g->c, key), FC_IVAL(lam));
     else if (FC_VALI(old) != lam && FC_VALI(old) != -1) *fcDictRef(g->lamGuesses, key) = FC_IVAL(-1);
     else return;
@@ -65508,7 +65508,7 @@ static FgStep xMakeLambda(FgSC* x) {
         E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true);
-    if (ScalarsOn && !Wrapped && !Modular && !LibraryRole && target->index < 0xFFFF && g->funcs->items[target->index] == target) { SetT(first, TypeOf(KindLam, target->index + 1)); g->kindsKept = true; }
+    if (ScalarsOn && !Wrapped && target->index < 0xFFFF && g->funcs->items[target->index] == target) { SetT(first, TypeOf(KindLam, target->index + 1)); g->kindsKept = true; }
     return Next();
 }
 

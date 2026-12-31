@@ -253,7 +253,7 @@ static FgStep xMakeLambda(FgSC* x) {
         E("{ Lam* l = allocLam(%d, %d, %s_t, &%s); lamSetOn(l, %s);%s%s%s%s %s = LamV(l); }", proto->paramCount, captures, target->name, owner, on, dI, lambdaTArgs, cI, pt, S(first));
     }
     d = first + 1; SetR(first, true);
-    if (ScalarsOn && !Wrapped && !Modular && !LibraryRole && target->index < 0xFFFF && g->funcs->items[target->index] == target) { SetT(first, TypeOf(KindLam, target->index + 1)); g->kindsKept = true; }
+    if (ScalarsOn && !Wrapped && target->index < 0xFFFF && g->funcs->items[target->index] == target) { SetT(first, TypeOf(KindLam, target->index + 1)); g->kindsKept = true; }
     return Next();
 }
 
