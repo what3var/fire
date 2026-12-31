@@ -1896,6 +1896,7 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, FgW
     const char* typeArg;
     const char* param;
     const char* unlessUndef;
+    const char* ifUndef;
     const char* fresh;
     int k;
     if (!afterText) afterText = "";
@@ -1972,14 +1973,15 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, FgW
     param = (const char*)fgSplit(g->c, parsed->display, ' ')->items[0];
     /* (`T` = `defined int[]`: an argument made for this call becomes it - a program that knows no such type argument has no check for it) */
     fresh = g->guardOwn && (g->definedTArgs || Modular) ? fcFmt(g->c, "if (!fitsTArgFresh(%s, tga, %s)) ", value, g->guardOwn) : "";
+    ifUndef = parsed->nonNull ? fcFmt(g->c, "%s.kind == K_Undefined || ", value) : "";   /* (`defined T`: whatever `T` is) */
     unlessUndef = parsed->mayUndef ? fcFmt(g->c, " && %s.kind != K_Undefined", value) : "";   /* (`undefined T`) */
     /* (a parameter or a variable of a type parameter whose type argument is a class: a destroyed object is the DestroyedException; a field or a return value
      * of it keeps and hands out what a generic container holds - an element destroyed after it went in passes, like in the VM's vmGuardDead) */
     if (!what.keeps || *fresh)
-        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else %sguardTArgFailed(%s, %s, tga, %s); } }%s }",
-            typeArg, unlessUndef, value, value, value, value, value, value, value, value, afterText, fresh, value, CString(g, param), what.c, *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
-    return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(!fitsTArg(&%s, tga))) { if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
-        typeArg, unlessUndef, value, value, value, value, value, afterText, value, CString(g, param), what.c, *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
+        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(%s!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else %sguardTArgFailed(%s, %s, tga, %s); } }%s }",
+            typeArg, unlessUndef, ifUndef, value, value, value, value, value, value, value, value, afterText, fresh, value, CString(g, param), what.c, *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
+    return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(%s!fitsTArg(&%s, tga))) { if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
+        typeArg, unlessUndef, ifUndef, value, value, value, value, value, afterText, value, CString(g, param), what.c, *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
 }
 
 /* The C++ test of one condition of a declaration (or of a type argument) on `value`. */

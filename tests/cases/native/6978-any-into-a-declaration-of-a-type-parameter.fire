@@ -1,0 +1,35 @@
+class L<T> { public T a; public T xs[] }
+class Box<T> {
+    public T feld
+    public undefined Lo(any x) { T v; v = x; print("local T: stored " + v) }
+    public undefined Li(any x) { T v = x; print("local init T: stored " + v) }
+    public undefined Ar(any x) { T v[]; v = x; print("local T[]: stored") }
+    public undefined Ls(any x) { L<T> l; l = x; print("local L<T>: stored") }
+    public undefined Fe(any x) { this.feld = x; print("field T: stored") }
+    public T Ret(any x) { return x }
+    public undefined Cast(any x) { T v; v = x!T; print("cast T: stored " + v) }
+}
+class M { public static undefined G<T>(T first, any x) { T v = first; v = x; print("method T: stored " + v) } }
+var b = new Box<int>()
+try { b.Lo("text") } catch (e) { print("Lo: " + e.Message) }
+try { b.Li("text") } catch (e) { print("Li: " + e.Message) }
+try { b.Ar(["a"]) } catch (e) { print("Ar: " + e.Message) }
+try { b.Ls(new L<string>()) } catch (e) { print("Ls: " + e.Message) }
+try { b.Fe("text") } catch (e) { print("Fe: " + e.Message) }
+try { print(b.Ret("text")) } catch (e) { print("Ret: " + e.Message) }
+try { b.Cast("text") } catch (e) { print("Cast: " + e.Message) }
+try { M.G(1, "text") } catch (e) { print("G: " + e.Message) }
+class Q { }
+class DBox<T> {
+    public undefined De(any x, T first) { defined T v = first!; v = x; print("De: stored") }
+    public undefined Di(any x) { defined T v = x; print("Di: stored") }
+    public undefined Dp(defined T v) { print("Dp: stored") }
+}
+var db = new DBox<Q>()
+try { db.De(undefined, new Q()) } catch (e) { print("De: " + e.Message) }
+try { db.Di(undefined) } catch (e) { print("Di: " + e.Message) }
+any a = db
+try { a.Dp(undefined) } catch (e) { print("Dp: " + e.Message) }
+var dc = new DBox<int>()
+try { dc.De(undefined, 1) } catch (e) { print("De: " + e.Message) }
+//# name: A value of `any` for a variable, a field, a result of `T` is checked by its type argument - `defined T` never takes undefined, whatever `T` is

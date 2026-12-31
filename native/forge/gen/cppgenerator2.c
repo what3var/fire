@@ -1670,10 +1670,10 @@ static const char* PointedCheckFn(FgGen* g, const char* spec, const char* what) 
     uint64_t hash = 14695981039346656037ull;
     for (p = spec; *p; p++) hash = (hash ^ (unsigned char)*p) * 1099511628211ull;
     fn = fcFmt(g->c, "%spck_h%012llx", Px, (unsigned long long)(hash & 0xFFFFFFFFFFFFull));
-    if (*spec == '=') {
+    if (*spec == '=' || *spec == 'T') {   /* (`T`: the type argument made with the address, varPtrOpen) */
         FgOwner none;
         none.obj = NULL; none.value = NULL;
-        body = ClassGuard(g, "x", spec + 1, WhatText(g, what), none, NULL, "");
+        body = ClassGuard(g, "x", *spec == '=' ? spec + 1 : strchr(spec, '\x11') + 1, WhatText(g, what), none, *spec == '=' ? NULL : "((TArgs)d->ctx)", "");
     }
     else {
         char* end;

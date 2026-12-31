@@ -32809,7 +32809,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
-FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33126,7 +33126,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
-FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33250,7 +33250,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
-FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33368,7 +33368,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
-FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33491,7 +33491,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
-FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -40655,8 +40655,26 @@ static const char* TrustedText(FcComp* cm, FcExpr* e) {
     }
 }
 /* What the mark behind `&x` says of the declaration (FC_POINTED_SPEC): the code of a number or a string (typechecker2.c PointedCode), `[` with the code, the rank and the text of an
- * array type (as TypeArray), `=` with another type (as GuardLocalType); `0` for a field: its setter knows it. NULL: any value goes in - or the type names a type parameter, and
- * what that stands for is not known any more where the pointer is used. */
+ * array type (as TypeArray), `=` with another type (as GuardLocalType); `0` for a field: its setter knows it; `T` where the type names a type parameter: OpenPointedSpec. NULL: any
+ * value goes in. */
+/* `&v` of a `T v`, `T v[]`, `List<T> v`, `int lambda<T> v`: what `T` stands for is known here and not where the pointer is used. The mark is `T`, the whole type as a type
+ * argument (`$0@Box`, `[$0@Box`, `List<$0@>`: made when the address is taken, as for a lambda), `\x11` and the check of a declaration of that type argument. */
+static const char* OpenPointedSpec(FcComp* cm, const FcTypeRef* type, int rank) {
+    FcTypeRef* plain = fcTrCopy(CC_, type);
+    const char* arg;
+    const char* name;
+    const char* spec;
+    plain->arrayRank = rank;
+    if (rank == 0) plain->nonNull = plain->mayUndef = false;
+    arg = MapTypeRef(cm, TypeArgText(cm, plain, cm->enclosingClass, NULL, 0));
+    if (!strchr(arg, '$')) return NULL;
+    name = type->lambdaSignature ? "lambda" : type->baseName;   /* (the message: "T (int)", "List (List<int>)") */
+    while (rank-- > 0) name = fcFmt(CC_, "%s[]", name);
+    spec = fcFmt(CC_, "%s" DT_DisplayEnd "@0@\x03%s", name, plain->arrayRank > 0 ? "any[]" : "");   /* (`T a[]` where `T` is `any`: still an array) */
+    if (plain->arrayRank == 0 && type->nonNull) spec = fcDtNonNullOf(CC_, spec);
+    else if (plain->arrayRank == 0 && type->mayUndef) spec = fcDtMayUndefOf(CC_, spec);
+    return fcFmt(CC_, "T%s\x11%s", arg, spec);
+}
 static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
     FcResolvedRef* r;
     void* known;
@@ -40664,9 +40682,11 @@ static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
     r = u->operand->kind == EK_IdentifierExpr ? (FcResolvedRef*)fcDictGet(cm->sh->refs, u->operand) : NULL;
     if (r && (r->kind == RR_Local || r->kind == RR_Global) && r->arrayRank > 0) {
         const char* text = NULL;
-        int code = r->arrayElem != NULL ? ClassArrayCode(cm, r->arrayElem, r->arrayRank, cm->enclosingClass, &text) : 0;
+        int code;
+        if (r->arrayElem != NULL && TypeNamesParam(cm, r->arrayElem, cm->enclosingClass)) return OpenPointedSpec(cm, r->arrayElem, r->arrayRank);
+        code = r->arrayElem != NULL ? ClassArrayCode(cm, r->arrayElem, r->arrayRank, cm->enclosingClass, &text) : 0;
         if (code == 0) { code = r->width; text = r->requiredUnit == NULL && r->arrayElem != NULL ? fcArrayUnitDemandOf(CC_, r->arrayElem) : r->requiredUnit; }
-        if ((code & 0x10000) == 0 || (r->arrayElem != NULL && TypeNamesParam(cm, r->arrayElem, cm->enclosingClass))) return NULL;
+        if ((code & 0x10000) == 0) return NULL;
         return text ? fcFmt(CC_, "[%d,%d,%s", code & 0xFF, (code >> 8) & 0xFF, text) : fcFmt(CC_, "[%d,%d", code & 0xFF, (code >> 8) & 0xFF);
     }
     if (cm->sh->rr->pointedTypes && fcDictTry(cm->sh->rr->pointedTypes, u, &known)) return fcFmt(CC_, "%d", FC_VALI(known));
@@ -40674,6 +40694,7 @@ static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
         const FcTypeRef* type = (const FcTypeRef*)known;
         const char* spec;
         if (type->arrayRank > 0 || type->pointerDepth > 0) return NULL;
+        if (TypeNamesParam(cm, type, cm->enclosingClass) && (spec = OpenPointedSpec(cm, type, 0)) != NULL) return spec;
         if (type->lambdaSignature != NULL && !type->lambdaSignature->isExpression && !type->lambdaSignature->isSelector) {   /* (as of a field) */
             const char* arg = TypeArgText(cm, type, cm->enclosingClass, NULL, 0);
             if (arg[0] == '!') arg++;
@@ -40681,7 +40702,7 @@ static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
             spec = fcStartsWith(arg, "lambda/") ? fcDtOfLambdaTArg(CC_, arg) : NULL;
             if (spec && type->nonNull) spec = fcDtNonNullOf(CC_, spec);
         }
-        else spec = TypeNamesParam(cm, type, cm->enclosingClass) ? NULL : DeclaredTypeOf(cm, type, cm->enclosingClass);
+        else spec = DeclaredTypeOf(cm, type, cm->enclosingClass);
         if (spec == NULL) return NULL;
         return fcFmt(CC_, "=%s", spec);
     }
@@ -47944,6 +47965,7 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, FgW
     const char* typeArg;
     const char* param;
     const char* unlessUndef;
+    const char* ifUndef;
     const char* fresh;
     int k;
     if (!afterText) afterText = "";
@@ -48020,14 +48042,15 @@ static const char* ClassGuard(FgGen* g, const char* value, const char* spec, FgW
     param = (const char*)fgSplit(g->c, parsed->display, ' ')->items[0];
     /* (`T` = `defined int[]`: an argument made for this call becomes it - a program that knows no such type argument has no check for it) */
     fresh = g->guardOwn && (g->definedTArgs || Modular) ? fcFmt(g->c, "if (!fitsTArgFresh(%s, tga, %s)) ", value, g->guardOwn) : "";
+    ifUndef = parsed->nonNull ? fcFmt(g->c, "%s.kind == K_Undefined || ", value) : "";   /* (`defined T`: whatever `T` is) */
     unlessUndef = parsed->mayUndef ? fcFmt(g->c, " && %s.kind != K_Undefined", value) : "";   /* (`undefined T`) */
     /* (a parameter or a variable of a type parameter whose type argument is a class: a destroyed object is the DestroyedException; a field or a return value
      * of it keeps and hands out what a generic container holds - an element destroyed after it went in passes, like in the VM's vmGuardDead) */
     if (!what.keeps || *fresh)
-        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else %sguardTArgFailed(%s, %s, tga, %s); } }%s }",
-            typeArg, unlessUndef, value, value, value, value, value, value, value, value, afterText, fresh, value, CString(g, param), what.c, *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
-    return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(!fitsTArg(&%s, tga))) { if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
-        typeArg, unlessUndef, value, value, value, value, value, afterText, value, CString(g, param), what.c, *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
+        return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(%s!fitsTArgLive(&%s, tga))) { if (%s.kind == K_Class && !leafAlive(%s)) destroyedError(%s); else if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else %sguardTArgFailed(%s, %s, tga, %s); } }%s }",
+            typeArg, unlessUndef, ifUndef, value, value, value, value, value, value, value, value, afterText, fresh, value, CString(g, param), what.c, *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
+    return fcFmt(g->c, "{ const TArg* tga = %s; if (tga%s) { if (FIRE_UNLIKELY(%s!fitsTArg(&%s, tga))) { if (!strcmp(targPlain(tga)->display, \"string\") && %s.kind != K_Undefined) { Value o_ = %s; %s = guardStr(%s);%s (void)o_; } else guardTArgFailed(%s, %s, tga, %s); } }%s }",
+        typeArg, unlessUndef, ifUndef, value, value, value, value, value, afterText, value, CString(g, param), what.c, *altCheck ? fcFmt(g->c, " else { %s }", altCheck) : "");
 }
 
 /* The C++ test of one condition of a declaration (or of a type argument) on `value`. */
@@ -51319,10 +51342,10 @@ static const char* PointedCheckFn(FgGen* g, const char* spec, const char* what) 
     uint64_t hash = 14695981039346656037ull;
     for (p = spec; *p; p++) hash = (hash ^ (unsigned char)*p) * 1099511628211ull;
     fn = fcFmt(g->c, "%spck_h%012llx", Px, (unsigned long long)(hash & 0xFFFFFFFFFFFFull));
-    if (*spec == '=') {
+    if (*spec == '=' || *spec == 'T') {   /* (`T`: the type argument made with the address, varPtrOpen) */
         FgOwner none;
         none.obj = NULL; none.value = NULL;
-        body = ClassGuard(g, "x", spec + 1, WhatText(g, what), none, NULL, "");
+        body = ClassGuard(g, "x", *spec == '=' ? spec + 1 : strchr(spec, '\x11') + 1, WhatText(g, what), none, *spec == '=' ? NULL : "((TArgs)d->ctx)", "");
     }
     else {
         char* end;
@@ -67075,7 +67098,10 @@ static FgStep StepCore4(FgSC* x) {
             if (Str(ins->a[0])[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3, the VM's GuardTopType) */
                 const char* spec = Str(ins->a[0]) + 1;
                 const char* s = S(d - 1);
-                if (*spec == '=' || *spec == '[')
+                if (*spec == 'T')
+                    ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr* made_; %s = varPtrOpen(%s, &made_, %s, %s); }", s, s, s, PointedCheckFn(g, spec, Str(ins->a[1])),
+                        TArgsExpr(g, f, fcStrN(g->c, spec + 1, (size_t)(strchr(spec, '\x11') - spec - 1)))));
+                else if (*spec == '=' || *spec == '[')
                     ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr d_ = {\"\", 0, 0, 0, 0, 0, {0}, 0, NULL, %s}; %s = fieldPtrV((void*)%s.p, &d_); }", s, PointedCheckFn(g, spec, Str(ins->a[1])), s, s));
                 else E("if (%s.kind == K_PtrVar) %s.reserved = %s;", s, s, spec);
                 return Next();

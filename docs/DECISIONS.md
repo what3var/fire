@@ -3614,5 +3614,9 @@ prüft bei Array- und Objektfeldern nicht, was er schreibt, obwohl SPEC 8.3 es v
 
 **Frage** (31.12.2026): Soll ich die fehlende Prüfung bei `unsafe`-Zeigern in VM und nativem Code nachrüsten?
 **Antwort des Besitzers, 31.12.2026** (wörtlich): **"Zeigerprüfung bauen"** Stand: umgesetzt (SPEC 8.3, Fälle 6974 bis 6976). Die Lücke war größer als gemeldet: geprüft wurden nur Zahlen, `bool`, `char` und Texte, und bei einem Objekt aus
-`any` nicht einmal die. Ein Zeiger auf ein Feld schreibt jetzt wie die Zuweisung `obj.x = v`, also auch mit Proben, Zugriffsrecht und Schutz eines Records. Mit behoben: `Reflect.Set` nahm für ein Feld `T xs[]` alles. Offen: eine lokale
-Variable, deren Typ einen Typparameter nennt (`T v`), prüft der Zeiger nicht.
+`any` nicht einmal die. Ein Zeiger auf ein Feld schreibt jetzt wie die Zuweisung `obj.x = v`, also auch mit Proben, Zugriffsrecht und Schutz eines Records. Mit behoben: `Reflect.Set` nahm für ein Feld `T xs[]` alles.
+
+**Frage** (31.12.2026): Eine lokale Variable, deren Typ einen Typparameter nennt (`T v`, `List<T> l`), prüft der Zeiger noch nicht. Soll ich diese letzte Lücke auch noch schließen?
+**Antwort des Besitzers, 31.12.2026** (wörtlich): **"Ja, schließ die Lücke bitte auch noch. Außerdem: Was ist mit der ersten zuweisung außerhalb des unsafe? v = "text" müsste doch auch schief gehen, wenn T ein int ist, oder?"** Stand:
+umgesetzt, der Zeiger merkt sich beim `&`, was `T` dort ist (Fall 6977). Die normale Zuweisung war schon geprüft: `v = "text"` ist ein Übersetzungsfehler (TC001), ein Wert aus `any` wirft zur Laufzeit. Dabei gefunden und behoben:
+`defined T` nahm im nativen Code `undefined` an, die VM warf (Fall 6978).

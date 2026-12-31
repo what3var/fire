@@ -512,7 +512,7 @@ Hat ein Package Natives, baut forge daraus für die VM eine Shared Library mit d
 
 Ein Zeiger ist ein Wert (`K_PtrVar`, `K_PtrField`, `K_PtrElem`, `K_PtrByte`) auf eine Variable, ein Feld oder ein Element. Ein Zeiger in ein Array trägt dessen Handle; Lesen und Schreiben prüfen Leben und Grenzen, in Performance nicht. Ein Zeiger auf eine lokale Variable, der ihre Funktion überlebt, zeigt ins Leere wie in C; in der VM lebt der Scope weiter.
 
-Was `*p = v` prüft, bringt der Zeiger mit. `&obj.x` in einem `unsafe`-Block (`fpc_<Name>`, `fieldPtrPut`) trägt den Setter des Felds: Schreiben ist dann dieselbe Zuweisung wie `obj.x = v`, mit Prüfung, Zugriffsrecht und Proben. `&v` einer Variablen mit Array-, Klassen-, Enum- oder Lambda-Typ trägt eine Prüffunktion je Typ (`pck_…`, `PointedCheckFn`), bei Zahlen genügt ein Code im Wert. Ein `ref`-Argument bekommt nichts davon; es nimmt nur eine Variable genau seines Typs. In der VM erledigen das `vmPtrPut` und `vmPtrCheck`. Fälle 6494, 6974 bis 6976.
+Was `*p = v` prüft, bringt der Zeiger mit. `&obj.x` in einem `unsafe`-Block (`fpc_<Name>`, `fieldPtrPut`) trägt den Setter des Felds: Schreiben ist dann dieselbe Zuweisung wie `obj.x = v`, mit Prüfung, Zugriffsrecht und Proben. `&v` einer Variablen mit Array-, Klassen-, Enum- oder Lambda-Typ trägt eine Prüffunktion je Typ (`pck_…`, `PointedCheckFn`), bei Zahlen genügt ein Code im Wert. Ein `ref`-Argument bekommt nichts davon; es nimmt nur eine Variable genau seines Typs. Nennt der Typ der Variablen einen Typparameter (`T v`, `T a[]`, `List<T> l`), entsteht beim `&` der ganze Typ als Typargument, und der Zeiger trägt es (`varPtrOpen`). In der VM erledigen das `vmPtrPut` und `vmPtrCheck`. Fälle 6494, 6974 bis 6977.
 
 ## Prüfen
 

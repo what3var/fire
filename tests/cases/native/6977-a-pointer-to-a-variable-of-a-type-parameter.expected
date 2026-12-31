@@ -1,0 +1,352 @@
+--- int 0
+T: stored
+T[]: The variable the pointer leads to is of type T[] (int[]), not Int.
+T[][]: The variable the pointer leads to is of type T[][] (int[][]), not Int.
+L<T>: The variable the pointer leads to is of type L (L<int>), not Int.
+L<T>[]: The variable the pointer leads to is of type L[] (L<int>[]), not Int.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<int>>), not Int.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<int>)), not Int.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not Int.
+defined T: stored
+undefined T: stored
+defined T[]: The variable the pointer leads to is of type T[] (defined int[]), not Int.
+lambda[]: The variable the pointer leads to is a lambda[] ((int lambda<int>)[]), not Int.
+lambda T: stored
+lambda L<T>: The variable the pointer leads to is of type L (L<int>), not Int.
+param T: stored
+A: stored
+L<B>: The variable the pointer leads to is of type L (L<string>), not Int.
+--- Q 0
+T: The variable the pointer leads to is of type T (Q), not Int.
+T[]: The variable the pointer leads to is of type T[] (Q[]), not Int.
+T[][]: The variable the pointer leads to is of type T[][] (Q[][]), not Int.
+L<T>: The variable the pointer leads to is of type L (L<Q>), not Int.
+L<T>[]: The variable the pointer leads to is of type L[] (L<Q>[]), not Int.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<Q>>), not Int.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<Q>)), not Int.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not Int.
+defined T: The variable the pointer leads to is of type T (Q), not Int.
+undefined T: The variable the pointer leads to is of type T (Q), not Int.
+defined T[]: The variable the pointer leads to is of type T[] (defined Q[]), not Int.
+lambda[]: The variable the pointer leads to is a lambda[] ((Q lambda<Q>)[]), not Int.
+--- any 0
+T: stored
+T[]: The variable the pointer leads to is of type T[], not Int.
+T[][]: The variable the pointer leads to is of type T[][], not Int.
+L<T>: The variable the pointer leads to is of type L (L<any>), not Int.
+L<T>[]: The variable the pointer leads to is of type L[] (L<any>[]), not Int.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<any>>), not Int.
+lambda<T>: The variable the pointer leads to is a lambda (lambda with 1 parameter(s)), not Int.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not Int.
+defined T: stored
+undefined T: stored
+defined T[]: The variable the pointer leads to is of type T[], not Int.
+lambda[]: The variable the pointer leads to is a lambda[] (lambda with 1 parameter(s)[]), not Int.
+--- int 1
+T: The variable the pointer leads to is of type T (int), not String.
+T[]: The variable the pointer leads to is of type T[] (int[]), not String.
+T[][]: The variable the pointer leads to is of type T[][] (int[][]), not String.
+L<T>: The variable the pointer leads to is of type L (L<int>), not String.
+L<T>[]: The variable the pointer leads to is of type L[] (L<int>[]), not String.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<int>>), not String.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<int>)), not String.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not String.
+defined T: The variable the pointer leads to is of type T (int), not String.
+undefined T: The variable the pointer leads to is of type T (int), not String.
+defined T[]: The variable the pointer leads to is of type T[] (defined int[]), not String.
+lambda[]: The variable the pointer leads to is a lambda[] ((int lambda<int>)[]), not String.
+lambda T: The variable the pointer leads to is of type T (int), not String.
+lambda L<T>: The variable the pointer leads to is of type L (L<int>), not String.
+param T: The variable the pointer leads to is of type T (int), not String.
+A: The variable the pointer leads to is of type A (int), not String.
+L<B>: The variable the pointer leads to is of type L (L<string>), not String.
+--- Q 1
+T: The variable the pointer leads to is of type T (Q), not String.
+T[]: The variable the pointer leads to is of type T[] (Q[]), not String.
+T[][]: The variable the pointer leads to is of type T[][] (Q[][]), not String.
+L<T>: The variable the pointer leads to is of type L (L<Q>), not String.
+L<T>[]: The variable the pointer leads to is of type L[] (L<Q>[]), not String.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<Q>>), not String.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<Q>)), not String.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not String.
+defined T: The variable the pointer leads to is of type T (Q), not String.
+undefined T: The variable the pointer leads to is of type T (Q), not String.
+defined T[]: The variable the pointer leads to is of type T[] (defined Q[]), not String.
+lambda[]: The variable the pointer leads to is a lambda[] ((Q lambda<Q>)[]), not String.
+--- any 1
+T: stored
+T[]: The variable the pointer leads to is of type T[], not String.
+T[][]: The variable the pointer leads to is of type T[][], not String.
+L<T>: The variable the pointer leads to is of type L (L<any>), not String.
+L<T>[]: The variable the pointer leads to is of type L[] (L<any>[]), not String.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<any>>), not String.
+lambda<T>: The variable the pointer leads to is a lambda (lambda with 1 parameter(s)), not String.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not String.
+defined T: stored
+undefined T: stored
+defined T[]: The variable the pointer leads to is of type T[], not String.
+lambda[]: The variable the pointer leads to is a lambda[] (lambda with 1 parameter(s)[]), not String.
+--- int 2
+T: stored
+T[]: stored
+T[][]: stored
+L<T>: stored
+L<T>[]: stored
+L<L<T>>: stored
+lambda<T>: stored
+T lambda<>: stored
+defined T: The variable the pointer leads to is of type T (int) and never undefined.
+undefined T: stored
+defined T[]: stored
+lambda[]: stored
+lambda T: stored
+lambda L<T>: stored
+param T: stored
+A: stored
+L<B>: stored
+--- Q 2
+T: stored
+T[]: stored
+T[][]: stored
+L<T>: stored
+L<T>[]: stored
+L<L<T>>: stored
+lambda<T>: stored
+T lambda<>: stored
+defined T: The variable the pointer leads to is of type T (Q) and never undefined.
+undefined T: stored
+defined T[]: stored
+lambda[]: stored
+--- any 2
+T: stored
+T[]: stored
+T[][]: stored
+L<T>: stored
+L<T>[]: stored
+L<L<T>>: stored
+lambda<T>: stored
+T lambda<>: stored
+defined T: The variable the pointer leads to is of type T and never undefined.
+undefined T: stored
+defined T[]: stored
+lambda[]: stored
+--- int 3
+T: The variable the pointer leads to is of type T (int), not Array.
+T[]: stored
+T[][]: The variable the pointer leads to is of type T[][] (int[][]), not Array.
+L<T>: The variable the pointer leads to is of type L (L<int>), not Array.
+L<T>[]: The variable the pointer leads to is of type L[] (L<int>[]), not Array.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<int>>), not Array.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<int>)), not Array.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not Array.
+defined T: The variable the pointer leads to is of type T (int), not Array.
+undefined T: The variable the pointer leads to is of type T (int), not Array.
+defined T[]: The variable the pointer leads to is of type T[] (defined int[]), not int[]: its elements may be undefined - 'copy x' makes a copy that becomes a defined array.
+lambda[]: The variable the pointer leads to is a lambda[] ((int lambda<int>)[]), not Array.
+lambda T: The variable the pointer leads to is of type T (int), not Array.
+lambda L<T>: The variable the pointer leads to is of type L (L<int>), not Array.
+param T: The variable the pointer leads to is of type T (int), not Array.
+A: The variable the pointer leads to is of type A (int), not Array.
+L<B>: The variable the pointer leads to is of type L (L<string>), not Array.
+--- Q 3
+T: The variable the pointer leads to is of type T (Q), not Array.
+T[]: The variable the pointer leads to is of type T[] (Q[]), not Array.
+T[][]: The variable the pointer leads to is of type T[][] (Q[][]), not Array.
+L<T>: The variable the pointer leads to is of type L (L<Q>), not Array.
+L<T>[]: The variable the pointer leads to is of type L[] (L<Q>[]), not Array.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<Q>>), not Array.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<Q>)), not Array.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not Array.
+defined T: The variable the pointer leads to is of type T (Q), not Array.
+undefined T: The variable the pointer leads to is of type T (Q), not Array.
+defined T[]: The variable the pointer leads to is of type T[] (defined Q[]), not int[].
+lambda[]: The variable the pointer leads to is a lambda[] ((Q lambda<Q>)[]), not Array.
+--- any 3
+T: stored
+T[]: stored
+T[][]: stored
+L<T>: The variable the pointer leads to is of type L (L<any>), not Array.
+L<T>[]: The variable the pointer leads to is of type L[] (L<any>[]), not Array.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<any>>), not Array.
+lambda<T>: The variable the pointer leads to is a lambda (lambda with 1 parameter(s)), not Array.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not Array.
+defined T: stored
+undefined T: stored
+defined T[]: stored
+lambda[]: The variable the pointer leads to is a lambda[] (lambda with 1 parameter(s)[]), not Array.
+--- int 4
+T: The variable the pointer leads to is of type T (int), not L.
+T[]: The variable the pointer leads to is of type T[] (int[]), not L.
+T[][]: The variable the pointer leads to is of type T[][] (int[][]), not L.
+L<T>: stored
+L<T>[]: The variable the pointer leads to is of type L[] (L<int>[]), not L.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<int>>), not L<int>.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<int>)), not L.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not L.
+defined T: The variable the pointer leads to is of type T (int), not L.
+undefined T: The variable the pointer leads to is of type T (int), not L.
+defined T[]: The variable the pointer leads to is of type T[] (defined int[]), not L.
+lambda[]: The variable the pointer leads to is a lambda[] ((int lambda<int>)[]), not L.
+lambda T: The variable the pointer leads to is of type T (int), not L.
+lambda L<T>: stored
+param T: The variable the pointer leads to is of type T (int), not L.
+A: The variable the pointer leads to is of type A (int), not L.
+L<B>: The variable the pointer leads to is of type L (L<string>), not L<int>.
+--- Q 4
+T: The variable the pointer leads to is of type T (Q), not L.
+T[]: The variable the pointer leads to is of type T[] (Q[]), not L.
+T[][]: The variable the pointer leads to is of type T[][] (Q[][]), not L.
+L<T>: The variable the pointer leads to is of type L (L<Q>), not L<int>.
+L<T>[]: The variable the pointer leads to is of type L[] (L<Q>[]), not L.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<Q>>), not L<int>.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<Q>)), not L.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not L.
+defined T: The variable the pointer leads to is of type T (Q), not L.
+undefined T: The variable the pointer leads to is of type T (Q), not L.
+defined T[]: The variable the pointer leads to is of type T[] (defined Q[]), not L.
+lambda[]: The variable the pointer leads to is a lambda[] ((Q lambda<Q>)[]), not L.
+--- any 4
+T: stored
+T[]: The variable the pointer leads to is of type T[], not L.
+T[][]: The variable the pointer leads to is of type T[][], not L.
+L<T>: The variable the pointer leads to is of type L (L<any>), not L<int>.
+L<T>[]: The variable the pointer leads to is of type L[] (L<any>[]), not L.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<any>>), not L<int>.
+lambda<T>: The variable the pointer leads to is a lambda (lambda with 1 parameter(s)), not L.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not L.
+defined T: stored
+undefined T: stored
+defined T[]: The variable the pointer leads to is of type T[], not L.
+lambda[]: The variable the pointer leads to is a lambda[] (lambda with 1 parameter(s)[]), not L.
+--- int 5
+T: The variable the pointer leads to is of type T (int), not L.
+T[]: The variable the pointer leads to is of type T[] (int[]), not L.
+T[][]: The variable the pointer leads to is of type T[][] (int[][]), not L.
+L<T>: The variable the pointer leads to is of type L (L<int>), not L<L<int>>.
+L<T>[]: The variable the pointer leads to is of type L[] (L<int>[]), not L.
+L<L<T>>: stored
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<int>)), not L.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not L.
+defined T: The variable the pointer leads to is of type T (int), not L.
+undefined T: The variable the pointer leads to is of type T (int), not L.
+defined T[]: The variable the pointer leads to is of type T[] (defined int[]), not L.
+lambda[]: The variable the pointer leads to is a lambda[] ((int lambda<int>)[]), not L.
+lambda T: The variable the pointer leads to is of type T (int), not L.
+lambda L<T>: The variable the pointer leads to is of type L (L<int>), not L<L<int>>.
+param T: The variable the pointer leads to is of type T (int), not L.
+A: The variable the pointer leads to is of type A (int), not L.
+L<B>: The variable the pointer leads to is of type L (L<string>), not L<L<int>>.
+--- Q 5
+T: The variable the pointer leads to is of type T (Q), not L.
+T[]: The variable the pointer leads to is of type T[] (Q[]), not L.
+T[][]: The variable the pointer leads to is of type T[][] (Q[][]), not L.
+L<T>: The variable the pointer leads to is of type L (L<Q>), not L<L<int>>.
+L<T>[]: The variable the pointer leads to is of type L[] (L<Q>[]), not L.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<Q>>), not L<L<int>>.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<Q>)), not L.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not L.
+defined T: The variable the pointer leads to is of type T (Q), not L.
+undefined T: The variable the pointer leads to is of type T (Q), not L.
+defined T[]: The variable the pointer leads to is of type T[] (defined Q[]), not L.
+lambda[]: The variable the pointer leads to is a lambda[] ((Q lambda<Q>)[]), not L.
+--- any 5
+T: stored
+T[]: The variable the pointer leads to is of type T[], not L.
+T[][]: The variable the pointer leads to is of type T[][], not L.
+L<T>: The variable the pointer leads to is of type L (L<any>), not L<L<int>>.
+L<T>[]: The variable the pointer leads to is of type L[] (L<any>[]), not L.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<any>>), not L<L<int>>.
+lambda<T>: The variable the pointer leads to is a lambda (lambda with 1 parameter(s)), not L.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not L.
+defined T: stored
+undefined T: stored
+defined T[]: The variable the pointer leads to is of type T[], not L.
+lambda[]: The variable the pointer leads to is a lambda[] (lambda with 1 parameter(s)[]), not L.
+--- int 6
+T: The variable the pointer leads to is of type T (int), not Lambda.
+T[]: The variable the pointer leads to is of type T[] (int[]), not Lambda.
+T[][]: The variable the pointer leads to is of type T[][] (int[][]), not Lambda.
+L<T>: The variable the pointer leads to is of type L (L<int>), not Lambda.
+L<T>[]: The variable the pointer leads to is of type L[] (L<int>[]), not Lambda.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<int>>), not Lambda.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<int>)), not Lambda.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not a lambda with other parameters or another result.
+defined T: The variable the pointer leads to is of type T (int), not Lambda.
+undefined T: The variable the pointer leads to is of type T (int), not Lambda.
+defined T[]: The variable the pointer leads to is of type T[] (defined int[]), not Lambda.
+lambda[]: The variable the pointer leads to is a lambda[] ((int lambda<int>)[]), not Lambda.
+lambda T: The variable the pointer leads to is of type T (int), not Lambda.
+lambda L<T>: The variable the pointer leads to is of type L (L<int>), not Lambda.
+param T: The variable the pointer leads to is of type T (int), not Lambda.
+A: The variable the pointer leads to is of type A (int), not Lambda.
+L<B>: The variable the pointer leads to is of type L (L<string>), not Lambda.
+--- Q 6
+T: The variable the pointer leads to is of type T (Q), not Lambda.
+T[]: The variable the pointer leads to is of type T[] (Q[]), not Lambda.
+T[][]: The variable the pointer leads to is of type T[][] (Q[][]), not Lambda.
+L<T>: The variable the pointer leads to is of type L (L<Q>), not Lambda.
+L<T>[]: The variable the pointer leads to is of type L[] (L<Q>[]), not Lambda.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<Q>>), not Lambda.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<Q>)), not Lambda.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not a lambda with other parameters or another result.
+defined T: The variable the pointer leads to is of type T (Q), not Lambda.
+undefined T: The variable the pointer leads to is of type T (Q), not Lambda.
+defined T[]: The variable the pointer leads to is of type T[] (defined Q[]), not Lambda.
+lambda[]: The variable the pointer leads to is a lambda[] ((Q lambda<Q>)[]), not Lambda.
+--- any 6
+T: stored
+T[]: The variable the pointer leads to is of type T[], not Lambda.
+T[][]: The variable the pointer leads to is of type T[][], not Lambda.
+L<T>: The variable the pointer leads to is of type L (L<any>), not Lambda.
+L<T>[]: The variable the pointer leads to is of type L[] (L<any>[]), not Lambda.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<any>>), not Lambda.
+lambda<T>: stored
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not a lambda with other parameters or another result.
+defined T: stored
+undefined T: stored
+defined T[]: The variable the pointer leads to is of type T[], not Lambda.
+lambda[]: The variable the pointer leads to is a lambda[] (lambda with 1 parameter(s)[]), not Lambda.
+--- int 7
+T: The variable the pointer leads to is of type T (int), not Lambda.
+T[]: The variable the pointer leads to is of type T[] (int[]), not Lambda.
+T[][]: The variable the pointer leads to is of type T[][] (int[][]), not Lambda.
+L<T>: The variable the pointer leads to is of type L (L<int>), not Lambda.
+L<T>[]: The variable the pointer leads to is of type L[] (L<int>[]), not Lambda.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<int>>), not Lambda.
+lambda<T>: stored
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not a lambda with other parameters or another result.
+defined T: The variable the pointer leads to is of type T (int), not Lambda.
+undefined T: The variable the pointer leads to is of type T (int), not Lambda.
+defined T[]: The variable the pointer leads to is of type T[] (defined int[]), not Lambda.
+lambda[]: The variable the pointer leads to is a lambda[] ((int lambda<int>)[]), not Lambda.
+lambda T: The variable the pointer leads to is of type T (int), not Lambda.
+lambda L<T>: The variable the pointer leads to is of type L (L<int>), not Lambda.
+param T: The variable the pointer leads to is of type T (int), not Lambda.
+A: The variable the pointer leads to is of type A (int), not Lambda.
+L<B>: The variable the pointer leads to is of type L (L<string>), not Lambda.
+--- Q 7
+T: The variable the pointer leads to is of type T (Q), not Lambda.
+T[]: The variable the pointer leads to is of type T[] (Q[]), not Lambda.
+T[][]: The variable the pointer leads to is of type T[][] (Q[][]), not Lambda.
+L<T>: The variable the pointer leads to is of type L (L<Q>), not Lambda.
+L<T>[]: The variable the pointer leads to is of type L[] (L<Q>[]), not Lambda.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<Q>>), not Lambda.
+lambda<T>: The variable the pointer leads to is a lambda ((undefined lambda<Q>)), not Lambda.
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not a lambda with other parameters or another result.
+defined T: The variable the pointer leads to is of type T (Q), not Lambda.
+undefined T: The variable the pointer leads to is of type T (Q), not Lambda.
+defined T[]: The variable the pointer leads to is of type T[] (defined Q[]), not Lambda.
+lambda[]: The variable the pointer leads to is a lambda[] ((Q lambda<Q>)[]), not Lambda.
+--- any 7
+T: stored
+T[]: The variable the pointer leads to is of type T[], not Lambda.
+T[][]: The variable the pointer leads to is of type T[][], not Lambda.
+L<T>: The variable the pointer leads to is of type L (L<any>), not Lambda.
+L<T>[]: The variable the pointer leads to is of type L[] (L<any>[]), not Lambda.
+L<L<T>>: The variable the pointer leads to is of type L (L<L<any>>), not Lambda.
+lambda<T>: stored
+T lambda<>: The variable the pointer leads to is a lambda with 0 parameter(s), not a lambda with other parameters or another result.
+defined T: stored
+undefined T: stored
+defined T[]: The variable the pointer leads to is of type T[], not Lambda.
+lambda[]: The variable the pointer leads to is a lambda[] (lambda with 1 parameter(s)[]), not Lambda.

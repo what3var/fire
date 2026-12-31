@@ -1536,7 +1536,10 @@ static FgStep StepCore4(FgSC* x) {
             if (Str(ins->a[0])[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3, the VM's GuardTopType) */
                 const char* spec = Str(ins->a[0]) + 1;
                 const char* s = S(d - 1);
-                if (*spec == '=' || *spec == '[')
+                if (*spec == 'T')
+                    ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr* made_; %s = varPtrOpen(%s, &made_, %s, %s); }", s, s, s, PointedCheckFn(g, spec, Str(ins->a[1])),
+                        TArgsExpr(g, f, fcStrN(g->c, spec + 1, (size_t)(strchr(spec, '\x11') - spec - 1)))));
+                else if (*spec == '=' || *spec == '[')
                     ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr d_ = {\"\", 0, 0, 0, 0, 0, {0}, 0, NULL, %s}; %s = fieldPtrV((void*)%s.p, &d_); }", s, PointedCheckFn(g, spec, Str(ins->a[1])), s, s));
                 else E("if (%s.kind == K_PtrVar) %s.reserved = %s;", s, s, spec);
                 return Next();

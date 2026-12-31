@@ -2144,13 +2144,14 @@ static bool vmFieldStore(Vm* vm, Value* x, const VmFieldInfo* fi, const char* na
 /* `*p = x` for a pointer made with `&` (SPEC 8.3): to a field - the assignment to it, with its checks and its probes ... */
 static bool vmReflWrite(Vm* vm, VmChunk* caller, Value obj, const char* name, Value value);
 static void vmPtrPut(const FireFieldPtr* d, Value obj, Value x) { (void)vmReflWrite(g_vmCur, (VmChunk*)d->ctx, obj, d->name, x); }
-/* ... to a variable: the check of its declaration - `=` and the type (as GuardLocalType), or `[` and the code, the rank and the text of an array type (as TypeArray). What a type
- * parameter stands for is not known any more where the pointer is used: such a type gets no mark (compiler2.c PointedSpec). */
+/* ... to a variable: the check of its declaration - `=` and the type (as GuardLocalType), `[` and the code, the rank and the text of an array type (as TypeArray), or `T`: the
+ * type argument `ctx` was made of the declaration when the address was taken (compiler2.c OpenPointedSpec) - and what the variable is declared as stands behind the \x11. */
 typedef struct VmVarPtr { FireFieldPtr d; const char* spec; } VmVarPtr;
 static bool vmPtrCheck(const FireFieldPtr* d, Value* x) {
     Vm* vm = g_vmCur;
     const char* spec = ((const VmVarPtr*)d)->spec;
     if (spec[1] == '=') return !vmGuardType(vm, x, spec + 2, Undef(), NULL, d->name, false);
+    if (spec[1] == 'T') return !vmGuardType(vm, x, strchr(spec, '\x11') + 1, Undef(), (TArgs)d->ctx, d->name, false);
     {
         char* end;
         uint32_t code = (uint32_t)strtoul(spec + 2, &end, 10), rank = (uint32_t)strtoul(end + 1, &end, 10);
@@ -2158,17 +2159,17 @@ static bool vmPtrCheck(const FireFieldPtr* d, Value* x) {
         return !g_unwind.active;
     }
 }
-static Value vmVarPtr(Vm* vm, Value p, const char* spec, const char* what) {
+static Value vmVarPtr(Vm* vm, Value p, const char* spec, TArgs ta, const char* what) {
     VmProgram* prog = vm->prog;
     VmVarPtr* d;
 #ifdef FIRE_NO_GIL
     fire_mutex_lock(&g_registryM);
 #endif
-    for (d = (VmVarPtr*)prog->varPtrs; d && d->spec != spec; d = (VmVarPtr*)d->d.next) { }
+    for (d = (VmVarPtr*)prog->varPtrs; d && (d->spec != spec || d->d.ctx != (const void*)ta); d = (VmVarPtr*)d->d.next) { }
     if (!d) {
         d = (VmVarPtr*)fire_calloc(1, sizeof *d);
         if (!d) outOfMemory();
-        d->d.name = what; d->d.check = vmPtrCheck; d->d.next = (FireFieldPtr*)prog->varPtrs; d->spec = spec;
+        d->d.name = what; d->d.check = vmPtrCheck; d->d.ctx = ta; d->d.next = (FireFieldPtr*)prog->varPtrs; d->spec = spec;
         prog->varPtrs = &d->d;
     }
 #ifdef FIRE_NO_GIL
@@ -4177,7 +4178,11 @@ static void vmRun(Vm* vm, int32_t base) {
             }
             if (spec && spec[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3) */
                 if (v && v->kind == K_PtrVar) {
-                    if (spec[1] == '=' || spec[1] == '[') *v = vmVarPtr(vm, *v, spec, what);
+                    if (spec[1] == 'T') {
+                        const char* e = strchr(spec, '\x11');
+                        *v = vmVarPtr(vm, *v, spec, vmTArgsOf(vm, fr, NULL, vmIntern(prog, spec + 2, (size_t)(e - spec - 2))), what);
+                    }
+                    else if (spec[1] == '=' || spec[1] == '[') *v = vmVarPtr(vm, *v, spec, NULL, what);
                     else v->reserved = (uint16_t)atoi(spec + 1);
                 }
                 break;

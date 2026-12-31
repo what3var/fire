@@ -2310,8 +2310,26 @@ static const char* TrustedText(FcComp* cm, FcExpr* e) {
     }
 }
 /* What the mark behind `&x` says of the declaration (FC_POINTED_SPEC): the code of a number or a string (typechecker2.c PointedCode), `[` with the code, the rank and the text of an
- * array type (as TypeArray), `=` with another type (as GuardLocalType); `0` for a field: its setter knows it. NULL: any value goes in - or the type names a type parameter, and
- * what that stands for is not known any more where the pointer is used. */
+ * array type (as TypeArray), `=` with another type (as GuardLocalType); `0` for a field: its setter knows it; `T` where the type names a type parameter: OpenPointedSpec. NULL: any
+ * value goes in. */
+/* `&v` of a `T v`, `T v[]`, `List<T> v`, `int lambda<T> v`: what `T` stands for is known here and not where the pointer is used. The mark is `T`, the whole type as a type
+ * argument (`$0@Box`, `[$0@Box`, `List<$0@>`: made when the address is taken, as for a lambda), `\x11` and the check of a declaration of that type argument. */
+static const char* OpenPointedSpec(FcComp* cm, const FcTypeRef* type, int rank) {
+    FcTypeRef* plain = fcTrCopy(CC_, type);
+    const char* arg;
+    const char* name;
+    const char* spec;
+    plain->arrayRank = rank;
+    if (rank == 0) plain->nonNull = plain->mayUndef = false;
+    arg = MapTypeRef(cm, TypeArgText(cm, plain, cm->enclosingClass, NULL, 0));
+    if (!strchr(arg, '$')) return NULL;
+    name = type->lambdaSignature ? "lambda" : type->baseName;   /* (the message: "T (int)", "List (List<int>)") */
+    while (rank-- > 0) name = fcFmt(CC_, "%s[]", name);
+    spec = fcFmt(CC_, "%s" DT_DisplayEnd "@0@\x03%s", name, plain->arrayRank > 0 ? "any[]" : "");   /* (`T a[]` where `T` is `any`: still an array) */
+    if (plain->arrayRank == 0 && type->nonNull) spec = fcDtNonNullOf(CC_, spec);
+    else if (plain->arrayRank == 0 && type->mayUndef) spec = fcDtMayUndefOf(CC_, spec);
+    return fcFmt(CC_, "T%s\x11%s", arg, spec);
+}
 static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
     FcResolvedRef* r;
     void* known;
@@ -2319,9 +2337,11 @@ static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
     r = u->operand->kind == EK_IdentifierExpr ? (FcResolvedRef*)fcDictGet(cm->sh->refs, u->operand) : NULL;
     if (r && (r->kind == RR_Local || r->kind == RR_Global) && r->arrayRank > 0) {
         const char* text = NULL;
-        int code = r->arrayElem != NULL ? ClassArrayCode(cm, r->arrayElem, r->arrayRank, cm->enclosingClass, &text) : 0;
+        int code;
+        if (r->arrayElem != NULL && TypeNamesParam(cm, r->arrayElem, cm->enclosingClass)) return OpenPointedSpec(cm, r->arrayElem, r->arrayRank);
+        code = r->arrayElem != NULL ? ClassArrayCode(cm, r->arrayElem, r->arrayRank, cm->enclosingClass, &text) : 0;
         if (code == 0) { code = r->width; text = r->requiredUnit == NULL && r->arrayElem != NULL ? fcArrayUnitDemandOf(CC_, r->arrayElem) : r->requiredUnit; }
-        if ((code & 0x10000) == 0 || (r->arrayElem != NULL && TypeNamesParam(cm, r->arrayElem, cm->enclosingClass))) return NULL;
+        if ((code & 0x10000) == 0) return NULL;
         return text ? fcFmt(CC_, "[%d,%d,%s", code & 0xFF, (code >> 8) & 0xFF, text) : fcFmt(CC_, "[%d,%d", code & 0xFF, (code >> 8) & 0xFF);
     }
     if (cm->sh->rr->pointedTypes && fcDictTry(cm->sh->rr->pointedTypes, u, &known)) return fcFmt(CC_, "%d", FC_VALI(known));
@@ -2329,6 +2349,7 @@ static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
         const FcTypeRef* type = (const FcTypeRef*)known;
         const char* spec;
         if (type->arrayRank > 0 || type->pointerDepth > 0) return NULL;
+        if (TypeNamesParam(cm, type, cm->enclosingClass) && (spec = OpenPointedSpec(cm, type, 0)) != NULL) return spec;
         if (type->lambdaSignature != NULL && !type->lambdaSignature->isExpression && !type->lambdaSignature->isSelector) {   /* (as of a field) */
             const char* arg = TypeArgText(cm, type, cm->enclosingClass, NULL, 0);
             if (arg[0] == '!') arg++;
@@ -2336,7 +2357,7 @@ static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
             spec = fcStartsWith(arg, "lambda/") ? fcDtOfLambdaTArg(CC_, arg) : NULL;
             if (spec && type->nonNull) spec = fcDtNonNullOf(CC_, spec);
         }
-        else spec = TypeNamesParam(cm, type, cm->enclosingClass) ? NULL : DeclaredTypeOf(cm, type, cm->enclosingClass);
+        else spec = DeclaredTypeOf(cm, type, cm->enclosingClass);
         if (spec == NULL) return NULL;
         return fcFmt(CC_, "=%s", spec);
     }

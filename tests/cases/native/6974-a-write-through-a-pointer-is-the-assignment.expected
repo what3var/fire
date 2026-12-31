@@ -36,4 +36,4 @@ global q: The variable the pointer leads to is of type Q, not Z.
 box: Field 'item' is of type T (int), not String.
 box items: An array is declared here, not String.
 box list: Field 'list' is of type List, not String.
-box local: stored
+box local: The variable the pointer leads to is of type T (int), not String.

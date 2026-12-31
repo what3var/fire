@@ -12673,6 +12673,25 @@ FIRE_COLD FIRE_FN Value fieldPtrPut(Value p, Value obj, FireFieldPtr** made, con
 #endif
     return fieldPtrV((void*)p.p, d);
 }
+/* `&v` of a variable whose type names a type parameter (`T v`, `List<T> l`): `targs`, what its type is where the address is taken (interned); `check` finds it in `ctx` */
+FIRE_COLD FIRE_FN Value varPtrOpen(Value p, FireFieldPtr** made, bool (*check)(const FireFieldPtr* d, Value* x), TArgs targs) {
+    FireFieldPtr* d;
+    if (p.kind != K_PtrVar) return p;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_registryM);
+#endif
+    for (d = *made; d && d->ctx != (const void*)targs; d = d->next) { }
+    if (!d) {
+        d = (FireFieldPtr*)fire_calloc(1, sizeof *d);
+        if (!d) outOfMemory();
+        d->name = ""; d->check = check; d->ctx = (const void*)targs; d->next = *made;
+        *made = d;
+    }
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_registryM);
+#endif
+    return fieldPtrV((void*)p.p, d);
+}
 /* `*p = v`: the storage holds a count of what it holds now. */
 FIRE_FN void ptrWrite(Value p, Value v) {
     Value err = Undef(), old;   /* (see ptrRead) */

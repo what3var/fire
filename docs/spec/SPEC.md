@@ -3070,8 +3070,8 @@ the bounds are exact in the VM and in the native backend alike. **What is writte
 `&` was taken of, also through `any` (`any p = &i; *p = "x"`: `The variable the pointer leads to is an int, not String.`): converted into its kind and its unit, a number
 that does not fit its width is the `OverflowException`, `undefined` for a `defined` one the `ArgumentException`; an array, an object, an enum value or a lambda of another
 type too (`any p = &this.ys; *p = "text"` for an `int ys[]`). A write to a field is the assignment `obj.x = v`: its probes run, a private field takes it only from
-code that may write it, and the field of a finished record refuses it. Only a local variable whose type names a type parameter (`T v`, `List<T> l`) is not checked - a field
-of such a type is. Who owns the value does not change: an object made for the write belongs to where it was made (SPEC 6). An `extern` function gets the
+code that may write it, and the field of a finished record refuses it. In generic code the type arguments count that hold where the
+address is taken (`T v`, `T a[]`, `List<T> l`). Who owns the value does not change: an object made for the write belongs to where it was made (SPEC 6). An `extern` function gets the
 address of the value the pointer points to; what it writes there is stored back when it returns.
 
 ### 8.4 Arrays
