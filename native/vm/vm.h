@@ -150,6 +150,7 @@ typedef struct VmFieldInfo {
     const char* typeText;
     VmAttr* attrs;             /* its attributes (NULL: none) */
     uint32_t nattrs;
+    struct FireFieldPtr* putPtrs;   /* `&obj.x` in an `unsafe` block: how it is written (vmPtrPut) */
     void* fieldPtr;            /* `&obj.n` of a field declared `defined`: its FireFieldPtr (made on first use) */
     /* a store whose place in the code knows the field (vm_run.c, vmFieldFits): its index in an object + 1, and its unit and its type as they are looked up (0, NULL: not used yet) */
     uint32_t index;
@@ -215,6 +216,7 @@ typedef struct VmThisReads VmThisReads;
 typedef struct VmUnitDecl { const char* converter; const char* ulconverter; } VmUnitDecl;
 
 struct VmProgram {
+    struct FireFieldPtr* varPtrs;   /* `&x` of variables with a type: the checks of what is written through the pointer (vmVarPtr) */
     FbArena arena;
     FbInterns interns;
     const char** names;     /* the table of names of the file, interned */

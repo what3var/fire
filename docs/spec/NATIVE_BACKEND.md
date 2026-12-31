@@ -124,7 +124,7 @@ Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try` und De
 * Private Methoden haben keinen, außer ihren Fassungen für Typargumente (`Add<int>`): die ruft, wer die allgemeine Methode ruft.
 * Wo eine Methode überschrieben sein kann, läuft der Aufruf weiter durch `OpenCall` mit Values.
 
-**Private Felder in einer Bibliothek** haben ihren deklarierten Typ. Bei `protected` und `public` weiß die Bibliothek nicht, was der Code einer abgeleiteten Klasse über eine Adresse speichert. Private Felder erreicht sonst nur `class extends` aus einem anderen Modul, und dort prüft allein ein Zeiger aus `unsafe` nicht, was er in ein Array- oder Objektfeld schreibt. Nimmt das Programm mit `&` die Adresse eines Felds dieses Namens, steht das im Hash der Schnittstelle, und die Bibliothek wird ohne die Annahme gebaut (`PrivateField`; Fall `linkage/numbers-across-modules`).
+**Private Felder in einer Bibliothek** haben ihren deklarierten Typ. Bei `protected` und `public` weiß die Bibliothek nicht, was der Code einer abgeleiteten Klasse über eine Adresse speichert. Private Felder erreicht sonst nur `class extends` aus einem anderen Modul, und dort prüft jeder Weg: die Zuweisung, `ref` (nur eine Variable genau dieses Typs) und ein Zeiger aus `unsafe` (er schreibt durch den Setter; Fall `linkage/numbers-across-modules`).
 
 ### Kopien für Zahlen
 
@@ -480,7 +480,7 @@ Felder mit Layout, Members, Exporte, Bedarf; dazu ihr Hash `Abi`). Sie wird zule
 Ein fire-Plugin ist ein Modul, das für sich gebaut (`--linkage plugin`) und von einem laufenden Programm geladen wird. Der Bau schreibt die Shared Library und daneben `<name>.fireplugin`, den Bytecode für die VM. Die Sicht des Benutzers: [Native code](../language/18-native-code.md); wem was gehört und das Entladen: [PLUGINS.md](PLUGINS.md); die VM: [VM_C.md](VM_C.md#plugins).
 
 * **Das Programm** muss mit `shared` gebaut sein. Es ist dann eine offene Welt: jede Klasse der Bibliotheken hat ihren Deskriptor, nichts wird ohne Prüfung direkt gerufen. Neben ihm liegt `<programm>.firehost` mit Schaltern und Schnittstellen; `--host <programm>` baut ein Plugin dafür.
-* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 12), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
+* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 13), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
   Initialisierer. Jeder Fehler ist ein Text in einer `LibraryException`.
 * **Einheiten** werden nach Namen und Faktor verglichen; eine neue Dimension braucht einen freien Platz (`FIRE_NDIMS` ist mit Modulen 16).
 * **`class extends`** in einem Plugin darf Methoden und Properties mit Rumpf hinzufügen, keine Felder: die Objekte legt das Programm an, ohne Platz dafür. Fügt ein zweites Plugin dieselbe Methode hinzu, lädt es nicht.
@@ -511,6 +511,8 @@ Hat ein Package Natives, baut forge daraus für die VM eine Shared Library mit d
 ## Zeiger (`unsafe`)
 
 Ein Zeiger ist ein Wert (`K_PtrVar`, `K_PtrField`, `K_PtrElem`, `K_PtrByte`) auf eine Variable, ein Feld oder ein Element. Ein Zeiger in ein Array trägt dessen Handle; Lesen und Schreiben prüfen Leben und Grenzen, in Performance nicht. Ein Zeiger auf eine lokale Variable, der ihre Funktion überlebt, zeigt ins Leere wie in C; in der VM lebt der Scope weiter.
+
+Was `*p = v` prüft, bringt der Zeiger mit. `&obj.x` in einem `unsafe`-Block (`fpc_<Name>`, `fieldPtrPut`) trägt den Setter des Felds: Schreiben ist dann dieselbe Zuweisung wie `obj.x = v`, mit Prüfung, Zugriffsrecht und Proben. `&v` einer Variablen mit Array-, Klassen-, Enum- oder Lambda-Typ trägt eine Prüffunktion je Typ (`pck_…`, `PointedCheckFn`), bei Zahlen genügt ein Code im Wert. Ein `ref`-Argument bekommt nichts davon; es nimmt nur eine Variable genau seines Typs. In der VM erledigen das `vmPtrPut` und `vmPtrCheck`. Fälle 6494, 6974 bis 6976.
 
 ## Prüfen
 

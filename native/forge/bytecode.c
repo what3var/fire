@@ -773,8 +773,6 @@ typedef struct FcCompiled {
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
     bool typesHold;           /* the static types of its chunks (typeNotes) were made: they are proofs. An `e.resume()` leaves the statement that threw (SPEC 7.5): what
                                * is read behind it has a value of its type; a field has one type in a class and those derived from it (TC041) */
-    FcList* unsafeAddresses;  /* the names of the fields whose address `&x.name` takes in an `unsafe` block (NULL: none); only for the native
-                               * generator, never written into a program file: through such a pointer code can store what the declaration of the field refuses */
     bool usesResume;          /* it has a `e.resume()` or a `e.CanResume`: its chunks have their places (ResumeAt, SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;

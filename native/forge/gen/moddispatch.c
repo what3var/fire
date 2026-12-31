@@ -561,6 +561,7 @@ static const char* ModFieldHelpers(FgGen* g, const char* name) {
     fcBufFmt(&sb, "static inline Value %s(Value v, OwnList* list, uint32_t caller) { %sreturn fireFieldGet(&%s, %s, v, list, caller); }\n", FieldFn(g, "gf", name), lengthCode, desc, base);
     fcBufFmt(&sb, "static inline void %s(Value v, Value x, OwnList* list, uint32_t caller) { fireFieldSet(&%s, %s, v, x, list, caller); }\n", FieldFn(g, "sf", name), desc, base);
     if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value %s(Value v) { return fireFieldPtrOf(&%s, %s, v); }\n", FieldFn(g, "fp", name), desc, base);
+    fcBufStr(&sb, FieldPutHelper(g, name));
     return fcBufDone(g->c, &sb);
 }
 
@@ -571,6 +572,7 @@ static const char* ModFieldPrototypes(FgGen* g, const char* name) {
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value %s(Value v, OwnList* list, uint32_t caller);\n", FieldFn(g, "gf", name));
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline void %s(Value v, Value x, OwnList* list, uint32_t caller);\n", FieldFn(g, "sf", name));
     if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value %s(Value v);\n", FieldFn(g, "fp", name));
+    fcBufStr(&sb, FieldPutPrototype(g, name));
     return fcBufDone(g->c, &sb);
 }
 
@@ -745,7 +747,7 @@ static int fgCmpUtf8Items(const void* a, const void* b) { return strcmp(*(const 
 static void fgSortTableMethods(FcList* l) { if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgCmpTableMethod); }
 
 /* FireField.buffer: 1 a `byte f[]`, 2 a `word f[]` (what is written by name becomes such a buffer first) */
-static int FieldBufferOf(const FcRtClass* rc, const char* name) { int kind = BufferFieldOf(rc, name); return kind == 0 ? 0 : kind == BufWords ? 2 : 1; }
+static int FieldBufferOf(const FcRtClass* rc, const char* name) { int kind = BufferFieldOf(rc, name); return kind == 0 ? fgFieldArrayOfParam(rc, name) ? 3 : 0 : kind == BufWords ? 2 : 1; }
 /* The slot of a field for the member tables of the modules (FireField.index): -1 for a packed one (its module's helpers read it). */
 static int TableSlotOf(FgGen* g, const FcRtClass* rc, const char* name) {
     int index = fgFieldIndexOf(g, rc, name), slot, half;
@@ -1040,6 +1042,7 @@ static const char* ModularHelpers(FgGen* g) {
     ovTests = OverloadClassFunctions(g, true);
     isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
     for (i = 0; i < isOfTypes->count; i++) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static bool %s(Value v);\n", IsOfFn(g, (const char*)isOfTypes->items[i]));
+    PointedChecks(g, &sb, false);
     fcBufStr(&sb, targTables);
     for (i = 0; i < fieldNames->count; i++) fcBufStr(&sb, ModFieldPrototypes(g, (const char*)fieldNames->items[i]));
     for (i = 0; i < dispatchNames->count; i++) {
@@ -1064,6 +1067,7 @@ static const char* ModularHelpers(FgGen* g) {
     fcBufStr(&sb, OpenCallPrototypes(g));
     fcBufStr(&sb, ovTests);
     fcBufStr(&sb, foreachCode);
+    PointedChecks(g, &sb, true);
     FC_DICT_EACH(g->fieldChecks, e)
         fcBufFmt(&sb, "static Value %s(Value x, Obj* o, const char* what) { (void)o; (void)what; %s return x; }\n", (const char*)e->key, (const char*)e->value);
     for (i = 0; i < fieldCode->count; i++) if (*(const char*)fieldCode->items[i]) fcBufFmt(&sb, "%s\n", (const char*)fieldCode->items[i]);

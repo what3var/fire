@@ -1,0 +1,67 @@
+class Z { public int v = 1 }
+class Q { public int a = 1 }
+enum Col { Red, Green }
+interface IShape { int Area() }
+class Box<T> {
+    private T item
+    private T items[]
+    private List<T> list
+    public undefined Put(any x) { unsafe { any p = &this.item; *p = x } }
+    public undefined PutAll(any x) { unsafe { any p = &this.items; *p = x } }
+    public undefined PutList(any x) { unsafe { any p = &this.list; *p = x } }
+    public undefined Local(any x) { T v; unsafe { any p = &v; *p = x } }
+}
+class T1 {
+    public int n = 1
+    public int[8] small = 1
+    public string s = "abc"
+    public defined string ds = "abc"
+    public int xs[] = [1, 2]
+    public defined int ys[] = [1, 2]
+    public Q q = new Q()
+    public defined Q dq = new Q()
+    public Q qs[] = [new Q()]
+    public Col c = Col.Red
+    public IShape shape
+    public List<int> list = new List<int>()
+    public int lambda<int> f = (int x) => x
+    public float:m len = 2m
+    public byte buf[] = [1, 2]
+    public any free = 1
+}
+class Run {
+    public static undefined Go(string what, any p, any x) {
+        try { unsafe { *p = x } print(what + ": stored") } catch (e) { print(what + ": " + e.Message) }
+    }
+    public static undefined Fields(any t) {
+        unsafe {
+            Run.Go("n", &t.n, "x"); Run.Go("small", &t.small, 300); Run.Go("s", &t.s, 5); Run.Go("ds", &t.ds, undefined); Run.Go("xs", &t.xs, "text"); Run.Go("ys", &t.ys, "text")
+            Run.Go("q", &t.q, new Z()); Run.Go("dq", &t.dq, undefined); Run.Go("qs", &t.qs, "text"); Run.Go("c", &t.c, "x"); Run.Go("shape", &t.shape, new Q())
+            Run.Go("list", &t.list, new Q()); Run.Go("f", &t.f, 5); Run.Go("len", &t.len, 3s); Run.Go("buf", &t.buf, "x"); Run.Go("free", &t.free, "x")
+            Run.Go("xs2", &t.xs, [1.5, 2.5]); Run.Go("xs3", &t.xs, undefined); Run.Go("q3", &t.q, undefined)
+        }
+    }
+    public static undefined Locals() {
+        int n = 1; int xs[] = [1, 2]; defined int ys[] = [1, 2]; Q q = new Q(); string s = "a"; List<int> l = new List<int>(); defined Q dq = new Q(); Col c = Col.Red
+        int lambda<int> f = (int x) => x
+        unsafe {
+            Run.Go("local n", &n, "x"); Run.Go("local xs", &xs, "text"); Run.Go("local ys", &ys, "text"); Run.Go("local q", &q, new Z()); Run.Go("local s", &s, 5)
+            Run.Go("local l", &l, new Q()); Run.Go("local dq", &dq, undefined); Run.Go("local c", &c, "x"); Run.Go("local f", &f, 5)
+        }
+    }
+}
+var t = new T1()
+unsafe {
+    Run.Go("typed n", &t.n, "x"); Run.Go("typed small", &t.small, 300); Run.Go("typed s", &t.s, 5); Run.Go("typed xs", &t.xs, "text"); Run.Go("typed q", &t.q, new Z())
+}
+Run.Fields(new T1())
+Run.Locals()
+int gx[] = [1, 2]
+Q gq = new Q()
+unsafe { Run.Go("global xs", &gx, "text"); Run.Go("global q", &gq, new Z()) }
+var b = new Box<int>()
+try { b.Put("x"); print("box: stored") } catch (e) { print("box: " + e.Message) }
+try { b.PutAll("x"); print("box items: stored") } catch (e) { print("box items: " + e.Message) }
+try { b.PutList("x"); print("box list: stored") } catch (e) { print("box list: " + e.Message) }
+try { b.Local("x"); print("box local: stored") } catch (e) { print("box local: " + e.Message) }
+//# name: `*p = v` through a pointer made with & is checked like the assignment: fields, also of an object through any, and variables of every type

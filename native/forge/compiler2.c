@@ -2309,15 +2309,48 @@ static const char* TrustedText(FcComp* cm, FcExpr* e) {
         default: return NULL;
     }
 }
+/* What the mark behind `&x` says of the declaration (FC_POINTED_SPEC): the code of a number or a string (typechecker2.c PointedCode), `[` with the code, the rank and the text of an
+ * array type (as TypeArray), `=` with another type (as GuardLocalType); `0` for a field: its setter knows it. NULL: any value goes in - or the type names a type parameter, and
+ * what that stands for is not known any more where the pointer is used. */
+static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
+    FcResolvedRef* r;
+    void* known;
+    if (u->operand->kind == EK_MemberExpr) return "0";
+    r = u->operand->kind == EK_IdentifierExpr ? (FcResolvedRef*)fcDictGet(cm->sh->refs, u->operand) : NULL;
+    if (r && (r->kind == RR_Local || r->kind == RR_Global) && r->arrayRank > 0) {
+        const char* text = NULL;
+        int code = r->arrayElem != NULL ? ClassArrayCode(cm, r->arrayElem, r->arrayRank, cm->enclosingClass, &text) : 0;
+        if (code == 0) { code = r->width; text = r->requiredUnit == NULL && r->arrayElem != NULL ? fcArrayUnitDemandOf(CC_, r->arrayElem) : r->requiredUnit; }
+        if ((code & 0x10000) == 0 || (r->arrayElem != NULL && TypeNamesParam(cm, r->arrayElem, cm->enclosingClass))) return NULL;
+        return text ? fcFmt(CC_, "[%d,%d,%s", code & 0xFF, (code >> 8) & 0xFF, text) : fcFmt(CC_, "[%d,%d", code & 0xFF, (code >> 8) & 0xFF);
+    }
+    if (cm->sh->rr->pointedTypes && fcDictTry(cm->sh->rr->pointedTypes, u, &known)) return fcFmt(CC_, "%d", FC_VALI(known));
+    if (cm->sh->rr->pointedRefs && fcDictTry(cm->sh->rr->pointedRefs, u, &known)) {
+        const FcTypeRef* type = (const FcTypeRef*)known;
+        const char* spec;
+        if (type->arrayRank > 0 || type->pointerDepth > 0) return NULL;
+        if (type->lambdaSignature != NULL && !type->lambdaSignature->isExpression && !type->lambdaSignature->isSelector) {   /* (as of a field) */
+            const char* arg = TypeArgText(cm, type, cm->enclosingClass, NULL, 0);
+            if (arg[0] == '!') arg++;
+            if (strchr(arg, '$')) arg = fcFmt(CC_, "lambda/%d", atoi(arg + 7));   /* (a type parameter in it: the number of its parameters) */
+            spec = fcStartsWith(arg, "lambda/") ? fcDtOfLambdaTArg(CC_, arg) : NULL;
+            if (spec && type->nonNull) spec = fcDtNonNullOf(CC_, spec);
+        }
+        else spec = TypeNamesParam(cm, type, cm->enclosingClass) ? NULL : DeclaredTypeOf(cm, type, cm->enclosingClass);
+        if (spec == NULL) return NULL;
+        return fcFmt(CC_, "=%s", spec);
+    }
+    return NULL;
+}
 static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     if (u->op == UOP_AddressOf) {
-        void* code;
+        const char* spec = PointedSpec(cm, u);
         CompileAddressOf(cm, u->operand);
-        if (cm->sh->rr->pointedTypes && fcDictTry(cm->sh->rr->pointedTypes, u, &code)) {   /* (the pointer knows what the variable is declared as: a write through it is checked) */
-            fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
+        if (spec) {   /* (the pointer knows what the variable is declared as: a write through it is checked) */
+            fcChunkUseFeature(CH_, spec[0] >= '1' && spec[0] <= '9' ? FC_LEVEL_NativeResults : FC_LEVEL_PointedTypes);   /* (a number alone is as old as that mark) */
             E_op(cm, OP_GuardTopType);
-            E_u16(cm, E_str(cm, fcFmt(CC_, "%s%d", FC_POINTED_SPEC, FC_VALI(code))));
-            E_u16(cm, E_str(cm, ""));
+            E_u16(cm, E_str(cm, fcFmt(CC_, "%s%s", FC_POINTED_SPEC, spec)));
+            E_u16(cm, E_str(cm, "The variable the pointer leads to"));
         }
         return;
     }
@@ -2367,8 +2400,6 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
         CompileExpr(cm, ((FcMemberExpr*)operand)->target);
         E_op(cm, OP_AddressOfField);
         E_u16(cm, E_str(cm, ((FcMemberExpr*)operand)->name));
-        if (!cm->sh->unsafeAddresses) cm->sh->unsafeAddresses = fcListNew(CC_);
-        fcListAdd(CC_, cm->sh->unsafeAddresses, (void*)((FcMemberExpr*)operand)->name);
         return;
     }
     fcCompNotSupported(cm, "'&' can only be applied to variables or object fields (not a valid address target).");

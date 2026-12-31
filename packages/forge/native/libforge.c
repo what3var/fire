@@ -13371,6 +13371,7 @@ typedef struct FcResolveResult {
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */
     FcDict* treeTypes;             /* ExpressionTrees.Types */
     FcDict* treeToCompiled;        /* ExpressionTrees.ToCompiled */
+    FcDict* pointedRefs;           /* ... -> FcTypeRef*: the type of the declaration, for one that is no number, bool, char or string */
     FcDict* pointedTypes;          /* FcUnaryExpr* (`&x`) -> FC_VALI: what the variable or field is declared as (FC_POINTED_SPEC, typechecker2.c PointedCode) */
     FcDict* leadStmts;             /* FcConstructorDecl* -> FC_IVAL(n): its first n statements give the `defined` objects of the class their value - they run before the base class's
                                     * constructor (SettleDefinedObjects) */
@@ -25020,6 +25021,12 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
         int code = PointedCode(u->operand->kind == EK_IdentifierExpr ? Lookup(t, ((FcIdentifierExpr*)u->operand)->name) : operand);
         if (code && u->operand->kind == EK_IdentifierExpr && Lookup(t, ((FcIdentifierExpr*)u->operand)->name)->nul == NUL_Defined) code |= 0x100;
         if (code) fcDictPut(t->rr->pointedTypes, u, FC_IVAL(code));
+        else if (u->operand->kind == EK_IdentifierExpr) {
+            FcTypeRef* declared = LocalType(t, ((FcIdentifierExpr*)u->operand)->name);
+            const FcST* type = Lookup(t, ((FcIdentifierExpr*)u->operand)->name);
+            if (declared == NULL && type->kind == STK_Lambda && (declared = StTypeRef(t, type, 0)) != NULL) declared->nonNull = type->nul == NUL_Defined;
+            if (declared != NULL) fcDictPut(t->rr->pointedRefs, u, declared);
+        }
     }
     if (u->op == UOP_Dereference && NeverKind(operand, true))
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);
@@ -31097,6 +31104,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->methodTypeArgs) resolved->methodTypeArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->localGuards) resolved->localGuards = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->pointedTypes) resolved->pointedTypes = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->pointedRefs) resolved->pointedRefs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->earlyFields) resolved->earlyFields = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->foreachRaw) resolved->foreachRaw = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
@@ -32801,6 +32809,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33117,6 +33126,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33240,6 +33250,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33357,6 +33368,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33479,6 +33491,7 @@ FIRE_FEATURE(LongLiterals, 19, "an array literal with more than 4096 values is m
 FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the flag 6 of the program file, behind the widths a byte - 32 or 64, the bits of a length where they are more than those of the `int`")
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
+FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - or `=` and the text of a declared type")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -34236,8 +34249,6 @@ typedef struct FcCompiled {
                                * parameter, separated by '\x06' ("+\x05IEnumerable<$0>"); NULL: none (flag 32 of the program file) */
     bool typesHold;           /* the static types of its chunks (typeNotes) were made: they are proofs. An `e.resume()` leaves the statement that threw (SPEC 7.5): what
                                * is read behind it has a value of its type; a field has one type in a class and those derived from it (TC041) */
-    FcList* unsafeAddresses;  /* the names of the fields whose address `&x.name` takes in an `unsafe` block (NULL: none); only for the native
-                               * generator, never written into a program file: through such a pointer code can store what the declaration of the field refuses */
     bool usesResume;          /* it has a `e.resume()` or a `e.CanResume`: its chunks have their places (ResumeAt, SPEC 7.5) */
     int featureLevel;         /* the feature level of a program read from a file (its header); 0: compiled here - its chunks say it (programfile.c) */
 } FcCompiled;
@@ -34310,7 +34321,6 @@ typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class 
 
 typedef struct FcCompShared {
     FcCtx* c;
-    FcList* unsafeAddresses;   /* FcCompiled.unsafeAddresses */
     FcResolveResult* rr;
     FcDict* refs;
     FcNatives* natives;
@@ -35480,7 +35490,6 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         }
     compiled->typesHold = rr->typeNotes != NULL;
     compiled->usesResume = rr->resumeTypes != NULL;
-    compiled->unsafeAddresses = compiler->sh->unsafeAddresses;
     return compiled;
 }
 
@@ -40645,15 +40654,48 @@ static const char* TrustedText(FcComp* cm, FcExpr* e) {
         default: return NULL;
     }
 }
+/* What the mark behind `&x` says of the declaration (FC_POINTED_SPEC): the code of a number or a string (typechecker2.c PointedCode), `[` with the code, the rank and the text of an
+ * array type (as TypeArray), `=` with another type (as GuardLocalType); `0` for a field: its setter knows it. NULL: any value goes in - or the type names a type parameter, and
+ * what that stands for is not known any more where the pointer is used. */
+static const char* PointedSpec(FcComp* cm, FcUnaryExpr* u) {
+    FcResolvedRef* r;
+    void* known;
+    if (u->operand->kind == EK_MemberExpr) return "0";
+    r = u->operand->kind == EK_IdentifierExpr ? (FcResolvedRef*)fcDictGet(cm->sh->refs, u->operand) : NULL;
+    if (r && (r->kind == RR_Local || r->kind == RR_Global) && r->arrayRank > 0) {
+        const char* text = NULL;
+        int code = r->arrayElem != NULL ? ClassArrayCode(cm, r->arrayElem, r->arrayRank, cm->enclosingClass, &text) : 0;
+        if (code == 0) { code = r->width; text = r->requiredUnit == NULL && r->arrayElem != NULL ? fcArrayUnitDemandOf(CC_, r->arrayElem) : r->requiredUnit; }
+        if ((code & 0x10000) == 0 || (r->arrayElem != NULL && TypeNamesParam(cm, r->arrayElem, cm->enclosingClass))) return NULL;
+        return text ? fcFmt(CC_, "[%d,%d,%s", code & 0xFF, (code >> 8) & 0xFF, text) : fcFmt(CC_, "[%d,%d", code & 0xFF, (code >> 8) & 0xFF);
+    }
+    if (cm->sh->rr->pointedTypes && fcDictTry(cm->sh->rr->pointedTypes, u, &known)) return fcFmt(CC_, "%d", FC_VALI(known));
+    if (cm->sh->rr->pointedRefs && fcDictTry(cm->sh->rr->pointedRefs, u, &known)) {
+        const FcTypeRef* type = (const FcTypeRef*)known;
+        const char* spec;
+        if (type->arrayRank > 0 || type->pointerDepth > 0) return NULL;
+        if (type->lambdaSignature != NULL && !type->lambdaSignature->isExpression && !type->lambdaSignature->isSelector) {   /* (as of a field) */
+            const char* arg = TypeArgText(cm, type, cm->enclosingClass, NULL, 0);
+            if (arg[0] == '!') arg++;
+            if (strchr(arg, '$')) arg = fcFmt(CC_, "lambda/%d", atoi(arg + 7));   /* (a type parameter in it: the number of its parameters) */
+            spec = fcStartsWith(arg, "lambda/") ? fcDtOfLambdaTArg(CC_, arg) : NULL;
+            if (spec && type->nonNull) spec = fcDtNonNullOf(CC_, spec);
+        }
+        else spec = TypeNamesParam(cm, type, cm->enclosingClass) ? NULL : DeclaredTypeOf(cm, type, cm->enclosingClass);
+        if (spec == NULL) return NULL;
+        return fcFmt(CC_, "=%s", spec);
+    }
+    return NULL;
+}
 static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     if (u->op == UOP_AddressOf) {
-        void* code;
+        const char* spec = PointedSpec(cm, u);
         CompileAddressOf(cm, u->operand);
-        if (cm->sh->rr->pointedTypes && fcDictTry(cm->sh->rr->pointedTypes, u, &code)) {   /* (the pointer knows what the variable is declared as: a write through it is checked) */
-            fcChunkUseFeature(CH_, FC_LEVEL_NativeResults);   /* (the mark is as old) */
+        if (spec) {   /* (the pointer knows what the variable is declared as: a write through it is checked) */
+            fcChunkUseFeature(CH_, spec[0] >= '1' && spec[0] <= '9' ? FC_LEVEL_NativeResults : FC_LEVEL_PointedTypes);   /* (a number alone is as old as that mark) */
             E_op(cm, OP_GuardTopType);
-            E_u16(cm, E_str(cm, fcFmt(CC_, "%s%d", FC_POINTED_SPEC, FC_VALI(code))));
-            E_u16(cm, E_str(cm, ""));
+            E_u16(cm, E_str(cm, fcFmt(CC_, "%s%s", FC_POINTED_SPEC, spec)));
+            E_u16(cm, E_str(cm, "The variable the pointer leads to"));
         }
         return;
     }
@@ -40703,8 +40745,6 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
         CompileExpr(cm, ((FcMemberExpr*)operand)->target);
         E_op(cm, OP_AddressOfField);
         E_u16(cm, E_str(cm, ((FcMemberExpr*)operand)->name));
-        if (!cm->sh->unsafeAddresses) cm->sh->unsafeAddresses = fcListNew(CC_);
-        fcListAdd(CC_, cm->sh->unsafeAddresses, (void*)((FcMemberExpr*)operand)->name);
         return;
     }
     fcCompNotSupported(cm, "'&' can only be applied to variables or object fields (not a valid address target).");
@@ -44168,6 +44208,8 @@ struct FgGen {
     bool usesFirstValue;    /* OpCode.FirstValue: the TArgs carry their first values */
     FcDict* varType;            /* key -> type (FC_IVAL(type) | a mark that it is there) */
     FcDict* fieldAddressTaken;  /* a set of texts */
+    FcDict* fieldPutTaken;      /* ... of those taken with `&` in an `unsafe` block: `*p = v` is the assignment to the field (FieldPutHelper) */
+    FcDict* pointedChecks;      /* the check of what `*p = v` stores into a variable: the function -> its body (PointedCheckFn) */
     FcDict* typeIsOfIds;        /* text -> id + 1 */
     FcDict* externDecls;        /* SortedDictionary<string, string> (culture order of the keys) */
     bool usesInlineC;
@@ -46730,15 +46772,17 @@ static const FgSpecParam* SpecParamOf(const FgFunc* f, int slot) {
 static bool ArrayOfParamParts(FgGen* g, const FcRtClass* rc, const char* name, const char** cls, int* k);
 static FcList* KnownSelfTypeArgs(FgGen* g, FgFunc* f, const char* owner);
 static bool fgFieldAddressTaken(FgGen* g, const char* name) { return fcDictHas(g->fieldAddressTaken, name); }
+/* the checks of `*p = v` (cppgenerator2.c) */
+static const char* PointedCheckFn(FgGen* g, const char* spec, const char* what);
+static const char* FieldPutHelper(FgGen* g, const char* name);
+static const char* FieldPutPrototype(FgGen* g, const char* name);
+static void PointedChecks(FgGen* g, FcBuf* sb, bool bodies);
 
-/* Does the program take the address of a field of this name with `&` (`unsafe`)? */
-static bool UnsafeAddress(const FcLinked* program, const char* name) { return program->program->unsafeAddresses && fcListHasStr(program->program->unsafeAddresses, name); }
 /* A library: a private field, in which every module that stores a value keeps to its declaration. One of a derived class cannot reach it, a `ref` takes only a variable of
- * its own type. A pointer of `unsafe` checks nothing for an array or an object: with one anywhere (`class extends` of another module reaches private members too) the library is
- * another one, that does not trust the declaration (AbiHash has it). */
+ * its own type, and what goes through a pointer of `unsafe` goes in by the setter of the field (FieldPutHelper). */
 static bool PrivateField(FgGen* g, const FcRtClass* rc, const char* name) {
     const FcFieldInfo* info = rc ? fgFindField(rc, name) : NULL;
-    return info && !info->isStatic && info->access == ACC_Private && !UnsafeAddress(g->program, name);
+    return info && !info->isStatic && info->access == ACC_Private;
 }
 
 /* SpecArrayOfParamType: a field `T items[]` of `this` in code for known type arguments of the class; -1 otherwise */
@@ -50125,6 +50169,7 @@ static const char* Run(FgGen* g) {
         targTables = TArgTables(g, true);
         isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
         for (i = 0; i < isOfTypes->count; i++) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sbool isof_%s(Value v);\n", HelperStorage, Mangle(g, (const char*)isOfTypes->items[i]));
+        PointedChecks(g, &sb, false);
         hasMembers = fgSortedKeys(g->c, g->hasMembers, true);
         for (i = 0; i < hasMembers->count; i++) {
             const char* memberName = (const char*)hasMembers->items[i];
@@ -50149,6 +50194,7 @@ static const char* Run(FgGen* g) {
             fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue gf_%s(Value v%s);\n", HelperInline, Mangle(g, name), lp);
             fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %svoid sf_%s(Value v, Value x%s);\n", HelperInline, Mangle(g, name), lp);
             if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue fp_%s(Value v);\n", HelperInline, Mangle(g, name));
+            fcBufStr(&sb, FieldPutPrototype(g, name));
         }
         for (i = 0; i < dispatchers->count; i++) {
             FgNameArgc* d = (FgNameArgc*)dispatchers->items[i];
@@ -50173,6 +50219,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "\n");
 
         fcBufStr(&sb, ForeachHelpers(g));
+        PointedChecks(g, &sb, true);
         for (i = 0; i < fieldHelperCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)fieldHelperCode->items[i]));
         for (i = 0; i < dispatcherCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)dispatcherCode->items[i]));
         for (i = 0; i < selectorCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)selectorCode->items[i]));
@@ -51237,9 +51284,69 @@ static const char* MergedCases(FgGen* g, FcList* arms, const char* indent) {
 }
 
 static const char* FieldHelpersCore(FgGen* g, const char* name);
+/* `&obj.x` of an `unsafe` block: `fpc_`, the address that writes by the setter of the field - `*p = v` is checked like `obj.x = v` (SPEC 8.3) */
+static int FieldBufferOf(const FcRtClass* rc, const char* name);
+static const char* FieldPutHelper(FgGen* g, const char* name) {
+    const char* fits = "";   /* (`byte f[]`, `word f[]`, `T f[]`: what the places of a store do before the setter) */
+    if (!fcDictHas(g->fieldPutTaken, name)) return "";
+    if (Modular) fits = fcFmt(g->c, "OwnList l_; ownListInit(&l_, poolMark(), NULL); if (fireFieldBuffer(v, &x, %s, &l_)) ", CString(g, name));
+    else {
+        FcBuf arms = {0};
+        int i, k;
+        for (k = 1; k <= 3; k++) {
+            bool some = false;
+            for (i = 0; i < g->classList->count; i++) {
+                FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
+                if (fgHasField(g, c->rc, name) && FieldBufferOf(c->rc, name) == k) { fcBufFmt(&arms, "case %d: ", c->id); some = true; }
+            }
+            if (some) fcBufFmt(&arms, "kind = %d; break; ", k);
+        }
+        if (arms.len) fits = fcFmt(g->c, "int kind = 0; OwnList l_; switch (asObj(v)->cls) { %sdefault: break; } ownListInit(&l_, poolMark(), NULL); if (kind == 0 || fieldArrayFits(v, &x, kind, &l_)) ", fcBufDone(g->c, &arms));
+    }
+    return fcFmt(g->c, "static void %s(const FireFieldPtr* d, Value v, Value x) { %s%s(v, x%s%s);%s (void)d; }\n"
+        "FIRE_MAYBE_UNUSED static Value %s(Value v, uint32_t caller) { static FireFieldPtr* made_; return fieldPtrPut(%s(v), v, &made_, %s, %s, caller, NULL); }\n",
+        FieldFn(g, "fpp", name), fits, FieldFn(g, "sf", name), FieldHasList(g, name) ? ", NULL" : "", FieldHasCaller(g, name) ? ", d->caller" : "", *fits ? " leave(&l_);" : "",
+        FieldFn(g, "fpc", name), FieldFn(g, "fp", name), CString(g, name), FieldFn(g, "fpp", name));
+}
+static const char* FieldPutPrototype(FgGen* g, const char* name) {
+    return fcDictHas(g->fieldPutTaken, name) ? fcFmt(g->c, "FIRE_MAYBE_UNUSED static Value %s(Value v, uint32_t caller);\n", FieldFn(g, "fpc", name)) : "";
+}
+/* The function that checks what `*p = v` stores into a variable (`spec`: the mark of `&x`, compiler2.c PointedSpec) */
+static const char* PointedCheckFn(FgGen* g, const char* spec, const char* what) {
+    const char* body;
+    const char* fn;
+    const char* p;
+    uint64_t hash = 14695981039346656037ull;
+    for (p = spec; *p; p++) hash = (hash ^ (unsigned char)*p) * 1099511628211ull;
+    fn = fcFmt(g->c, "%spck_h%012llx", Px, (unsigned long long)(hash & 0xFFFFFFFFFFFFull));
+    if (*spec == '=') {
+        FgOwner none;
+        none.obj = NULL; none.value = NULL;
+        body = ClassGuard(g, "x", spec + 1, WhatText(g, what), none, NULL, "");
+    }
+    else {
+        char* end;
+        int code = (int)strtol(spec + 1, &end, 10), rank = (int)strtol(end + 1, &end, 10), elem = fgAeTypeOf(code);
+        const char* text = *end == ',' ? end + 1 : NULL;
+        if (elem == AE_U8 || elem == AE_Word) body = fcFmt(g->c, "x = %s(x, %d, g_globalOwn);%s", elem == AE_U8 ? "typeBuffer" : "typeWordBuffer", rank, rank > 1 ? fcFmt(g->c, " (void)(true%s);", TypeArrayOuter(g, "x", code, rank, NULL)) : "");
+        else if (elem == AE_Untyped) body = fcFmt(g->c, "typeArray(x, %d, %d, 0, 0, Undef(), 1);", AE_Untyped, rank);
+        else if (rank > 1) body = fcFmt(g->c, "(void)(typeArray(x, %d, %d, %s, 1)%s);", elem, rank, TypeArrayUnitArgsOf(g, text, code), TypeArrayOuter(g, "x", code & 0xFF, rank, text));
+        else body = fcFmt(g->c, "x = typeArrayAt(x, %d, 1, %s, 0, g_globalOwn, NULL);", elem, TypeArrayUnitArgsOf(g, text, code));
+    }
+    if (!fcDictHas(g->pointedChecks, fn)) g->version++;
+    fcDictPut(g->pointedChecks, FG_PERM(const char*, fcStr(g->c, fn)), (void*)FG_PERM(const char*, fcStr(g->c, body)));
+    return fn;
+}
+static void PointedChecks(FgGen* g, FcBuf* sb, bool bodies) {
+    FC_DICT_EACH(g->pointedChecks, e) {
+        if (!bodies) fcBufFmt(sb, "FIRE_MAYBE_UNUSED %sbool %s(const FireFieldPtr* d, Value* v);\n", HelperStorage, (const char*)e->key);
+        else fcBufFmt(sb, "%sbool %s(const FireFieldPtr* d, Value* v) {\n    Value x = *v;\n    (void)d;\n    %s\n    if (g_unwind.active) return false;\n    *v = x;\n    return true;\n}\n", HelperStorage, (const char*)e->key, (const char*)e->value);
+    }
+}
 static const char* FieldHelpers(FgGen* g, const char* name) {
     const char* text = FieldHelpersCore(g, name);
-    return g->usesProbes ? WrapProbeSetter(g, name, text) : text;
+    if (g->usesProbes) text = WrapProbeSetter(g, name, text);
+    return fcDictHas(g->fieldPutTaken, name) ? fcFmt(FG_HELPER_OUT, "%s%s", text, FieldPutHelper(g, name)) : text;
 }
 static const char* PropertyHelpers(FgGen* g, const char* name);
 
@@ -57797,6 +57904,14 @@ static const char* ReflectionCode(FgGen* g) {
                 fcBufFmt(&arms, "{ Value nb_ = %s(value, 1, list); if (nb_.kind == K_Buffer && value.kind == K_Array && ownedOf(nb_) && scopeListOf(ownedOf(nb_))) claimToHolder(obj, nb_, scopeListOf(ownedOf(nb_))); value = nb_; } break; ",
                     words ? "typeWordBuffer" : "typeBuffer");
                 nArms++;
+            }
+            {   /* (`T f[]`: an array) */
+                bool some = false;
+                for (k = 0; k < g->classList->count; k++) {
+                    FgClassInfo* c = (FgClassInfo*)g->classList->items[k];
+                    if (fgHasField(g, c->rc, name) && FieldBufferOf(c->rc, name) == 3) { fcBufFmt(&arms, "case %d: ", c->id); some = true; }
+                }
+                if (some) { fcBufStr(&arms, "if (!fieldArrayFits(obj, &value, 3, list)) return Undef(); break; "); nArms++; }
             }
             if (nArms > 0) toBuffer = fcFmt(g->c, "switch (asObj(obj)->cls) { %sdefault: break; } %s", fcBufDone(g->c, &arms), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return Undef(); " : "");
             /* (modules: fireFieldBuffer, then the store by the name) */
@@ -66958,7 +67073,11 @@ static FgStep StepCore4(FgSC* x) {
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3, the VM's GuardTopType) */
-                E("if (%s.kind == K_PtrVar) %s.reserved = %s;", S(d - 1), S(d - 1), Str(ins->a[0]) + 1);
+                const char* spec = Str(ins->a[0]) + 1;
+                const char* s = S(d - 1);
+                if (*spec == '=' || *spec == '[')
+                    ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr d_ = {\"\", 0, 0, 0, 0, 0, {0}, 0, NULL, %s}; %s = fieldPtrV((void*)%s.p, &d_); }", s, PointedCheckFn(g, spec, Str(ins->a[1])), s, s));
+                else E("if (%s.kind == K_PtrVar) %s.reserved = %s;", s, s, spec);
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
@@ -67405,7 +67524,15 @@ static FgStep StepCore4(FgSC* x) {
             fcSetAdd(g->fieldNames, field);
             if (fcSetAdd(g->fieldAddressTaken, field)) g->version++;
             s = S(d - 1);
-            E("%s = %s(%s);", s, FieldFn(g, "fp", field), s);
+            {   /* (`&obj.x` of an `unsafe` block: the mark that follows says so - `*p = v` is the assignment to the field, FieldPutHelper) */
+                int next = f->indexOf[ins->addr];   /* (the instruction after this one) */
+                const FgInstr* mark = next < f->decoded.n ? &f->decoded.p[next] : NULL;
+                if (mark && mark->op == OP_GuardTopType && Str(mark->a[0])[0] == '\x10') {
+                    if (fcSetAdd(g->fieldPutTaken, field)) g->version++;
+                    E("%s = %s(%s, %s);", s, FieldFn(g, "fpc", field), s, FieldHasCaller(g, field) ? CallerId(g, f) : "0");
+                }
+                else E("%s = %s(%s);", s, FieldFn(g, "fp", field), s);
+            }
             /* (a destroyed object, not an object, a missing field: the exception goes on as with every other access - not on into the callee, whose
              * `ref` parameter would get the undefined of the failed access instead of an address) */
             Check();
@@ -69163,6 +69290,7 @@ static const char* ModFieldHelpers(FgGen* g, const char* name) {
     fcBufFmt(&sb, "static inline Value %s(Value v, OwnList* list, uint32_t caller) { %sreturn fireFieldGet(&%s, %s, v, list, caller); }\n", FieldFn(g, "gf", name), lengthCode, desc, base);
     fcBufFmt(&sb, "static inline void %s(Value v, Value x, OwnList* list, uint32_t caller) { fireFieldSet(&%s, %s, v, x, list, caller); }\n", FieldFn(g, "sf", name), desc, base);
     if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value %s(Value v) { return fireFieldPtrOf(&%s, %s, v); }\n", FieldFn(g, "fp", name), desc, base);
+    fcBufStr(&sb, FieldPutHelper(g, name));
     return fcBufDone(g->c, &sb);
 }
 
@@ -69173,6 +69301,7 @@ static const char* ModFieldPrototypes(FgGen* g, const char* name) {
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value %s(Value v, OwnList* list, uint32_t caller);\n", FieldFn(g, "gf", name));
     fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline void %s(Value v, Value x, OwnList* list, uint32_t caller);\n", FieldFn(g, "sf", name));
     if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static inline Value %s(Value v);\n", FieldFn(g, "fp", name));
+    fcBufStr(&sb, FieldPutPrototype(g, name));
     return fcBufDone(g->c, &sb);
 }
 
@@ -69347,7 +69476,7 @@ static int fgCmpUtf8Items(const void* a, const void* b) { return strcmp(*(const 
 static void fgSortTableMethods(FcList* l) { if (l->count > 1) qsort(l->items, (size_t)l->count, sizeof(void*), fgCmpTableMethod); }
 
 /* FireField.buffer: 1 a `byte f[]`, 2 a `word f[]` (what is written by name becomes such a buffer first) */
-static int FieldBufferOf(const FcRtClass* rc, const char* name) { int kind = BufferFieldOf(rc, name); return kind == 0 ? 0 : kind == BufWords ? 2 : 1; }
+static int FieldBufferOf(const FcRtClass* rc, const char* name) { int kind = BufferFieldOf(rc, name); return kind == 0 ? fgFieldArrayOfParam(rc, name) ? 3 : 0 : kind == BufWords ? 2 : 1; }
 /* The slot of a field for the member tables of the modules (FireField.index): -1 for a packed one (its module's helpers read it). */
 static int TableSlotOf(FgGen* g, const FcRtClass* rc, const char* name) {
     int index = fgFieldIndexOf(g, rc, name), slot, half;
@@ -69642,6 +69771,7 @@ static const char* ModularHelpers(FgGen* g) {
     ovTests = OverloadClassFunctions(g, true);
     isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
     for (i = 0; i < isOfTypes->count; i++) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED static bool %s(Value v);\n", IsOfFn(g, (const char*)isOfTypes->items[i]));
+    PointedChecks(g, &sb, false);
     fcBufStr(&sb, targTables);
     for (i = 0; i < fieldNames->count; i++) fcBufStr(&sb, ModFieldPrototypes(g, (const char*)fieldNames->items[i]));
     for (i = 0; i < dispatchNames->count; i++) {
@@ -69666,6 +69796,7 @@ static const char* ModularHelpers(FgGen* g) {
     fcBufStr(&sb, OpenCallPrototypes(g));
     fcBufStr(&sb, ovTests);
     fcBufStr(&sb, foreachCode);
+    PointedChecks(g, &sb, true);
     FC_DICT_EACH(g->fieldChecks, e)
         fcBufFmt(&sb, "static Value %s(Value x, Obj* o, const char* what) { (void)o; (void)what; %s return x; }\n", (const char*)e->key, (const char*)e->value);
     for (i = 0; i < fieldCode->count; i++) if (*(const char*)fieldCode->items[i]) fcBufFmt(&sb, "%s\n", (const char*)fieldCode->items[i]);
@@ -69958,7 +70089,6 @@ static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec
                 info->requiredUnit ? info->requiredUnit : "", info->requiredType ? info->requiredType : "", info->typeText ? info->typeText : "");
             if (info->requiredArray != 0) fcBufFmt(&sb, " a%d", info->requiredArray);
             if (info->requiredArrayType) fcBufFmt(&sb, " e%s", info->requiredArrayType);
-            if (info->access == ACC_Private && UnsafeAddress(program, (const char*)fields->items[k])) fcBufStr(&sb, " unsafe");   /* (PrivateField) */
             fcBufChar(&sb, '\n');
         }
         /* ([RawList]: another module reads that array itself - a class that takes the promise back is another interface) */
@@ -72086,7 +72216,7 @@ static FgGen* fgGenNew(FcCtx* c, FcLinked* program, FcList* natives, const FgTar
     FG_D(hasMembers); FG_D(targIds); FG_D(targListIds); FG_D(arrUnitTArgs); FG_D(targOfs); FG_D(selectorPaths); FG_D(fieldNames); FG_D(foreachRaws); FG_D(staticFields); FG_D(varRef);
     g->excTypes = fcListNew(c); fcListAdd(c, g->excTypes, (void*)"Exception");
     g->enumList = fcListNew(c); FG_D(unitFactorCaches); FG_D(catchCallbacks); FG_D(refCallSites); FG_P(lambdaDefaults); FG_D(callTArgTexts); FG_D(classTArgTexts);
-    g->objTypeNames = fcListNew(c); g->exactTArgs = fcListNew(c); g->knownCallResult = -1; FG_D(objTypeIndex); FG_D(narrowEligible); FG_P(layouts); FG_D(probeTargets); FG_D(varType); FG_D(fieldAddressTaken);
+    g->objTypeNames = fcListNew(c); g->exactTArgs = fcListNew(c); g->knownCallResult = -1; FG_D(objTypeIndex); FG_D(narrowEligible); FG_P(layouts); FG_D(probeTargets); FG_D(varType); FG_D(fieldAddressTaken); FG_D(fieldPutTaken); FG_D(pointedChecks);
     FG_D(typeIsOfIds); FG_D(externDecls); FG_D(restrictedMethods); FG_D(restrictedFields); g->errorClasses = fcListNew(c); FG_D(pkgLocks); FG_D(arrClasses); FG_D(jsonReads);
     FG_D(lineFiles); FG_D(standardNativesWritten); FG_D(knownArrayElem); FG_D(needsDefaults); FG_D(nativeThunks); FG_D(packageNatives); g->packageImports = fcListNew(c);
     FG_P(cRet); FG_P(cAbiParams); FG_P(funcDebug); FG_D(dbgLines); FG_D(globalNames); FG_D(overloadSelectors); FG_D(exactCalls); FG_D(ovClassNames); FG_D(ovGenericTests); FG_D(rawType); FG_P(rawLayouts);

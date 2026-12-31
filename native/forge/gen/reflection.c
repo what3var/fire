@@ -840,6 +840,14 @@ static const char* ReflectionCode(FgGen* g) {
                     words ? "typeWordBuffer" : "typeBuffer");
                 nArms++;
             }
+            {   /* (`T f[]`: an array) */
+                bool some = false;
+                for (k = 0; k < g->classList->count; k++) {
+                    FgClassInfo* c = (FgClassInfo*)g->classList->items[k];
+                    if (fgHasField(g, c->rc, name) && FieldBufferOf(c->rc, name) == 3) { fcBufFmt(&arms, "case %d: ", c->id); some = true; }
+                }
+                if (some) { fcBufStr(&arms, "if (!fieldArrayFits(obj, &value, 3, list)) return Undef(); break; "); nArms++; }
+            }
             if (nArms > 0) toBuffer = fcFmt(g->c, "switch (asObj(obj)->cls) { %sdefault: break; } %s", fcBufDone(g->c, &arms), g->usesExceptions ? "if (FIRE_UNLIKELY(g_unwind.active)) return Undef(); " : "");
             /* (modules: fireFieldBuffer, then the store by the name) */
             if (Modular) continue;

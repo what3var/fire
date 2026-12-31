@@ -200,6 +200,7 @@ print(x)            // 7
 - `p + n` and `p - n` move by `n` **elements** (not bytes); `p1 - p2` is the distance of two pointers into the same array.
 - A pointer to a variable behaves like a pointer to an array of one element. Reading outside the bounds throws an `IndexOutOfBoundsException`
   (not checked with `#performance`).
+- A write is checked like the assignment: `*p = "x"` throws where `p` leads to an `int`, an `int[]` or an object, also when the pointer came through `any`.
 - Pointers are mainly for native functions that expect an address (`extern int GetValue(int* out)`).
 
 For the common case "let a method change my variable" you do not need pointers - use a `ref` parameter

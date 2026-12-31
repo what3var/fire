@@ -1,0 +1,38 @@
+#import "reflection"
+class Q { public int a = 1 }
+class Box<T> {
+    public T items[]
+    public byte buf[] = [1]
+    public T grid[][]
+    public undefined lambda<T> f
+    public undefined Put(T x[]) { this.items = x }
+}
+var b = new Box<int>()
+try { Reflect.Set(b, "items", "x"); print("items stored") } catch (e) { print(e.Message) }
+try { Reflect.Set(b, "items", ["x"]); print("items2 stored") } catch (e) { print(e.Message) }
+try { Reflect.Set(b, "buf", "x"); print("buf stored") } catch (e) { print(e.Message) }
+try { Reflect.Set(b, "grid", "x"); print("grid stored") } catch (e) { print(e.Message) }
+try { any a = "x"; b.items = a!int[]; print("cast stored") } catch (e) { print(e.Message) }
+try { unsafe { any p = &b.items; *p = ["x"] } print("ptr stored") } catch (e) { print(e.Message) }
+try { unsafe { any p = &b.grid; *p = "x" } print("ptr grid stored") } catch (e) { print(e.Message) }
+try { unsafe { any p = &b.buf; *p = [1, 2] } print(b.buf) } catch (e) { print(e.Message) }
+try { unsafe { any p = &b.f; *p = 5 } print("ptr f stored") } catch (e) { print(e.Message) }
+class R { public static undefined Lam(int lambda<int> g) { unsafe { any p = &g; *p = 5 } }
+    public static undefined Arr(int g[], Q q, byte d[]) {
+        unsafe { any p = &g
+            try { *p = "x"; print("param arr stored") } catch (e) { print(e.Message) }
+            p = &q
+            try { *p = "x"; print("param q stored") } catch (e) { print(e.Message) }
+            p = &d
+            try { *p = "x"; print("param d stored") } catch (e) { print(e.Message) }
+            any made = [1, 2]
+            p = &d; *p = made
+            print(d.Length); print(d is of byte[])
+        }
+        // (what was made in the block for the write ended with it)
+        try { print(d) } catch (DestroyedException e) { print(e.Message) }
+    }
+}
+try { R.Lam((int x) => x); print("param f stored") } catch (e) { print(e.Message) }
+R.Arr([1], new Q(), [1])
+//# name: `T f[]`, `byte f[]` and lambdas take only their own type through a pointer and by Reflect.Set

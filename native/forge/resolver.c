@@ -80,6 +80,7 @@ typedef struct FcResolveResult {
     FcDict* treeLambdas;           /* ExpressionTrees.Lambdas */
     FcDict* treeTypes;             /* ExpressionTrees.Types */
     FcDict* treeToCompiled;        /* ExpressionTrees.ToCompiled */
+    FcDict* pointedRefs;           /* ... -> FcTypeRef*: the type of the declaration, for one that is no number, bool, char or string */
     FcDict* pointedTypes;          /* FcUnaryExpr* (`&x`) -> FC_VALI: what the variable or field is declared as (FC_POINTED_SPEC, typechecker2.c PointedCode) */
     FcDict* leadStmts;             /* FcConstructorDecl* -> FC_IVAL(n): its first n statements give the `defined` objects of the class their value - they run before the base class's
                                     * constructor (SettleDefinedObjects) */

@@ -1534,7 +1534,11 @@ static FgStep StepCore4(FgSC* x) {
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x10') {   /* (`&x`: what the variable is declared as - SPEC 8.3, the VM's GuardTopType) */
-                E("if (%s.kind == K_PtrVar) %s.reserved = %s;", S(d - 1), S(d - 1), Str(ins->a[0]) + 1);
+                const char* spec = Str(ins->a[0]) + 1;
+                const char* s = S(d - 1);
+                if (*spec == '=' || *spec == '[')
+                    ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr d_ = {\"\", 0, 0, 0, 0, 0, {0}, 0, NULL, %s}; %s = fieldPtrV((void*)%s.p, &d_); }", s, PointedCheckFn(g, spec, Str(ins->a[1])), s, s));
+                else E("if (%s.kind == K_PtrVar) %s.reserved = %s;", s, s, spec);
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
@@ -1981,7 +1985,15 @@ static FgStep StepCore4(FgSC* x) {
             fcSetAdd(g->fieldNames, field);
             if (fcSetAdd(g->fieldAddressTaken, field)) g->version++;
             s = S(d - 1);
-            E("%s = %s(%s);", s, FieldFn(g, "fp", field), s);
+            {   /* (`&obj.x` of an `unsafe` block: the mark that follows says so - `*p = v` is the assignment to the field, FieldPutHelper) */
+                int next = f->indexOf[ins->addr];   /* (the instruction after this one) */
+                const FgInstr* mark = next < f->decoded.n ? &f->decoded.p[next] : NULL;
+                if (mark && mark->op == OP_GuardTopType && Str(mark->a[0])[0] == '\x10') {
+                    if (fcSetAdd(g->fieldPutTaken, field)) g->version++;
+                    E("%s = %s(%s, %s);", s, FieldFn(g, "fpc", field), s, FieldHasCaller(g, field) ? CallerId(g, f) : "0");
+                }
+                else E("%s = %s(%s);", s, FieldFn(g, "fp", field), s);
+            }
             /* (a destroyed object, not an object, a missing field: the exception goes on as with every other access - not on into the callee, whose
              * `ref` parameter would get the undefined of the failed access instead of an address) */
             Check();

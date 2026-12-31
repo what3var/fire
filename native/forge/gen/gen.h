@@ -350,6 +350,8 @@ struct FgGen {
     bool usesFirstValue;    /* OpCode.FirstValue: the TArgs carry their first values */
     FcDict* varType;            /* key -> type (FC_IVAL(type) | a mark that it is there) */
     FcDict* fieldAddressTaken;  /* a set of texts */
+    FcDict* fieldPutTaken;      /* ... of those taken with `&` in an `unsafe` block: `*p = v` is the assignment to the field (FieldPutHelper) */
+    FcDict* pointedChecks;      /* the check of what `*p = v` stores into a variable: the function -> its body (PointedCheckFn) */
     FcDict* typeIsOfIds;        /* text -> id + 1 */
     FcDict* externDecls;        /* SortedDictionary<string, string> (culture order of the keys) */
     bool usesInlineC;

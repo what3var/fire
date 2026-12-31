@@ -3110,6 +3110,12 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
         int code = PointedCode(u->operand->kind == EK_IdentifierExpr ? Lookup(t, ((FcIdentifierExpr*)u->operand)->name) : operand);
         if (code && u->operand->kind == EK_IdentifierExpr && Lookup(t, ((FcIdentifierExpr*)u->operand)->name)->nul == NUL_Defined) code |= 0x100;
         if (code) fcDictPut(t->rr->pointedTypes, u, FC_IVAL(code));
+        else if (u->operand->kind == EK_IdentifierExpr) {
+            FcTypeRef* declared = LocalType(t, ((FcIdentifierExpr*)u->operand)->name);
+            const FcST* type = Lookup(t, ((FcIdentifierExpr*)u->operand)->name);
+            if (declared == NULL && type->kind == STK_Lambda && (declared = StTypeRef(t, type, 0)) != NULL) declared->nonNull = type->nul == NUL_Defined;
+            if (declared != NULL) fcDictPut(t->rr->pointedRefs, u, declared);
+        }
     }
     if (u->op == UOP_Dereference && NeverKind(operand, true))
         ReportError(t, TC_KindCode, TF(t, "'*' needs a pointer, not a value of type '%s': the dereference always fails at run time", S_(t, operand)), u->h.line);

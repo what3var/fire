@@ -3609,5 +3609,10 @@ eines Moduls; seine Schnittstelle bleibt gleich. Messung und Rest der Liste: [TY
 
 **Frage** (31.12.2026): Soll ich als Nächstes Zahlen auch über Modulgrenzen als C-Zahlen übergeben?
 **Antwort des Besitzers, 31.12.2026** (wörtlich): **"Modulgrenzen angehen"** Stand: umgesetzt. Methoden mit `defined`-Zahlen haben für andere Module einen Eingang mit C-Typen, der im Hash der Schnittstelle steht; `l.Add(zahl)` und `l[i]`
-einer Liste aus `core` stehen an der Aufrufstelle; private Felder einer Bibliothek haben ihren deklarierten Typ ([NATIVE_BACKEND](spec/NATIVE_BACKEND.md#parameter-und-rückgaben-als-c-typen)). Offen: ein Zeiger aus `unsafe` prüft bei
-Array- und Objektfeldern nicht, was er schreibt, obwohl SPEC 8.3 es verlangt - in der VM und nativ.
+einer Liste aus `core` stehen an der Aufrufstelle; private Felder einer Bibliothek haben ihren deklarierten Typ ([NATIVE_BACKEND](spec/NATIVE_BACKEND.md#parameter-und-rückgaben-als-c-typen)). Dabei fiel auf: ein Zeiger aus `unsafe`
+prüft bei Array- und Objektfeldern nicht, was er schreibt, obwohl SPEC 8.3 es verlangt - in der VM und nativ (behoben, nächster Eintrag).
+
+**Frage** (31.12.2026): Soll ich die fehlende Prüfung bei `unsafe`-Zeigern in VM und nativem Code nachrüsten?
+**Antwort des Besitzers, 31.12.2026** (wörtlich): **"Zeigerprüfung bauen"** Stand: umgesetzt (SPEC 8.3, Fälle 6974 bis 6976). Die Lücke war größer als gemeldet: geprüft wurden nur Zahlen, `bool`, `char` und Texte, und bei einem Objekt aus
+`any` nicht einmal die. Ein Zeiger auf ein Feld schreibt jetzt wie die Zuweisung `obj.x = v`, also auch mit Proben, Zugriffsrecht und Schutz eines Records. Mit behoben: `Reflect.Set` nahm für ein Feld `T xs[]` alles. Offen: eine lokale
+Variable, deren Typ einen Typparameter nennt (`T v`), prüft der Zeiger nicht.

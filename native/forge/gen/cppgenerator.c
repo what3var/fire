@@ -724,15 +724,17 @@ static const FgSpecParam* SpecParamOf(const FgFunc* f, int slot) {
 static bool ArrayOfParamParts(FgGen* g, const FcRtClass* rc, const char* name, const char** cls, int* k);
 static FcList* KnownSelfTypeArgs(FgGen* g, FgFunc* f, const char* owner);
 static bool fgFieldAddressTaken(FgGen* g, const char* name) { return fcDictHas(g->fieldAddressTaken, name); }
+/* the checks of `*p = v` (cppgenerator2.c) */
+static const char* PointedCheckFn(FgGen* g, const char* spec, const char* what);
+static const char* FieldPutHelper(FgGen* g, const char* name);
+static const char* FieldPutPrototype(FgGen* g, const char* name);
+static void PointedChecks(FgGen* g, FcBuf* sb, bool bodies);
 
-/* Does the program take the address of a field of this name with `&` (`unsafe`)? */
-static bool UnsafeAddress(const FcLinked* program, const char* name) { return program->program->unsafeAddresses && fcListHasStr(program->program->unsafeAddresses, name); }
 /* A library: a private field, in which every module that stores a value keeps to its declaration. One of a derived class cannot reach it, a `ref` takes only a variable of
- * its own type. A pointer of `unsafe` checks nothing for an array or an object: with one anywhere (`class extends` of another module reaches private members too) the library is
- * another one, that does not trust the declaration (AbiHash has it). */
+ * its own type, and what goes through a pointer of `unsafe` goes in by the setter of the field (FieldPutHelper). */
 static bool PrivateField(FgGen* g, const FcRtClass* rc, const char* name) {
     const FcFieldInfo* info = rc ? fgFindField(rc, name) : NULL;
-    return info && !info->isStatic && info->access == ACC_Private && !UnsafeAddress(g->program, name);
+    return info && !info->isStatic && info->access == ACC_Private;
 }
 
 /* SpecArrayOfParamType: a field `T items[]` of `this` in code for known type arguments of the class; -1 otherwise */

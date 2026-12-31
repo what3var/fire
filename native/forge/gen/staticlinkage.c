@@ -273,7 +273,6 @@ static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec
                 info->requiredUnit ? info->requiredUnit : "", info->requiredType ? info->requiredType : "", info->typeText ? info->typeText : "");
             if (info->requiredArray != 0) fcBufFmt(&sb, " a%d", info->requiredArray);
             if (info->requiredArrayType) fcBufFmt(&sb, " e%s", info->requiredArrayType);
-            if (info->access == ACC_Private && UnsafeAddress(program, (const char*)fields->items[k])) fcBufStr(&sb, " unsafe");   /* (PrivateField) */
             fcBufChar(&sb, '\n');
         }
         /* ([RawList]: another module reads that array itself - a class that takes the promise back is another interface) */

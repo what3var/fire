@@ -520,6 +520,7 @@ static const char* Run(FgGen* g) {
         targTables = TArgTables(g, true);
         isOfTypes = fgSortedKeys(g->c, g->isOfTypes, false);
         for (i = 0; i < isOfTypes->count; i++) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sbool isof_%s(Value v);\n", HelperStorage, Mangle(g, (const char*)isOfTypes->items[i]));
+        PointedChecks(g, &sb, false);
         hasMembers = fgSortedKeys(g->c, g->hasMembers, true);
         for (i = 0; i < hasMembers->count; i++) {
             const char* memberName = (const char*)hasMembers->items[i];
@@ -544,6 +545,7 @@ static const char* Run(FgGen* g) {
             fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue gf_%s(Value v%s);\n", HelperInline, Mangle(g, name), lp);
             fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %svoid sf_%s(Value v, Value x%s);\n", HelperInline, Mangle(g, name), lp);
             if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "FIRE_MAYBE_UNUSED %sValue fp_%s(Value v);\n", HelperInline, Mangle(g, name));
+            fcBufStr(&sb, FieldPutPrototype(g, name));
         }
         for (i = 0; i < dispatchers->count; i++) {
             FgNameArgc* d = (FgNameArgc*)dispatchers->items[i];
@@ -568,6 +570,7 @@ static const char* Run(FgGen* g) {
         fcBufStr(&sb, "\n");
 
         fcBufStr(&sb, ForeachHelpers(g));
+        PointedChecks(g, &sb, true);
         for (i = 0; i < fieldHelperCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)fieldHelperCode->items[i]));
         for (i = 0; i < dispatcherCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)dispatcherCode->items[i]));
         for (i = 0; i < selectorCode->count; i++) fcBufFmt(&sb, "%s\n", PointerArgs(g, (const char*)selectorCode->items[i]));
@@ -1632,9 +1635,69 @@ static const char* MergedCases(FgGen* g, FcList* arms, const char* indent) {
 }
 
 static const char* FieldHelpersCore(FgGen* g, const char* name);
+/* `&obj.x` of an `unsafe` block: `fpc_`, the address that writes by the setter of the field - `*p = v` is checked like `obj.x = v` (SPEC 8.3) */
+static int FieldBufferOf(const FcRtClass* rc, const char* name);
+static const char* FieldPutHelper(FgGen* g, const char* name) {
+    const char* fits = "";   /* (`byte f[]`, `word f[]`, `T f[]`: what the places of a store do before the setter) */
+    if (!fcDictHas(g->fieldPutTaken, name)) return "";
+    if (Modular) fits = fcFmt(g->c, "OwnList l_; ownListInit(&l_, poolMark(), NULL); if (fireFieldBuffer(v, &x, %s, &l_)) ", CString(g, name));
+    else {
+        FcBuf arms = {0};
+        int i, k;
+        for (k = 1; k <= 3; k++) {
+            bool some = false;
+            for (i = 0; i < g->classList->count; i++) {
+                FgClassInfo* c = (FgClassInfo*)g->classList->items[i];
+                if (fgHasField(g, c->rc, name) && FieldBufferOf(c->rc, name) == k) { fcBufFmt(&arms, "case %d: ", c->id); some = true; }
+            }
+            if (some) fcBufFmt(&arms, "kind = %d; break; ", k);
+        }
+        if (arms.len) fits = fcFmt(g->c, "int kind = 0; OwnList l_; switch (asObj(v)->cls) { %sdefault: break; } ownListInit(&l_, poolMark(), NULL); if (kind == 0 || fieldArrayFits(v, &x, kind, &l_)) ", fcBufDone(g->c, &arms));
+    }
+    return fcFmt(g->c, "static void %s(const FireFieldPtr* d, Value v, Value x) { %s%s(v, x%s%s);%s (void)d; }\n"
+        "FIRE_MAYBE_UNUSED static Value %s(Value v, uint32_t caller) { static FireFieldPtr* made_; return fieldPtrPut(%s(v), v, &made_, %s, %s, caller, NULL); }\n",
+        FieldFn(g, "fpp", name), fits, FieldFn(g, "sf", name), FieldHasList(g, name) ? ", NULL" : "", FieldHasCaller(g, name) ? ", d->caller" : "", *fits ? " leave(&l_);" : "",
+        FieldFn(g, "fpc", name), FieldFn(g, "fp", name), CString(g, name), FieldFn(g, "fpp", name));
+}
+static const char* FieldPutPrototype(FgGen* g, const char* name) {
+    return fcDictHas(g->fieldPutTaken, name) ? fcFmt(g->c, "FIRE_MAYBE_UNUSED static Value %s(Value v, uint32_t caller);\n", FieldFn(g, "fpc", name)) : "";
+}
+/* The function that checks what `*p = v` stores into a variable (`spec`: the mark of `&x`, compiler2.c PointedSpec) */
+static const char* PointedCheckFn(FgGen* g, const char* spec, const char* what) {
+    const char* body;
+    const char* fn;
+    const char* p;
+    uint64_t hash = 14695981039346656037ull;
+    for (p = spec; *p; p++) hash = (hash ^ (unsigned char)*p) * 1099511628211ull;
+    fn = fcFmt(g->c, "%spck_h%012llx", Px, (unsigned long long)(hash & 0xFFFFFFFFFFFFull));
+    if (*spec == '=') {
+        FgOwner none;
+        none.obj = NULL; none.value = NULL;
+        body = ClassGuard(g, "x", spec + 1, WhatText(g, what), none, NULL, "");
+    }
+    else {
+        char* end;
+        int code = (int)strtol(spec + 1, &end, 10), rank = (int)strtol(end + 1, &end, 10), elem = fgAeTypeOf(code);
+        const char* text = *end == ',' ? end + 1 : NULL;
+        if (elem == AE_U8 || elem == AE_Word) body = fcFmt(g->c, "x = %s(x, %d, g_globalOwn);%s", elem == AE_U8 ? "typeBuffer" : "typeWordBuffer", rank, rank > 1 ? fcFmt(g->c, " (void)(true%s);", TypeArrayOuter(g, "x", code, rank, NULL)) : "");
+        else if (elem == AE_Untyped) body = fcFmt(g->c, "typeArray(x, %d, %d, 0, 0, Undef(), 1);", AE_Untyped, rank);
+        else if (rank > 1) body = fcFmt(g->c, "(void)(typeArray(x, %d, %d, %s, 1)%s);", elem, rank, TypeArrayUnitArgsOf(g, text, code), TypeArrayOuter(g, "x", code & 0xFF, rank, text));
+        else body = fcFmt(g->c, "x = typeArrayAt(x, %d, 1, %s, 0, g_globalOwn, NULL);", elem, TypeArrayUnitArgsOf(g, text, code));
+    }
+    if (!fcDictHas(g->pointedChecks, fn)) g->version++;
+    fcDictPut(g->pointedChecks, FG_PERM(const char*, fcStr(g->c, fn)), (void*)FG_PERM(const char*, fcStr(g->c, body)));
+    return fn;
+}
+static void PointedChecks(FgGen* g, FcBuf* sb, bool bodies) {
+    FC_DICT_EACH(g->pointedChecks, e) {
+        if (!bodies) fcBufFmt(sb, "FIRE_MAYBE_UNUSED %sbool %s(const FireFieldPtr* d, Value* v);\n", HelperStorage, (const char*)e->key);
+        else fcBufFmt(sb, "%sbool %s(const FireFieldPtr* d, Value* v) {\n    Value x = *v;\n    (void)d;\n    %s\n    if (g_unwind.active) return false;\n    *v = x;\n    return true;\n}\n", HelperStorage, (const char*)e->key, (const char*)e->value);
+    }
+}
 static const char* FieldHelpers(FgGen* g, const char* name) {
     const char* text = FieldHelpersCore(g, name);
-    return g->usesProbes ? WrapProbeSetter(g, name, text) : text;
+    if (g->usesProbes) text = WrapProbeSetter(g, name, text);
+    return fcDictHas(g->fieldPutTaken, name) ? fcFmt(FG_HELPER_OUT, "%s%s", text, FieldPutHelper(g, name)) : text;
 }
 static const char* PropertyHelpers(FgGen* g, const char* name);
 

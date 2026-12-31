@@ -4139,7 +4139,11 @@ FIRE_FN void rawSet(Obj* o, uint8_t raw, uint16_t off, Value v) { rawSetAt(objRa
 /* `&obj.n` of a field declared `defined` (SPEC 8.10b): a K_PtrField - its payload is the address of the number (a packed C number, or the Value slot), `unit` the
  * number of the descriptor of the field (its name, how it is stored, its declaration; each module has its own, the runtime numbers them when they are first
  * used - under the GIL, without it under g_registryM), `reserved` the offset of pointer arithmetic (only 0 can be used). What goes through it is checked like an assignment to the field. */
-typedef struct FireFieldPtr { const char* name; uint8_t raw; uint8_t declared; uint8_t unitless; uint8_t hasUnit; uint32_t unit; Value text; uint32_t id; } FireFieldPtr;   /* (unit: the one it demands - hasUnit; text: that unit for the messages) */
+typedef struct FireFieldPtr { const char* name; uint8_t raw; uint8_t declared; uint8_t unitless; uint8_t hasUnit; uint32_t unit; Value text; uint32_t id; 
+    /* what `&x` of an `unsafe` block carries for `*p = v` (SPEC 8.3; a `ref` has none of it): a field is written by its setter (`put`: the store of an assignment - its checks, who may
+     * write it, its probes; `at`: the bytes from the object to the field, `caller`, `ctx`: whose code took the address), the value for a variable passes `check` */
+    void (*put)(const struct FireFieldPtr* d, Value obj, Value x); bool (*check)(const struct FireFieldPtr* d, Value* x);
+    uint32_t at; uint32_t caller; const void* ctx; struct FireFieldPtr* next; } FireFieldPtr;   /* (unit: the one it demands - hasUnit; text: that unit for the messages) */
 extern FIRE_RT_DATA FireFieldPtr** g_fieldPtrs;
 extern FIRE_RT_DATA uint32_t g_fieldPtrCount, g_fieldPtrCap;
 #ifdef FIRE_NO_GIL
@@ -4262,7 +4266,7 @@ typedef struct FireFieldDesc {
     const FireSlot* slots;
     FireFieldGetFn get; FireFieldSetFn set; FireFieldPtrFn ptr;
 } FireFieldDesc;
-typedef struct FireField { const char* name; int32_t index; int32_t buffer; /* (1: `byte f[]`, 2: `word f[]`) */ const FireFieldDesc* desc; } FireField;
+typedef struct FireField { const char* name; int32_t index; int32_t buffer; /* (1: `byte f[]`, 2: `word f[]`, 3: `T f[]`) */ const FireFieldDesc* desc; } FireField;
 typedef struct FireMembers { uint32_t k; uint32_t nmethods; const FireMethod* methods; uint32_t nfields; const FireField* fields; } FireMembers;
 #endif
 
@@ -4327,7 +4331,7 @@ FIRE_RT_FN Value fireProbeRawGet(const FireFieldDesc* f, uint32_t base, Value ob
  * runs (`Library.Load`). Its file exports `fire_module_info`; the runtime checks it against the program (the configuration of the runtime, the interfaces of the
  * modules it needs - ROADMAP 9.6: the hashes only), gives its classes the next ids (g_classDescs grows), maps its catch types and enums to the program's by name and
  * runs its static initialisers. Only a program with linkage "shared" can load one: it fills g_pluginHost. ---- */
-#define FIRE_PLUGIN_FORMAT 12   /* (8: with the feature level, 9: with F_PLAIN of an array, 10: with its resources, 11: with ArrClass.elem, 12: with FireField.buffer) */
+#define FIRE_PLUGIN_FORMAT 13   /* (8: with the feature level, 9: with F_PLAIN of an array, 10: with its resources, 11: with ArrClass.elem, 12: with FireField.buffer, 13: with its 3) */
 /* The feature level of this runtime (native/tables/features.def): the generated head of a program of modules says it; a plugin or shared library of a higher one
  * is refused with what to do (docs/spec/NATIVE_BACKEND.md "Plugins"). */
 #ifndef FIRE_FEATURE_LEVEL
@@ -6533,7 +6537,9 @@ FIRE_FN void pieceOf(Value v, Piece* out, OwnList* list) {
         case K_PtrVar: case K_PtrByte: case K_PtrElem: case K_PtrField: setPiece(out, "<pointer>"); return;
         case K_Array: setPiece(out, "<array>"); return;
         case K_Buffer: {
-            int n = snprintf(tmp, sizeof tmp, !bufIsBytes(bufOf(v)) ? "<buffer %llu words>" : "<buffer %llu bytes>", (unsigned long long)bufOf(v)->length);
+            int n;
+            if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); out->p = out->buf; out->n = 0; return; }   /* (its length is gone, too) */
+            n = snprintf(tmp, sizeof tmp, !bufIsBytes(bufOf(v)) ? "<buffer %llu words>" : "<buffer %llu bytes>", (unsigned long long)bufOf(v)->length);
             out->n = widenAscii(tmp, (uint32_t)n, out->buf);
             break;
         }
@@ -12641,6 +12647,32 @@ FIRE_COLD FIRE_FN Value ptrWriteChecked(Value p, Value v, bool* ok) {
     *ok = !g_unwind.active;
     return v;
 }
+/* `&obj.x` in an `unsafe` block: `p`, the address as a `ref` gets it, becomes the pointer that writes by the setter of the field. `made`: the descriptions of this field (one for
+ * each place it has in a class). */
+FIRE_COLD FIRE_FN Value fieldPtrPut(Value p, Value obj, FireFieldPtr** made, const char* name, void (*put)(const FireFieldPtr* d, Value obj, Value x), uint32_t caller, const void* ctx) {
+    FireFieldPtr base;
+    FireFieldPtr* d;
+    uint32_t at;
+    if ((p.kind != K_PtrVar && p.kind != K_PtrField) || obj.kind != K_Class) return p;   /* (no address: the exception goes on) */
+    memset(&base, 0, sizeof base);
+    if (p.kind == K_PtrField) base = *fieldPtrOf(p);
+    at = (uint32_t)((const char*)p.p - (const char*)asObj(obj));
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_registryM);
+#endif
+    for (d = *made; d && !(d->at == at && d->raw == base.raw && d->unit == base.unit && d->put == put && d->caller == caller && d->ctx == ctx); d = d->next) { }
+    if (!d) {
+        d = (FireFieldPtr*)fire_calloc(1, sizeof *d);
+        if (!d) outOfMemory();
+        *d = base;
+        d->name = name; d->id = 0; d->put = put; d->check = NULL; d->at = at; d->caller = caller; d->ctx = ctx; d->next = *made;
+        *made = d;
+    }
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_registryM);
+#endif
+    return fieldPtrV((void*)p.p, d);
+}
 /* `*p = v`: the storage holds a count of what it holds now. */
 FIRE_FN void ptrWrite(Value p, Value v) {
     Value err = Undef(), old;   /* (see ptrRead) */
@@ -12652,6 +12684,15 @@ FIRE_FN void ptrWrite(Value p, Value v) {
         /* a field declared `defined`: checked like an assignment to it (undefined, another kind: the ArgumentException) */
         const FireFieldPtr* d = fieldPtrOf(p);
         char what[200];
+        if (d->put) { d->put(d, ObjV((Obj*)((char*)p.p - d->at)), v); return; }
+        if (d->check) {
+            if (!d->check(d, &v) || g_unwind.active) return;
+            old = *(Value*)p.p;
+            *(Value*)p.p = v;
+            retain(v);
+            release(old);
+            return;
+        }
         if (d->hasUnit) {
             v = adaptUnit(v, d->unit, false, d->declared == K_Float, d->text);
             if (FIRE_UNLIKELY(g_unwind.active)) return;
@@ -13718,6 +13759,22 @@ FIRE_FN void claimToHolderSlow(Value holder, Value v, OwnList* from) {
     claimTree(o, from, a->parts);
 }
 FIRE_ALWAYS_INLINE FIRE_FN void claimToHolder(Value holder, Value v, OwnList* from) { if (from->head) claimToHolderSlow(holder, v, from); }
+/* A value on its way into a field by its name or by a pointer - the store of a program converts it before, where it knows the field: 1 `byte f[]`, 2 `word f[]` (an array becomes the
+ * buffer, which belongs to the object), 3 `T f[]` (an array, whatever `T` is). False: the exception is set. */
+FIRE_COLD FIRE_FN bool fieldArrayFits(Value obj, Value* x, int kind, OwnList* list) {
+    Value b;
+    if (kind == 3) {
+        char text[200];
+        if (x->kind == K_Array || x->kind == K_Buffer || x->kind == K_Undefined) return true;
+        snprintf(text, sizeof text, "An array is declared here, not %s.", coerceKindName(x->kind));
+        fireError("ArgumentException", text);
+        return false;
+    }
+    b = kind == 2 ? typeWordBuffer(*x, 1, list) : typeBuffer(*x, 1, list);
+    if (b.kind == K_Buffer && x->kind == K_Array && ownedOf(b) && scopeListOf(ownedOf(b))) claimToHolder(obj, b, scopeListOf(ownedOf(b)));
+    *x = b;
+    return !g_unwind.active;
+}
 /* An array literal: its elements are slots of the array - unclaimed ones belong to it. */
 FIRE_FN void claimElements(Value arr, OwnList* from) {
     Owned* h = ownedOf(arr);
@@ -14460,7 +14517,8 @@ typedef struct ExternPtr {
     Value* target;
     uint8_t kind;
     void* raw;
-    Value field;   /* a K_PtrField (a field declared `defined`): the new value goes back through it (checked like an assignment) */
+    Value field;   /* a K_PtrField: the new value goes back through it (checked like an assignment) */
+    Value was;     /* (what it held: the unit, the enum of the number) */
 } ExternPtr;
 FIRE_FN void externPtrInit(ExternPtr* e, Value v) {
     Value cur;
@@ -14470,7 +14528,7 @@ FIRE_FN void externPtrInit(ExternPtr* e, Value v) {
     if (!isPtr(v)) fatal("A pointer argument of an extern function expects a pointer.");
     if (v.kind == K_PtrByte) { e->raw = ptrAddr(v); return; }   /* a pointer into a byte buffer: its bytes */
     if (v.kind == K_PtrVar && FIRE_UNIT_OFFSET(v) != 0) fatal("A pointer argument of an extern function points outside of its variable.");
-    if (v.kind == K_PtrField) { e->field = v; cur = ptrRead(v); }
+    if (v.kind == K_PtrField) { e->field = v; e->was = cur = ptrRead(v); }
     else {
         e->target = v.kind == K_PtrVar ? (Value*)v.p : (Value*)ptrAddr(v);
         cur = *e->target;
@@ -14498,7 +14556,7 @@ FIRE_FN void externPtrFree(ExternPtr* e) {
     if (e->field.kind == K_PtrField) {
         /* (the number in the unit of the field: what the native function changed it to) */
         const FireFieldPtr* d = fieldPtrOf(e->field);
-        if (d->hasUnit && (nv.kind == K_Int || nv.kind == K_Float)) nv.unit = d->unit;
+        if (nv.kind == K_Int || nv.kind == K_Float) { nv.unit = d->hasUnit ? d->unit : e->was.unit; nv.reserved = e->was.reserved; nv.wide = e->was.wide; }
         ptrWrite(e->field, nv);
     }
     else *e->target = nv;
@@ -20818,12 +20876,7 @@ void fireSetField(Value v, Value x, const char* name, OwnList* list, uint32_t ca
 bool fireFieldBuffer(Value v, Value* x, const char* name, OwnList* list) {
     uint32_t k;
     const FireField* f = v.kind == K_Class && leafAlive(v) ? fireFindField(asObj(v)->cls, name, &k) : NULL;
-    Value b;
-    if (!f || !f->buffer) return true;
-    b = f->buffer == 2 ? typeWordBuffer(*x, 1, list) : typeBuffer(*x, 1, list);
-    if (b.kind == K_Buffer && x->kind == K_Array && ownedOf(b) && scopeListOf(ownedOf(b))) claimToHolder(v, b, scopeListOf(ownedOf(b)));
-    *x = b;
-    return !g_unwind.active;
+    return !f || !f->buffer || fieldArrayFits(v, x, f->buffer, list);
 }
 
 Value fireFieldPtr(Value v, const char* name) {

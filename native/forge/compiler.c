@@ -36,7 +36,6 @@ typedef struct FcBoolMask { int count; bool* items; bool overloaded; /* a class 
 
 typedef struct FcCompShared {
     FcCtx* c;
-    FcList* unsafeAddresses;   /* FcCompiled.unsafeAddresses */
     FcResolveResult* rr;
     FcDict* refs;
     FcNatives* natives;
@@ -1206,7 +1205,6 @@ static FcCompiled* fcCompileJobs(FcCtx* c, FcList* program, FcResolveResult* rr,
         }
     compiled->typesHold = rr->typeNotes != NULL;
     compiled->usesResume = rr->resumeTypes != NULL;
-    compiled->unsafeAddresses = compiler->sh->unsafeAddresses;
     return compiled;
 }
 

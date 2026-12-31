@@ -1,0 +1,16 @@
+An array is declared here, not String.
+An element of an array of int must be an int (or undefined), not String.
+A byte buffer is declared here, not String.
+An array of int[] is declared here, not String.
+Cannot convert a value of type 'String' to 'int[]'.
+An element of an array of int must be an int (or undefined), not String.
+An array of int[] is declared here, not String.
+<buffer 2 bytes>
+Field 'f' is a lambda with 1 parameter(s), not Int.
+The variable the pointer leads to is of type (int lambda<int>), not Int.
+An array of int is declared here, not String.
+The variable the pointer leads to is of type Q, not String.
+A byte buffer is declared here, not String.
+2
+True
+Access to a destroyed buffer.
