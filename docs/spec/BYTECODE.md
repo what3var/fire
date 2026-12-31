@@ -591,6 +591,7 @@ Die Datei trägt zwei Nummern:
 | 22 | `ResumeSkips` | `ResumeAt` der Art 5: nach einem Fehler der Laufzeit überspringt `resume` die ganze Anweisung (SPEC 7.5) |
 | 23 | `PointedTypes` | die Marke `\x10` mit `0`, `[...`, `=...` oder `T...`: `*p = v` prüft jeden Typ und schreibt ein Feld wie die Zuweisung (SPEC 8.3) |
 | 24 | `StaticAddresses` | `AddressOfStatic`: ein statisches Feld als `ref`-Argument (SPEC 5.4.2) |
+| 25 | `PluginResources` | `__ResourceCall` 7: `Resource.Find` im Code eines Plugins sucht zuerst in dessen Dateien |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

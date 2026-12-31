@@ -3647,3 +3647,9 @@ Stand: umgesetzt, auf einem echten Windows noch nicht geprüft (wine blendet das
 Konsole. Er startet jetzt mit umgeleiteten Strömen ohne `Hidden` ("hiddenWithoutConsole" blendet kein Fenster mehr aus). Er nimmt spark beim Öffnen die Tastatur nicht mehr weg: `Window.ActivateOnShow = false` wirkt jetzt schon beim
 Öffnen selbst (vorher aktivierte Windows das Fenster trotzdem). spark holt sein Hauptfenster nach vorn, bevor der Startbildschirm schließt. Ein Start, der länger als 2 s dauert, setzt den Assistenten nicht mehr in die Ecke oben links, und
 ein Absturz ohne Text steht mit seinem Exitcode in der Ausgabe.
+
+**Frage** (31.12.2026): 1. `ref` kann heute `readonly`-Felder von Objekten und `readonly`-Variablen verändern. Soll das ein Buildfehler werden? 2. `Resource.Find("name")` in einem Plugin sucht zuerst im Programm und dann in den Plugins. Soll das
+eigene Plugin zuerst drankommen?
+**Antwort des Besitzers, 31.12.2026** (wörtlich): **"Kümmere dich gerne erstmal um 1 & 2"** Stand: beides umgesetzt. 1: Variable `E4051`, Feld `E4052`, Feld eines Records `TC026` (SPEC 5.4.2, Fälle 6987, 6988); im eigenen Konstruktor bleibt es
+erlaubt. Ist die Methode vor dem Aufruf nicht bekannt (Empfänger `any`), kommt nur der Wert an, und ein `ref`-Parameter wirft die `ArgumentException`. Dabei gefunden und behoben: ein `fire`-Block durfte eine globale `readonly`-Variable
+überschreiben (Fall 6989). 2: im Code eines Plugins kommen dessen Dateien zuerst, dann das Programm, dann die anderen Plugins (`linkage/plugin-resources`, Bytecode-Stufe 25).

@@ -7715,6 +7715,14 @@ FIRE_FN Value resourceCall(int64_t op, Value id, OwnList* list) {
     }
     return Undef();
 }
+/* `__ResourceCall(7, name, plugin)` (Resource.Find in the code of a plugin): as 5, but the files of this plugin first (its fireResourceBase by 65536). */
+FIRE_FN Value resourceFindOf(Value name, Value plugin) {
+    const ResSet* s;
+    int i;
+    for (s = g_resourceSets; s; s = s->next)
+        if (s->base == plugin.i << 16) for (i = s->count; i-- > 0; ) if (strIs(name, s->rows[i].name)) return Int(s->base + i);
+    return resourceCall(5, name, NULL);
+}
 /* `__ResourceCall(6, id, at, buffer, offset, count)` (IO.ResourceStream): up to `count` bytes of the resource from `at` on into the buffer from `offset` on;
  * the number of the bytes copied, 0 at the end. */
 FIRE_FN Value resourceRead(Value id, Value at, Value buffer, Value offset, Value count) {

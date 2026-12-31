@@ -726,6 +726,10 @@ static FgStep StepCoreNative(FgSC* x) {
         Check();
         d = first + 1; SetR(first, true); return Next();
     }
+    if (streq0(native, "__ResourceCall") && argc == 3) {
+        { const char* s1 = S(first + 1); const char* s2 = S(first + 2); E("%s = resourceFindOf(%s, %s);", S(first), s1, s2); }
+        d = first + 1; SetR(first, false); return Next();
+    }
     if (streq0(native, "__ResourceCall") && argc == 6) {
         if (!fcListHasStr(g->errorClasses, "IndexOutOfBoundsException")) fcListAdd(g->c, g->errorClasses, (void*)"IndexOutOfBoundsException");   /* (resourceRead throws it) */
         const char* s0 = S(first); const char* s1 = S(first + 1); const char* s2 = S(first + 2); const char* s3 = S(first + 3); const char* s4 = S(first + 4); const char* s5 = S(first + 5);

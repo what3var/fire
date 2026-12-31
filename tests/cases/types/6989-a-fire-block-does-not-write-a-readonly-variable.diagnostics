@@ -1,0 +1,1 @@
+error E4051: 'g' is 'readonly' and cannot be assigned after its declaration (line 5)

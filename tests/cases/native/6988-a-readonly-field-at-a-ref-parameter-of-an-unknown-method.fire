@@ -1,0 +1,28 @@
+// SPEC 5.4.2: where the method is not known before the call, what is `readonly` goes there as a value - a `ref` parameter refuses it; a constructor may give its own field
+class U {
+    public undefined Take(ref int x) { x = 5 }
+    public undefined Read(int x) { print("read " + x) }
+    public static undefined Set(ref int x) { x = x + 10 }
+}
+class C {
+    public readonly int Fixed = 1
+    public int Open = 2
+    construct() { U.Set(this.Fixed); U.Set(Fixed) }
+    public undefined M(any o) {
+        try { o.Take(Fixed) } catch (ArgumentException e) { print("bare: " + e.Message) }
+        o.Take(Open)
+    }
+}
+readonly int g = 1
+any o = new U()
+var c = new C()
+print(c.Fixed)
+try { o.Take(g) } catch (ArgumentException e) { print(e.Message) }
+try { o.Take(c.Fixed) } catch (ArgumentException e) { print(e.Message) }
+o.Take(c.Open)
+o.Read(g)
+o.Read(c.Fixed)
+print(g + " " + c.Fixed + " " + c.Open)
+c.Open = 3
+c.M(o)
+print(c.Fixed + " " + c.Open)

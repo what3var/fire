@@ -73,6 +73,7 @@ FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in p
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
+FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -85,6 +86,7 @@ FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywi
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.

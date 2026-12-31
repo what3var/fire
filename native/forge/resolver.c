@@ -20,7 +20,7 @@ typedef struct FcResolvedRef {
     int64_t value;                   /* EnumMember */
     const char* enumType;            /* EnumMember: the name of its enum (Values.EnumType), NULL: none */
     const char* className;           /* StaticMember */
-    int storage;                     /* StaticMember: 1 a static field - it has an address (`ref`) -, 2 one that is `readonly`, 0 anything else */
+    int storage;                     /* StaticMember: 1 a static field - it has an address (`ref`) -, 2 one that is `readonly`, 0 anything else; Local, Global: 2 a `readonly` variable */
 } FcResolvedRef;
 
 static FcResolvedRef* fcRef(FcCtx* c, FcRefKind kind) { FcResolvedRef* r = (FcResolvedRef*)fcAlloc(c, sizeof *r); r->kind = kind; return r; }
@@ -104,6 +104,7 @@ typedef struct FcResolveResult {
     FcDict* overloadExact;         /* Expr* (a call) -> FcMethodDecl*: the overload the types of a lambda chose - the call names it exactly, the run time knows a lambda
                                     * by the number of its parameters only */
     FcDict* refArgTypes;           /* Expr* (a variable given to a call whose method may take it by `ref`) -> FcTypeRef*: its declared type (SPEC 5.4.3) */
+    FcDict* refReadonly;           /* Expr* (set): a `readonly` field given to such a call: it goes there as a value, a `ref` parameter refuses it at run time (SPEC 5.4.2) */
     FcDict* refUnknownCalls;       /* Expr* (a call with a variable that may go to a `ref` parameter, whose method the type checker does not know) */
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
     FcDict* derivedDefined;        /* LambdaParam* */
@@ -2302,6 +2303,7 @@ static FcResolvedRef* fcGlobalRef(FcResolver* r, FcResolverScope* global, int sl
     ref->width = FC_VALI(fcDictGet(&global->widths, name));
     ref->arrayElem = ad ? ad->type : NULL;
     ref->arrayRank = ad ? ad->rank : 0;
+    ref->storage = fcDictHas(&global->readonlySlots, name) ? 2 : 0;
     return ref;
 }
 
@@ -2326,6 +2328,7 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
             ref->width = FC_VALI(fcDictGet(&scope->widths, name));
             ref->arrayElem = ad ? ad->type : NULL;
             ref->arrayRank = ad ? ad->rank : 0;
+            ref->storage = fcDictHas(&scope->readonlySlots, name) ? 2 : 0;
             return ref;
         }
         depth++;
@@ -2873,6 +2876,21 @@ static void ResolveNewTargetOf(FcResolver* r, FcNewExpr* ne) {
 
 static int fcArityOf(FcResolver* r, FcExpr* e) { void* v; return fcDictTry(&r->calleeArity, e, &v) ? FC_VALI(v) : FC_NULL_INT; }
 
+/* `Resource.Find(name)` in the code of a plugin is `Resource.FindOf(name, <the plugin>)`: its own files come first (docs/stdlib/resources.md). The plugin is
+ * the number its files start at, by 65536 - so that it fits every `int`. */
+static void FindOfPlugin(FcResolver* r, FcCallExpr* call) {
+    FcMemberExpr* me = (FcMemberExpr*)call->callee;
+    const FcResolvedRef* ref;
+    FcLiteralExpr* plugin;
+    if (me->h.kind != EK_MemberExpr || !streq0(me->name, "Find") || call->args->count != 1 || call->argNames != NULL) return;
+    ref = (const FcResolvedRef*)fcDictGet(&r->refs, me);
+    if (ref == NULL || ref->kind != RR_StaticMember || !streq0(ref->className, "Resource")) return;
+    plugin = FC_NEW(R_, FcLiteralExpr, .h = {EK_LiteralExpr, call->h.line});
+    plugin->value.kind = VK_Int;
+    plugin->value.i = R_->resourceBase >> 16;
+    me->name = "FindOf";
+    fcListAdd(R_, call->args, plugin);
+}
 static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
     int i;
     switch (expr->kind) {
@@ -2939,6 +2957,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
             if (call->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)call->callee)->name, "resume")) fcDictPut(&r->resumeUses, call->callee, NULL);
             if (call->typeArgs) for (i = 0; i < call->typeArgs->count; i++) gValidateTypeRef(r, (FcTypeRef*)call->typeArgs->items[i], call->h.line);
             ResolveExpr(r, call->callee);
+            if (R_->resourceBase != 0) FindOfPlugin(r, call);
             for (i = 0; i < call->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)call->args->items[i]);
             break;
         }
@@ -3145,8 +3164,24 @@ static void ResolveAssignTarget(FcResolver* r, FcExpr* target) {
     }
 }
 
-static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName) {
+/* every instance member of this name in the classes is a `readonly` field (and there is one) */
+static bool fcReadonlyEverywhere(FcDict* classes, const char* fieldName) {
     bool any = false;
+    int i;
+    FC_DICT_EACH(classes, e) {
+        FcClassDecl* cd = (FcClassDecl*)e->value;
+        for (i = 0; i < cd->members->count; i++) {
+            FcStmt* m = (FcStmt*)cd->members->items[i];
+            if (m->kind == SK_FieldDecl && !((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, fieldName)) {
+                if (!((FcFieldDecl*)m)->isReadonly) return false;
+                any = true;
+            } else if (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, fieldName)) return false;
+            else if (m->kind == SK_MethodDecl && !((FcMethodDecl*)m)->isStatic && streq0(((FcMethodDecl*)m)->name, fieldName)) return false;
+        }
+    }
+    return any;
+}
+static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName) {
     int i;
     /* (every assignment to a member asks: nearly no name is one of a readonly field, and only for those the classes are looked through) */
     if (!r->readonlyFields) {
@@ -3160,22 +3195,11 @@ static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName) {
         }
     }
     if (!fcDictHas(r->readonlyFields, fieldName)) return false;
-    FC_DICT_EACH(&r->classes, e) {
-        FcClassDecl* cd = (FcClassDecl*)e->value;
-        for (i = 0; i < cd->members->count; i++) {
-            FcStmt* m = (FcStmt*)cd->members->items[i];
-            if (m->kind == SK_FieldDecl && !((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, fieldName)) {
-                if (!((FcFieldDecl*)m)->isReadonly) return false;
-                any = true;
-            } else if (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, fieldName)) return false;
-            else if (m->kind == SK_MethodDecl && !((FcMethodDecl*)m)->isStatic && streq0(((FcMethodDecl*)m)->name, fieldName)) return false;
-        }
-    }
     FC_DICT_EACH(&r->interfaces, e) {
         FcInterfaceDecl* iface = (FcInterfaceDecl*)e->value;
         if (iface->properties) for (i = 0; i < iface->properties->count; i++) if (streq0(((FcInterfacePropertySig*)iface->properties->items[i])->name, fieldName)) return false;
     }
-    return any;
+    return fcReadonlyEverywhere(&r->classes, fieldName);
 }
 static bool IsReadonlyField(FcClassDecl* cd, const char* fieldName) {
     int i;
@@ -3255,6 +3279,7 @@ static void ResolveFireStmt(FcResolver* r, FcFireStmt* fs) {
     saved = r->current;
     r->current = fcScopeNew(r, NULL, true);
     if (!r->noShadowGlobals) FC_DICT_EACH(&r->globalScope->slots, e) fcDictPut(&r->current->slots, e->key, e->value);
+    if (!r->noShadowGlobals) FC_DICT_EACH(&r->globalScope->readonlySlots, e) fcSetAdd(&r->current->readonlySlots, (const char*)e->key);
     nextCaptureSlot = r->noShadowGlobals ? 0 : fcDictCount(&r->globalScope->slots);
     if (!r->noShadowGlobals && r->finalGlobalCount != FC_NULL_INT)
         for (; nextCaptureSlot < r->finalGlobalCount; nextCaptureSlot++) fcDictPut(&r->current->slots, fcFmt(R_, "\x01" "global:%d", nextCaptureSlot), FC_IVAL(nextCaptureSlot));

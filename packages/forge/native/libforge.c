@@ -13311,7 +13311,7 @@ typedef struct FcResolvedRef {
     int64_t value;                   /* EnumMember */
     const char* enumType;            /* EnumMember: the name of its enum (Values.EnumType), NULL: none */
     const char* className;           /* StaticMember */
-    int storage;                     /* StaticMember: 1 a static field - it has an address (`ref`) -, 2 one that is `readonly`, 0 anything else */
+    int storage;                     /* StaticMember: 1 a static field - it has an address (`ref`) -, 2 one that is `readonly`, 0 anything else; Local, Global: 2 a `readonly` variable */
 } FcResolvedRef;
 
 static FcResolvedRef* fcRef(FcCtx* c, FcRefKind kind) { FcResolvedRef* r = (FcResolvedRef*)fcAlloc(c, sizeof *r); r->kind = kind; return r; }
@@ -13395,6 +13395,7 @@ typedef struct FcResolveResult {
     FcDict* overloadExact;         /* Expr* (a call) -> FcMethodDecl*: the overload the types of a lambda chose - the call names it exactly, the run time knows a lambda
                                     * by the number of its parameters only */
     FcDict* refArgTypes;           /* Expr* (a variable given to a call whose method may take it by `ref`) -> FcTypeRef*: its declared type (SPEC 5.4.3) */
+    FcDict* refReadonly;           /* Expr* (set): a `readonly` field given to such a call: it goes there as a value, a `ref` parameter refuses it at run time (SPEC 5.4.2) */
     FcDict* refUnknownCalls;       /* Expr* (a call with a variable that may go to a `ref` parameter, whose method the type checker does not know) */
     FcDict* receiverTypeArgs;      /* Expr* -> fc8 */
     FcDict* derivedDefined;        /* LambdaParam* */
@@ -15593,6 +15594,7 @@ static FcResolvedRef* fcGlobalRef(FcResolver* r, FcResolverScope* global, int sl
     ref->width = FC_VALI(fcDictGet(&global->widths, name));
     ref->arrayElem = ad ? ad->type : NULL;
     ref->arrayRank = ad ? ad->rank : 0;
+    ref->storage = fcDictHas(&global->readonlySlots, name) ? 2 : 0;
     return ref;
 }
 
@@ -15617,6 +15619,7 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
             ref->width = FC_VALI(fcDictGet(&scope->widths, name));
             ref->arrayElem = ad ? ad->type : NULL;
             ref->arrayRank = ad ? ad->rank : 0;
+            ref->storage = fcDictHas(&scope->readonlySlots, name) ? 2 : 0;
             return ref;
         }
         depth++;
@@ -16164,6 +16167,21 @@ static void ResolveNewTargetOf(FcResolver* r, FcNewExpr* ne) {
 
 static int fcArityOf(FcResolver* r, FcExpr* e) { void* v; return fcDictTry(&r->calleeArity, e, &v) ? FC_VALI(v) : FC_NULL_INT; }
 
+/* `Resource.Find(name)` in the code of a plugin is `Resource.FindOf(name, <the plugin>)`: its own files come first (docs/stdlib/resources.md). The plugin is
+ * the number its files start at, by 65536 - so that it fits every `int`. */
+static void FindOfPlugin(FcResolver* r, FcCallExpr* call) {
+    FcMemberExpr* me = (FcMemberExpr*)call->callee;
+    const FcResolvedRef* ref;
+    FcLiteralExpr* plugin;
+    if (me->h.kind != EK_MemberExpr || !streq0(me->name, "Find") || call->args->count != 1 || call->argNames != NULL) return;
+    ref = (const FcResolvedRef*)fcDictGet(&r->refs, me);
+    if (ref == NULL || ref->kind != RR_StaticMember || !streq0(ref->className, "Resource")) return;
+    plugin = FC_NEW(R_, FcLiteralExpr, .h = {EK_LiteralExpr, call->h.line});
+    plugin->value.kind = VK_Int;
+    plugin->value.i = R_->resourceBase >> 16;
+    me->name = "FindOf";
+    fcListAdd(R_, call->args, plugin);
+}
 static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
     int i;
     switch (expr->kind) {
@@ -16230,6 +16248,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
             if (call->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)call->callee)->name, "resume")) fcDictPut(&r->resumeUses, call->callee, NULL);
             if (call->typeArgs) for (i = 0; i < call->typeArgs->count; i++) gValidateTypeRef(r, (FcTypeRef*)call->typeArgs->items[i], call->h.line);
             ResolveExpr(r, call->callee);
+            if (R_->resourceBase != 0) FindOfPlugin(r, call);
             for (i = 0; i < call->args->count; i++) ResolveExprAllowTake(r, (FcExpr*)call->args->items[i]);
             break;
         }
@@ -16436,8 +16455,24 @@ static void ResolveAssignTarget(FcResolver* r, FcExpr* target) {
     }
 }
 
-static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName) {
+/* every instance member of this name in the classes is a `readonly` field (and there is one) */
+static bool fcReadonlyEverywhere(FcDict* classes, const char* fieldName) {
     bool any = false;
+    int i;
+    FC_DICT_EACH(classes, e) {
+        FcClassDecl* cd = (FcClassDecl*)e->value;
+        for (i = 0; i < cd->members->count; i++) {
+            FcStmt* m = (FcStmt*)cd->members->items[i];
+            if (m->kind == SK_FieldDecl && !((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, fieldName)) {
+                if (!((FcFieldDecl*)m)->isReadonly) return false;
+                any = true;
+            } else if (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, fieldName)) return false;
+            else if (m->kind == SK_MethodDecl && !((FcMethodDecl*)m)->isStatic && streq0(((FcMethodDecl*)m)->name, fieldName)) return false;
+        }
+    }
+    return any;
+}
+static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName) {
     int i;
     /* (every assignment to a member asks: nearly no name is one of a readonly field, and only for those the classes are looked through) */
     if (!r->readonlyFields) {
@@ -16451,22 +16486,11 @@ static bool IsReadonlyEverywhere(FcResolver* r, const char* fieldName) {
         }
     }
     if (!fcDictHas(r->readonlyFields, fieldName)) return false;
-    FC_DICT_EACH(&r->classes, e) {
-        FcClassDecl* cd = (FcClassDecl*)e->value;
-        for (i = 0; i < cd->members->count; i++) {
-            FcStmt* m = (FcStmt*)cd->members->items[i];
-            if (m->kind == SK_FieldDecl && !((FcFieldDecl*)m)->isStatic && streq0(((FcFieldDecl*)m)->name, fieldName)) {
-                if (!((FcFieldDecl*)m)->isReadonly) return false;
-                any = true;
-            } else if (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, fieldName)) return false;
-            else if (m->kind == SK_MethodDecl && !((FcMethodDecl*)m)->isStatic && streq0(((FcMethodDecl*)m)->name, fieldName)) return false;
-        }
-    }
     FC_DICT_EACH(&r->interfaces, e) {
         FcInterfaceDecl* iface = (FcInterfaceDecl*)e->value;
         if (iface->properties) for (i = 0; i < iface->properties->count; i++) if (streq0(((FcInterfacePropertySig*)iface->properties->items[i])->name, fieldName)) return false;
     }
-    return any;
+    return fcReadonlyEverywhere(&r->classes, fieldName);
 }
 static bool IsReadonlyField(FcClassDecl* cd, const char* fieldName) {
     int i;
@@ -16546,6 +16570,7 @@ static void ResolveFireStmt(FcResolver* r, FcFireStmt* fs) {
     saved = r->current;
     r->current = fcScopeNew(r, NULL, true);
     if (!r->noShadowGlobals) FC_DICT_EACH(&r->globalScope->slots, e) fcDictPut(&r->current->slots, e->key, e->value);
+    if (!r->noShadowGlobals) FC_DICT_EACH(&r->globalScope->readonlySlots, e) fcSetAdd(&r->current->readonlySlots, (const char*)e->key);
     nextCaptureSlot = r->noShadowGlobals ? 0 : fcDictCount(&r->globalScope->slots);
     if (!r->noShadowGlobals && r->finalGlobalCount != FC_NULL_INT)
         for (; nextCaptureSlot < r->finalGlobalCount; nextCaptureSlot++) fcDictPut(&r->current->slots, fcFmt(R_, "\x01" "global:%d", nextCaptureSlot), FC_IVAL(nextCaptureSlot));
@@ -17607,6 +17632,7 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_WhereCode "E4013"   /* a type argument that does not satisfy the `where` conditions of its type parameter (from the resolver; the code stayed) */
 #define TC_TypeArgsRequiredCode "TC045"   /* a generic class or interface named without its type arguments */
 #define TC_GenericFormCode "TC046"        /* `generic X` where it cannot stand: X is not generic, `new generic X()`, a base class */
+#define TC_ReadonlyVariableCode "E4051"
 #define TC_ReadonlyWriteCode "E4052"
 #define TC_ArrayKeepsCode "E4088"
 
@@ -21701,6 +21727,35 @@ static bool RefFits(FcTC* t, const FcST* given, const FcST* declared, const FcEx
 }
 static const char* ReceiverClass(FcTC* t, FcExpr* access);
 static bool IsLocal(FcTC* t, const char* name);
+static FcClassDecl* RecordOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver);
+static FcClassDecl* ReadonlyOwner(FcTC* t, const FcST* target, const char* name, FcExpr* receiver);
+static const FcST* ThisClass(FcTC* t);
+/* The class whose `readonly` field (record: false) or record field (true) the variable `ae` is, where it must not be written; NULL: it may be written, or
+ * nothing is known. `everywhere`: the receiver is not known, but every member of this name is a `readonly` field. */
+static FcClassDecl* ReadonlyFieldOf(FcTC* t, FcExpr* ae, bool* record, bool* everywhere) {
+    const FcResolvedRef* r = (const FcResolvedRef*)fcDictGet(t->refs, ae);
+    const FcST* target;
+    const char* name;
+    FcExpr* receiver = NULL;
+    FcClassDecl* d;
+    *record = *everywhere = false;
+    if (ae->kind == EK_IdentifierExpr) {
+        if (r == NULL || r->kind != RR_ImplicitThisMember || t->cls == NULL) return NULL;
+        name = ((FcIdentifierExpr*)ae)->name;
+        target = ThisClass(t);
+    } else if (ae->kind == EK_MemberExpr) {
+        if (r != NULL && (r->kind == RR_StaticMember || r->kind == RR_EnumMember)) return NULL;
+        name = ((FcMemberExpr*)ae)->name;
+        receiver = ((FcMemberExpr*)ae)->target;
+        target = receiver->kind == EK_ThisExpr && t->cls != NULL ? ThisClass(t) : (const FcST*)fcDictGet(&t->exprTypes, receiver);
+    } else return NULL;
+    if (target == NULL || target->kind != STK_Class) {
+        *everywhere = target != NULL && stIsDynamic(target) && fcReadonlyEverywhere(t->classes, name);
+        return NULL;
+    }
+    if ((d = RecordOf(t, target, name, receiver)) != NULL) { *record = true; return d; }
+    return ReadonlyOwner(t, target, name, receiver);
+}
 static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, FcExpr* ae, const char* parameter, const char* what, const char* who) {
     const char* why;
     bool wantsDefined = declared != NULL && (declared->nul == NUL_Defined || ArrayDefinedState(declared) == 1);
@@ -21715,6 +21770,20 @@ static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, F
             const FcResolvedRef* sr = (const FcResolvedRef*)fcDictGet(t->refs, ae);
             if (sr != NULL && sr->kind == RR_StaticMember && sr->storage == 2) {
                 ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'static readonly', so it cannot be passed to %s: the %s may write the variable - copy the value to a variable", PlainName(t, sr->className), name, parameter, who), ae->line);
+                return;
+            }
+            if (sr != NULL && (sr->kind == RR_Local || sr->kind == RR_Global) && sr->storage == 2) {
+                ReportError(t, TC_ReadonlyVariableCode, TF(t, "'%s' is 'readonly', so it cannot be passed to %s: the %s may write the variable - copy the value to a variable", name, parameter, who), ae->line);
+                return;
+            }
+        }
+        {
+            bool record, everywhere;
+            const FcClassDecl* d = ReadonlyFieldOf(t, ae, &record, &everywhere);
+            if (d != NULL || everywhere) {
+                const char* field = d != NULL ? TF(t, "%s.%s", PlainName(t, d->name), name) : name;
+                ReportError(t, record ? TC_RecordWriteCode : TC_ReadonlyWriteCode, TF(t, record ? "'%s' is a field of a record, so it cannot be passed to %s: the %s may write it - copy the value to a variable"
+                    : "'%s' is 'readonly', so it cannot be passed to %s: the %s may write it - copy the value to a variable", field, parameter, who), ae->line);
                 return;
             }
         }
@@ -21802,6 +21871,10 @@ static bool NoteRefArgs(FcTC* t, const char* name, const FcList* args) {   /* tr
         FcTypeRef* r;
         if (!IsRefVariable(a)) continue;
         any = true;
+        {
+            bool record, everywhere;
+            if (ReadonlyFieldOf(t, a, &record, &everywhere) != NULL || everywhere) fcSetAdd(t->rr->refReadonly, a); else fcDictRemove(t->rr->refReadonly, a);
+        }
         type = RefVariableType(t, (const FcST*)fcDictGet(&t->exprTypes, a), a);
         if (type == NULL || type->silent || type->typeParam != NULL || type->kind == STK_Dynamic || type->kind == STK_Undefined || type->kind == STK_Lambda) { fcDictRemove(t->rr->refArgTypes, a); continue; }
         r = type->kind == STK_Object ? fcTcTypeRef(t, "class", FC_NULL_INT) : ContextParamType(t, type);
@@ -26912,26 +26985,28 @@ static bool fcChainHasClass(FcTC* t, FcList* chain, const char* name) {
     for (i = 0; i < chain->count; i++) if (streq0(((FcClassDecl*)((FcChainEntry*)chain->items[i])->decl)->name, name)) return true;
     return false;
 }
-static void CheckRecordWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+/* the record whose field `name` is, where it must not be written; NULL: it is none, or its constructor writes it */
+static FcClassDecl* RecordOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver) {
     FcList* chain;
     FcClassDecl* first;
     bool has = false;
     int i, k;
-    if (target->kind != STK_Class || target->cls == NULL) return;
+    if (target->kind != STK_Class || target->cls == NULL) return NULL;
     chain = Chain(t, target);
-    if (chain->count == 0 || !(first = (FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord) return;
+    if (chain->count == 0 || !(first = (FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord) return NULL;
     for (i = 0; i < chain->count && !has; i++) {
         FcClassDecl* d = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
         for (k = 0; k < d->members->count; k++) { FcStmt* m = (FcStmt*)d->members->items[k]; if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name) && !((FcFieldDecl*)m)->isStatic) has = true; }
     }
-    if (!has) return;
-    if (t->inConstructor && !t->inBoundLambda && (receiver == NULL || receiver->kind == EK_ThisExpr) && t->cls != NULL && fcChainHasClass(t, chain, t->cls->name)) return;
-    ReportError(t, TC_RecordWriteCode, TF(t, "'%s' is a field of the record '%s': a record is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .%s = ... }'", name, first->name, name), line);
+    if (!has) return NULL;
+    if (t->inConstructor && !t->inBoundLambda && (receiver == NULL || receiver->kind == EK_ThisExpr) && t->cls != NULL && fcChainHasClass(t, chain, t->cls->name)) return NULL;
+    return first;
 }
-static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+/* the class whose `readonly` field `name` is, where it must not be written; NULL: it may be, or not every member the name can mean is known */
+static FcClassDecl* ReadonlyOwner(FcTC* t, const FcST* target, const char* name, FcExpr* receiver) {
     FcList* chain;
     int i, k, j;
-    if (target->kind != STK_Class || target->cls == NULL || !FullyKnown(t, target)) return;
+    if (target->kind != STK_Class || target->cls == NULL || !FullyKnown(t, target)) return NULL;
     chain = Chain(t, target);
     for (i = 0; i < chain->count; i++) {
         FcClassDecl* decl = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
@@ -26944,8 +27019,8 @@ static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, Fc
                 || (m->kind == SK_MethodDecl && !((FcMethodDecl*)m)->isStatic && streq0(((FcMethodDecl*)m)->name, name))) member = m;
         }
         if (!member) continue;
-        if (!(member->kind == SK_FieldDecl && ((FcFieldDecl*)member)->isReadonly)) return;
-        if (t->inConstructor && !t->inBoundLambda && (receiver == NULL || receiver->kind == EK_ThisExpr) && t->cls != NULL && fcChainHasClass(t, Chain(t, ThisClass(t)), decl->name)) return;
+        if (!(member->kind == SK_FieldDecl && ((FcFieldDecl*)member)->isReadonly)) return NULL;
+        if (t->inConstructor && !t->inBoundLambda && (receiver == NULL || receiver->kind == EK_ThisExpr) && t->cls != NULL && fcChainHasClass(t, Chain(t, ThisClass(t)), decl->name)) return NULL;
         derived = DerivedClasses(t, target->cls);
         for (j = 0; j < derived->count; j++) {
             FcClassDecl* dd = (FcClassDecl*)fcDictGet(t->classes, derived->items[j]);
@@ -26953,12 +27028,20 @@ static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, Fc
             for (k = 0; k < dd->members->count; k++) {
                 FcStmt* m = (FcStmt*)dd->members->items[k];
                 if ((m->kind == SK_FieldDecl && !((FcFieldDecl*)m)->isStatic && !((FcFieldDecl*)m)->isReadonly && streq0(((FcFieldDecl*)m)->name, name))
-                    || (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, name))) return;
+                    || (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, name))) return NULL;
             }
         }
-        ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of the declaring class", PlainName(t, decl->name), name), line);
-        return;
+        return decl;
     }
+    return NULL;
+}
+static void CheckRecordWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+    const FcClassDecl* first = RecordOf(t, target, name, receiver);
+    if (first != NULL) ReportError(t, TC_RecordWriteCode, TF(t, "'%s' is a field of the record '%s': a record is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .%s = ... }'", name, first->name, name), line);
+}
+static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+    const FcClassDecl* decl = ReadonlyOwner(t, target, name, receiver);
+    if (decl != NULL) ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of the declaring class", PlainName(t, decl->name), name), line);
 }
 static void CheckRecordDecl(FcTC* t, FcClassDecl* decl) {
     int i;
@@ -31128,6 +31211,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     if (!resolved->overloadHints) resolved->overloadHints = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadArrayArgs) resolved->overloadArrayArgs = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->refUnknownCalls) resolved->refUnknownCalls = fcDictNew(c, FC_KEY_PTR);
+    if (!resolved->refReadonly) resolved->refReadonly = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->refArgTypes) resolved->refArgTypes = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->overloadExact) resolved->overloadExact = fcDictNew(c, FC_KEY_PTR);
     if (!resolved->receiverTypeArgs) resolved->receiverTypeArgs = fcDictNew(c, FC_KEY_PTR);
@@ -32830,6 +32914,7 @@ FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in p
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
+FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32842,6 +32927,7 @@ FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywi
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33149,6 +33235,7 @@ FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in p
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
+FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33161,6 +33248,7 @@ FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywi
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33274,6 +33362,7 @@ FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in p
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
+FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33286,6 +33375,7 @@ FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywi
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33393,6 +33483,7 @@ FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in p
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
+FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33405,6 +33496,7 @@ FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywi
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33517,6 +33609,7 @@ FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in p
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
+FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33529,6 +33622,7 @@ FIRE_FEATURE_FLAG(6, ArrayWidth, WideArrays) /* the width of a length (`#arraywi
 FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
+FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -39763,6 +39857,7 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
 static bool IsAddressable(FcComp* cm, FcExpr* arg) {
     FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, arg);
     if (r && r->kind == RR_StaticMember) return r->storage == 1;   /* (a static property, a `static readonly` field: a value) */
+    if ((r && r->storage == 2) || (cm->sh->rr->refReadonly && fcDictHas(cm->sh->rr->refReadonly, arg))) return false;   /* (a `readonly` variable or field: a value) */
     if (arg->kind == EK_IdentifierExpr) return r && (r->kind == RR_Local || r->kind == RR_Global || r->kind == RR_ImplicitThisMember);
     if (arg->kind == EK_MemberExpr) return !(r && r->kind == RR_EnumMember);
     return arg->kind == EK_IndexExpr;
@@ -62909,6 +63004,10 @@ static FgStep StepCoreNative(FgSC* x) {
         { const char* s0 = S(first); const char* s1 = S(first + 1); E("%s = resourceCall(%s.i, %s, &%s);", s0, s0, s1, OwnerList()); }
         Check();
         d = first + 1; SetR(first, true); return Next();
+    }
+    if (streq0(native, "__ResourceCall") && argc == 3) {
+        { const char* s1 = S(first + 1); const char* s2 = S(first + 2); E("%s = resourceFindOf(%s, %s);", S(first), s1, s2); }
+        d = first + 1; SetR(first, false); return Next();
     }
     if (streq0(native, "__ResourceCall") && argc == 6) {
         if (!fcListHasStr(g->errorClasses, "IndexOutOfBoundsException")) fcListAdd(g->c, g->errorClasses, (void*)"IndexOutOfBoundsException");   /* (resourceRead throws it) */

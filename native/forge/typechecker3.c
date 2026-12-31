@@ -975,26 +975,28 @@ static bool fcChainHasClass(FcTC* t, FcList* chain, const char* name) {
     for (i = 0; i < chain->count; i++) if (streq0(((FcClassDecl*)((FcChainEntry*)chain->items[i])->decl)->name, name)) return true;
     return false;
 }
-static void CheckRecordWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+/* the record whose field `name` is, where it must not be written; NULL: it is none, or its constructor writes it */
+static FcClassDecl* RecordOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver) {
     FcList* chain;
     FcClassDecl* first;
     bool has = false;
     int i, k;
-    if (target->kind != STK_Class || target->cls == NULL) return;
+    if (target->kind != STK_Class || target->cls == NULL) return NULL;
     chain = Chain(t, target);
-    if (chain->count == 0 || !(first = (FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord) return;
+    if (chain->count == 0 || !(first = (FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord) return NULL;
     for (i = 0; i < chain->count && !has; i++) {
         FcClassDecl* d = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
         for (k = 0; k < d->members->count; k++) { FcStmt* m = (FcStmt*)d->members->items[k]; if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name) && !((FcFieldDecl*)m)->isStatic) has = true; }
     }
-    if (!has) return;
-    if (t->inConstructor && !t->inBoundLambda && (receiver == NULL || receiver->kind == EK_ThisExpr) && t->cls != NULL && fcChainHasClass(t, chain, t->cls->name)) return;
-    ReportError(t, TC_RecordWriteCode, TF(t, "'%s' is a field of the record '%s': a record is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .%s = ... }'", name, first->name, name), line);
+    if (!has) return NULL;
+    if (t->inConstructor && !t->inBoundLambda && (receiver == NULL || receiver->kind == EK_ThisExpr) && t->cls != NULL && fcChainHasClass(t, chain, t->cls->name)) return NULL;
+    return first;
 }
-static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+/* the class whose `readonly` field `name` is, where it must not be written; NULL: it may be, or not every member the name can mean is known */
+static FcClassDecl* ReadonlyOwner(FcTC* t, const FcST* target, const char* name, FcExpr* receiver) {
     FcList* chain;
     int i, k, j;
-    if (target->kind != STK_Class || target->cls == NULL || !FullyKnown(t, target)) return;
+    if (target->kind != STK_Class || target->cls == NULL || !FullyKnown(t, target)) return NULL;
     chain = Chain(t, target);
     for (i = 0; i < chain->count; i++) {
         FcClassDecl* decl = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
@@ -1007,8 +1009,8 @@ static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, Fc
                 || (m->kind == SK_MethodDecl && !((FcMethodDecl*)m)->isStatic && streq0(((FcMethodDecl*)m)->name, name))) member = m;
         }
         if (!member) continue;
-        if (!(member->kind == SK_FieldDecl && ((FcFieldDecl*)member)->isReadonly)) return;
-        if (t->inConstructor && !t->inBoundLambda && (receiver == NULL || receiver->kind == EK_ThisExpr) && t->cls != NULL && fcChainHasClass(t, Chain(t, ThisClass(t)), decl->name)) return;
+        if (!(member->kind == SK_FieldDecl && ((FcFieldDecl*)member)->isReadonly)) return NULL;
+        if (t->inConstructor && !t->inBoundLambda && (receiver == NULL || receiver->kind == EK_ThisExpr) && t->cls != NULL && fcChainHasClass(t, Chain(t, ThisClass(t)), decl->name)) return NULL;
         derived = DerivedClasses(t, target->cls);
         for (j = 0; j < derived->count; j++) {
             FcClassDecl* dd = (FcClassDecl*)fcDictGet(t->classes, derived->items[j]);
@@ -1016,12 +1018,20 @@ static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, Fc
             for (k = 0; k < dd->members->count; k++) {
                 FcStmt* m = (FcStmt*)dd->members->items[k];
                 if ((m->kind == SK_FieldDecl && !((FcFieldDecl*)m)->isStatic && !((FcFieldDecl*)m)->isReadonly && streq0(((FcFieldDecl*)m)->name, name))
-                    || (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, name))) return;
+                    || (m->kind == SK_PropertyDecl && !((FcPropertyDecl*)m)->isStatic && streq0(((FcPropertyDecl*)m)->name, name))) return NULL;
             }
         }
-        ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of the declaring class", PlainName(t, decl->name), name), line);
-        return;
+        return decl;
     }
+    return NULL;
+}
+static void CheckRecordWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+    const FcClassDecl* first = RecordOf(t, target, name, receiver);
+    if (first != NULL) ReportError(t, TC_RecordWriteCode, TF(t, "'%s' is a field of the record '%s': a record is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .%s = ... }'", name, first->name, name), line);
+}
+static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+    const FcClassDecl* decl = ReadonlyOwner(t, target, name, receiver);
+    if (decl != NULL) ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of the declaring class", PlainName(t, decl->name), name), line);
 }
 static void CheckRecordDecl(FcTC* t, FcClassDecl* decl) {
     int i;

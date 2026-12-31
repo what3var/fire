@@ -328,7 +328,7 @@ static Value vmcString(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnLi
     return stringCall(a[0].i, a[1], (int)argc - 2, VM_A(2), VM_A(3), list);
 }
 static Value vmcChar(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)argc; return charCall(a[0].i, a[1], list); }
-static Value vmcResource(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return argc == 6 ? resourceRead(a[1], a[2], a[3], a[4], a[5]) : resourceCall(a[0].i, a[1], list); }
+static Value vmcResource(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; return argc == 6 ? resourceRead(a[1], a[2], a[3], a[4], a[5]) : argc == 3 ? resourceFindOf(a[1], a[2]) : resourceCall(a[0].i, a[1], list); }
 static Value vmcMath(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { (void)vm; (void)fr; (void)list; return mathCall(a[0].i, a[1], VM_A(2)); }
 static Value vmcJson(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) { return vmJsonCall(vm, fr, argc, a, list); }
 static Value vmcEnv(Vm* vm, VmFrame* fr, uint32_t argc, const Value* a, OwnList* list) {

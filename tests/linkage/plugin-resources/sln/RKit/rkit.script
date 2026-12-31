@@ -4,6 +4,7 @@ namespace RKit {
         static Resource first = new Resource("text.txt")
         construct() { }
         public Resource File(int n) { return n == 0 ? new Resource("text.txt") : new Resource("own.txt") }
+        public Resource Find(string name) { return Resource.Find(name) }
         public string Read() { return first.Text() + " (" + first.Length() + ", " + first.Name() + "), " + RApi.Lib.Text() }
     }
 }

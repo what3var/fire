@@ -1393,6 +1393,7 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
 static bool IsAddressable(FcComp* cm, FcExpr* arg) {
     FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, arg);
     if (r && r->kind == RR_StaticMember) return r->storage == 1;   /* (a static property, a `static readonly` field: a value) */
+    if ((r && r->storage == 2) || (cm->sh->rr->refReadonly && fcDictHas(cm->sh->rr->refReadonly, arg))) return false;   /* (a `readonly` variable or field: a value) */
     if (arg->kind == EK_IdentifierExpr) return r && (r->kind == RR_Local || r->kind == RR_Global || r->kind == RR_ImplicitThisMember);
     if (arg->kind == EK_MemberExpr) return !(r && r->kind == RR_EnumMember);
     return arg->kind == EK_IndexExpr;

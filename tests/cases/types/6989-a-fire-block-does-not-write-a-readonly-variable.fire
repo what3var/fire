@@ -1,0 +1,5 @@
+// SPEC 8.6: a `readonly` variable of the program is one in a `fire` block as well (a copy given `with` is the thread's own)
+readonly int g = 1
+int open = 2
+fire with g { g = 5; open = 3 }
+fire { g = 5 }

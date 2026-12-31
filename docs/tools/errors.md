@@ -349,8 +349,8 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E4048` | 'try …(...)' expects … |
 | `E4049` | (no longer reported: `try Name(...)` for functions registered as "tryable" is gone, see `E3036`; the code is not used again) |
 | `E4050` | '…' is a COPY of the outer variable inside the lambda (capture) and cannot be assigned there (declare a new local variable with a different name) |
-| `E4051` | '…' is 'readonly' and cannot be assigned after its declaration |
-| `E4052` | '….…' is 'readonly' and can only be assigned inside a constructor of the declaring class (`this.f = ...` outside a constructor; `obj.f = ...` where the class of `obj` is known - the type checker checks the member of that class, an error in lax mode too); a `static readonly` field given to a `ref` parameter |
+| `E4051` | '…' is 'readonly' and cannot be assigned after its declaration; a `readonly` variable given to a `ref` parameter (copy the value to a variable) |
+| `E4052` | '….…' is 'readonly' and can only be assigned inside a constructor of the declaring class (`this.f = ...` outside a constructor; `obj.f = ...` where the class of `obj` is known - the type checker checks the member of that class, an error in lax mode too); a `readonly` field, also a static one, given to a `ref` parameter (copy the value to a variable) |
 | `E4053` | '*' as an assignment target is only valid inside an 'unsafe' block |
 | `E4054` | Invalid assignment target |
 | `E4055` | '…' was already captured in this 'fire' |
@@ -605,7 +605,7 @@ Which mode decides (`--types`, the project setting `typeChecking`, `#lax` / `#st
 | `TC023` | The lambda uses '…' of the code around it: it gets a copy of it, made with the lambda - a change does not reach '…' outside, and a later change outside is not seen. Write 'taking …' (a copy), 'handover …' (moved) … / The thread uses the local '…' of the code around it: it gets a copy of it (a lambda or a `fire` block that uses a local without a word; a number is copied silently) |
 | `TC024` | 'take' gives the ownership to '…', which is an implicit copy (TC023): what it takes dies with the copy, not with the variable outside. Write 'taking …' or 'handover …' if that is meant. (a warning also in strict mode) |
 | `TC025` | '…' has no member '…' (nor a class derived from it) - '??.' would always skip it (`x??.name` where the type of `x` proves that the member is never there; an error) |
-| `TC026` | '…' is a field of the record '…': a record is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .… = ... }' (an error also in lax mode; through `any` the same write is the InvalidOperationException at run time) |
+| `TC026` | '…' is a field of the record '…': a record is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .… = ... }' (an error also in lax mode; also when the field is given to a `ref` parameter; through `any` the same write is the InvalidOperationException at run time) |
 | `TC027` | The field '…' of the record '…' is a '…': a record holds only what does not change - numbers, texts, enums, records, lambdas (a record field that is an object of a class, an array or a list; an error also in lax mode) |
 | `TC028` | 'with' without 'copy' or 'flat' is for records - '…' is a class: write 'copy x with { ... }' (a deep copy) or 'flat x with { ... }' (an error) |
 | `TC029` | An object goes into a channel only with a word: 'Send(copy x)' (a copy) or 'Send(take x)' (moved) - or fresh ('new', 'new T[n]', an array literal, the result of a call) (`ch.Send(x)` with an object, an array or a record; an error also in lax mode) |

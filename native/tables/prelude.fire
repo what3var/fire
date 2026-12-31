@@ -2122,6 +2122,12 @@ class Resource {
         if (id < 0) { return undefined }
         return new Resource(id)
     }
+    // Find in the code of a plugin (the compiler writes it so, with the number of the plugin): its own files first, then the program's, then those of the other plugins
+    public static Resource FindOf(string name, defined int plugin) {
+        defined int id = __ResourceCall(7, name, plugin)!int
+        if (id < 0) { return undefined }
+        return new Resource(id)
+    }
 
     // the path as it was written in the source
     public string Name() { return __ResourceCall(3, this.Id) }
