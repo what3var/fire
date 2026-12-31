@@ -1,4 +1,4 @@
-title: Numbers go in and out of a library as C numbers (the entry `_x` of a method): declared kinds, units, words, a byte, defaults, exceptions; lists of core filled and read at the place of the call; private fields of a class of a library
+title: Numbers go in and out of a library as C numbers (the entry `_x` of a method): declared kinds, units, words, a byte, defaults, exceptions; lists of core filled and read at the place of the call; private fields of a class of a library; methods the program overrides
 needs: gcc
 env FIRE_NATIVE_CACHE=$OUT/cache
 sh mkdir -p $OUT/source $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln

@@ -207,6 +207,13 @@ static FgFunc* xNumberCopy(FgSC* x, FgFunc* target, int first, int argc, int64_t
     if (owner) *test = fcFmt(g->c, "%s == NULL", TArgOfExpr(g, owner, place, OwnerIn(g, recv)));
     return copy;
 }
+/* A method that takes some numbers as Values (`int a`: it may be undefined) though this call gives plain ones: has it a copy that takes them as C numbers? */
+static bool xCopyBeats(FgSC* x, FgFunc* target, const FgCAbi* abi, int first, int argc, int64_t mask, const char* recv) {
+    const char* test;
+    int i;
+    for (i = 0; i < argc && i < abi->paramCount; i++) if (abi->paramType[i] == 0 && NumberCopyType(Ty(first + i)) != 0) break;
+    return i < argc && i < abi->paramCount && xNumberCopy(x, target, first, argc, mask, recv, &test) != NULL && !*test;
+}
 /* The call of a copy for numbers: `recv` its receiver (a lambda: the lambda), NULL for a static method */
 static const char* xCopyCall(FgSC* x, FgFunc* copy, const char* recv, int first, int argc) {
     FcList* args = xCAbiArgs(x, CAbiOf(g, copy), first, argc);
@@ -258,7 +265,8 @@ static FgStep xCallStaticMethod(FgSC* x) {
     if (helper) ES(ReflectionCallerAssign(g, f));
     mask = ArgMask();
     if (!staticNames) xNoteLamArgs(x, callee, d - argc, argc);
-    if (SlotScalars() && !specCondition && (mask == 0 || CAbiStaticCallee(g, f, ins)) && CAbiStaticCallee(g, f, ins) == callee && (cabi = CAbiOf(g, callee)) != NULL) {
+    if (SlotScalars() && !specCondition && (mask == 0 || CAbiStaticCallee(g, f, ins)) && CAbiStaticCallee(g, f, ins) == callee && (cabi = CAbiOf(g, callee)) != NULL
+        && (staticNames || helper || callee != target || !xCopyBeats(x, target, cabi, d - argc, argc, mask, ""))) {
         FcList* cargs = xCAbiArgs(x, cabi, d - argc, argc);
         const char* ccall = fcFmt(g->c, "%s(%s)", CName(g, callee), fgJoin(g->c, cargs, ", "));
         int rslot = d - argc;
@@ -278,7 +286,7 @@ static FgStep xCallStaticMethod(FgSC* x) {
         xNamedCallArgsOrFail(x, proto, d - argc, argc, staticNames, mask, "Undef()", fcFmt(g->c, "%s.%s", cls, method), &dpre, &nargs);
         staticArgs = fgTrimCommaSpace(nargs);
     }
-    if (!staticNames && !specCondition && callee == target && !helper && !CAbiOf(g, target)) {
+    if (!staticNames && !specCondition && callee == target && !helper) {
         const char* test;
         FgFunc* copy = xNumberCopy(x, target, d - argc, argc, mask, "", &test);
         if (copy) {
@@ -862,7 +870,7 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
         if (exact && i != exactSpec) continue;   /* (the type arguments of the list are known: no other one can be meant) */
         call = xSpecCall(&sctx, i);
         if (exact && !*definedTests[i]) fcBufStr(&chain, call); else
-        fcBufFmt(&chain, "(%s%s) ? %s : ", sc->condition, definedTests[i], call);
+        fcBufFmt(&chain, "(%s) ? %s : ", SpecTest(g, sc, definedTests[i]), call);
     }
     copy = exact && !streq0(exact, "any") ? NULL : xNumberCopy(x, target, d - argc, argc, mask, hrecv, &copyTest);
     if (exact) copyTest = "";
@@ -896,14 +904,14 @@ static FgStep xCallHandSpec(FgSC* x, const char* method, int argc, int slot, FcP
                 if (cSpecArgs[hinted] && (hintedAbi = CAbiOf(g, hc->callee)) != NULL && hintedAbi->retType != 0) {
                     E("%sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s;", hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc));
                     Check();
-                    SetScalar(slot, hintedAbi->retType, xAwayNumber(x, directProto, method, argc, hrecv, hintedAbi->retType, fcFmt(g->c, "(%s%s) ? %s(%s%s) : %s", hc->condition, definedTests[hinted], CName(g, hc->callee), hrecv, cSpecArgs[hinted], CNumberOf(g, hintedAbi->retType, fcFmt(g->c, "(%s)", checkedGeneric)))));
+                    SetScalar(slot, hintedAbi->retType, xAwayNumber(x, directProto, method, argc, hrecv, hintedAbi->retType, fcFmt(g->c, "(%s) ? %s(%s%s) : %s", SpecTest(g, hc, definedTests[hinted]), CName(g, hc->callee), hrecv, cSpecArgs[hinted], CNumberOf(g, hintedAbi->retType, fcFmt(g->c, "(%s)", checkedGeneric)))));
                     ArgsAfter(argc, mask, S(slot));
                     Check();
                     d = slot + 1; return Next();
                 }
                 if (typed) {
                     const char* call = xSpecCall(&sctx, hinted);
-                    E("%s{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = (%s%s) ? %s : %s; }", away, hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc), hslot, hc->condition, definedTests[hinted], call, checkedGeneric);
+                    E("%s{ %sif (FIRE_UNLIKELY(!leafAlive(%s))) %s = %s; else %s = (%s) ? %s : %s; }", away, hnotObject, hrecv, hslot, DeadReceiver(g, hrecv, method, argc), hslot, SpecTest(g, hc, definedTests[hinted]), call, checkedGeneric);
                     ArgsAfter(argc, mask, S(slot));
                     Check();
                     AdoptResult(slot, hintedType);
@@ -1028,7 +1036,8 @@ static FgStep xCallMethod(FgSC* x) {
         }
         if (directProto->specializations && argc == directProto->paramCount && (specCalls = HandSpecCalls(g, directProto->specializations, SR(slot)))->count > 0)
             return xCallHandSpec(x, method, argc, slot, directProto, target, specCalls, mask);
-        if (SlotScalars() && !specCondition && mask == 0 && (cabiCallee = CAbiMethodCallee(g, f, st, ins)) == callee && (mabi = CAbiOf(g, callee)) != NULL) {
+        if (SlotScalars() && !specCondition && mask == 0 && (cabiCallee = CAbiMethodCallee(g, f, st, ins)) == callee && (mabi = CAbiOf(g, callee)) != NULL
+            && (callee != target || !xCopyBeats(x, target, mabi, d - argc, argc, mask, SR(slot)))) {
             const char* self;
             FcList* margs;
             FcList* all;
@@ -1074,7 +1083,7 @@ static FgStep xCallMethod(FgSC* x) {
             notObjectRead = IsNullable(Ty(slot)) ? fcFmt(g->c, "FIRE_UNLIKELY(%s.kind != K_Class)", recv) : "";
             methodArgs = fcFmt(g->c, "%s%s%s", recv, CallArgs(d - argc, argc, mask, directProto->refMask), dargs);
             xNoteLamArgs(x, callee, d - argc, argc);
-            if (!specCondition && callee == target && !CAbiOf(g, target)) copy = xNumberCopy(x, target, d - argc, argc, mask, recv, &copyTest);
+            if (!specCondition && callee == target) copy = xNumberCopy(x, target, d - argc, argc, mask, recv, &copyTest);
             if (copy) copyCall = xCopyCall(x, copy, recv, d - argc, argc);
             if (copy && !*copyTest && CAbiOf(g, copy)->retType != 0 && SlotScalars() && !*dpre) {   /* (a number out of a call with numbers) */
                 if (*notObjectRead) { E("if (%s) %s = missingMethod(%s, %s, %d);", notObjectRead, S(slot), recv, CString(g, method), argc); Check(); }
@@ -1092,6 +1101,29 @@ static FgStep xCallMethod(FgSC* x) {
             Check();
             AdoptResult(slot, copy && !*copyTest ? ReturnType(g, copy) : copy ? JoinTypes(ReturnType(g, copy), ReturnType(g, target))
                 : !specCondition ? ReturnType(g, callee) : JoinTypes(ReturnType(g, callee), ReturnType(g, target)));
+            d = slot + 1; return Next();
+        }
+    }
+    if (!passesAddresses && !reflected && argc <= 16 && SlotScalars() && receiver && (Ty(slot) & TypeNone) == 0) {
+        int64_t nmask = ArgMask();
+        int types[16], ret, before = f->indexOf[ins->addr] - 2, op = before >= 0 ? f->decoded.p[before].op : OP_Return;
+        const char* call = NULL;
+        for (i = 0; i < argc; i++) { types[i] = Ty(d - argc + i); if (((nmask >> (4 * i)) & 15) == 4 && NumberCallType(types[i]) != 0) nmask &= ~((int64_t)15 << (4 * i)); }
+        if (nmask == 0 && op != OP_ArgNames && op != OP_CopyArgs && op != OP_SetTypeArgs && op != OP_OverloadHint) call = NumberCall(g, receiver, method, argc, types, resultType, f, &ret);
+        if (call) {
+            FcBuf args = {0};
+            const char* tail;
+            xAddDispatcher(x, method, argc);
+            ArgsBefore(d - argc, argc, 0);
+            fcBufStr(&args, SR(slot));
+            for (i = 0; i < argc; i++) {
+                int k = d - argc + i, type = NumberCallType(types[i]);
+                fcBufFmt(&args, ", %s", type == 0 ? S(k) : KindOfType(type) == KindFloat ? SF(k) : KindOfType(type) == KindWord ? SW(k) : KindOfType(type) == KindBool ? SB(k) : SN(k));
+            }
+            tail = DispatchTail(g, method, argc, DispatchNeedsList(g, method, argc) ? fcFmt(g->c, "&%s", xDispatchList(x, resultType)) : "", CallerId(g, f));
+            call = fcFmt(g->c, "%s(%s%s)", call, fcBufDone(g->c, &args), tail);
+            if (ret != 0) { SetScalar(slot, ret, call); Check(); }
+            else { E("%s = %s;", T(slot), call); Check(); AdoptResult(slot, resultType); }
             d = slot + 1; return Next();
         }
     }

@@ -1,0 +1,71 @@
+#import "time"
+// Plain numbers to and from a method that several classes have: through an interface, through an override. (NATIVE_BACKEND, "Zahlen durch einen Verteiler")
+interface IShape {
+    int Area(int k)
+    float Scale(float f, bool twice)
+    int Maybe(int k)
+    float Way(float t : s)
+    int Late(int a, int b = 5)
+    string Tell(int n, string what)
+    any Loose(any x)
+    defined int Sure(defined int k)
+    word Bits(defined word w)
+}
+class Sq : IShape {
+    public int a = 3
+    public int Area(int k) { return this.a * this.a + k }
+    public float Scale(float f, bool twice) { return twice ? f * 2.0 : f }
+    public int Maybe(int k) { if (k > 2) { return undefined }; return k }
+    public float Way(float t : s) { return t / 1s }
+    public int Late(int a, int b = 5) { return a + b }
+    public string Tell(int n, string what) { return what + n }
+    public any Loose(any x) { return x }
+    public defined int Sure(defined int k) { if (k == 7) { throw new ArgumentException("seven") }; return k * 2 }
+    public word Bits(defined word w) { return w }
+}
+class Re : Sq {
+    public int calls = 0
+    public override int Area(int k) { this.calls++; return this.a * 4 + k }
+    public override float Scale(float f, bool twice) { return f + (twice ? 1 : 0) }
+    public override any Loose(any x) { return x is of int ? x!int + 1 : "none" }
+}
+class Alone : IShape {
+    public int Area(int k) { return k == undefined ? -1 : k }
+    public float Scale(float f, bool twice) { return -f }
+    public int Maybe(int k) { return k * k }
+    public float Way(float t : s) { return 0.5 }
+    public int Late(int a, int b = 5) { return a - b }
+    public string Tell(int n, string what) { return n + what }
+    public any Loose(any x) { return new Sq() }
+    public defined int Sure(defined int k) { return -k }
+    public word Bits(defined word w) { return 0x1!word }
+}
+class Run {
+    public static undefined All(IShape s, int k, float f) {
+        print(s.Area(k) + " " + s.Area(1) + " " + s.Scale(f, true) + " " + s.Scale(2.5, false) + " " + s.Maybe(1) + " " + (s.Maybe(3) == undefined))
+        print(s.Way(4s) + " " + s.Late(1) + " " + s.Late(1, 2) + " " + s.Tell(4, "x") + " " + (s.Loose(3) is of int) + " " + s.Bits(0x21!word))
+        try { print(s.Sure(3) + " " + s.Sure(7)) } catch (ArgumentException e) { print(e.Message) }
+    }
+    public static int Sum(IShape s, IShape r, int n) { int t = 0; for (int i = 0; i < n; i++) { t += s.Area(i) + r.Area(1) }; return t }
+    public static int Class(Sq s, int n) { int t = 0; for (int i = 0; i < n; i++) { t += s.Area(i) }; return t }
+}
+var sq = new Sq()
+var re = new Re()
+var al = new Alone()
+Run.All(sq, 2, 1.5)
+Run.All(re, 2, 1.5)
+Run.All(al, 2, 1.5)
+Run.All(al, undefined, 1.5)
+print(Run.Sum(sq, re, 1000) + " " + Run.Class(re, 1000) + " " + re.calls)
+// nothing there, and a destroyed object
+IShape none = undefined
+try { print(none.Area(1)) } catch (Exception e) { print(e.Message) }
+IShape gone = new Re()
+Sq held = gone!Sq
+delete gone
+try { print(held.Area(1)) } catch (Exception e) { print(e.Message) }
+// from a thread, on an object of the main program
+int done = 0
+fire { int t = 0; for (int i = 0; i < 200; i++) { t += Run.Class(re, 3) }; sync global { done = t } }
+while (done == 0) { Sleep(1ms) }
+print(done + " " + re.calls)

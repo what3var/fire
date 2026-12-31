@@ -218,6 +218,8 @@ FIRE_NORETURN FIRE_FN void exitNow(int code) {
  * array. They follow one another, so that `isPtr` is a single comparison. */
 enum { K_Bool, K_Int, K_Float, K_Char, K_String, K_Class, K_Lambda, K_PtrVar, K_PtrByte, K_PtrElem, K_Array, K_Buffer, K_Undefined, K_Word, K_PtrField, K_PtrObj };
 /* (K_PtrObj: a pointer to a field of an object - objFieldPtr; K_PtrField: one to a variable whose declaration checks what is written - fieldPtrV) */
+/* a value nothing has to own: a number, a bool, a char, a text, undefined */
+#define FIRE_OWNLESS(v) ((unsigned)(v).kind <= (unsigned)K_String || (v).kind == K_Undefined || (v).kind == K_Word)
 #define FIRE_IS_PTR_KIND(k) ((unsigned)(k) - (unsigned)K_PtrVar <= (unsigned)(K_PtrElem - K_PtrVar) || (unsigned)(k) - (unsigned)K_PtrField <= 1u)
 
 /* The width of `int`: 64 bits, 32 when the program is generated with `#intwidth 32` (FIRE_INT32; SPEC 8.2.1), 16 with `#intwidth 16` (FIRE_INT16: the
@@ -20696,16 +20698,23 @@ static const FireMethod* fireFindExtMethod(const char* const* isa, const char* n
     return NULL;
 }
 
+/* (in the tables of the class itself and of its bases) */
+static const FireMethod* fireFindOwnMethod(const FireClassDesc* d, const char* name, int argc, uint32_t* k) {
+    const FireMembers* const* t;
+    if (!d || !d->members) return NULL;
+    for (t = d->members; *t; t++) {
+        const FireMethod* m = fireMethodIn(*t, name, argc);
+        if (m) { *k = (*t)->k; return m; }
+    }
+    return NULL;
+}
+
 const FireMethod* fireFindMethod(uint32_t cls, const char* name, int argc, uint32_t* k) {
     const FireClassDesc* d = classDescOf(cls);
-    const FireMembers* const* t;
+    const FireMethod* m;
     if (!d) return NULL;
-    if (d->members)
-        for (t = d->members; *t; t++) {
-            const FireMethod* m = fireMethodIn(*t, name, argc);
-            if (m) { *k = (*t)->k; return m; }
-        }
-    return fireFindExtMethod(d->isa, name, argc, k);
+    m = fireFindOwnMethod(d, name, argc, k);
+    return m ? m : fireFindExtMethod(d->isa, name, argc, k);
 }
 
 /* A method of any value by name: of the class of a living object (its tables, then what plugins add), of a base value what plugins add to its type. */
@@ -20761,10 +20770,26 @@ Value fireCallMethod(Value self, const char* name, int argc, const Value* a, Own
     return fireNoMethod(self, name, argc);
 }
 
+/* What a dispatcher found last, per thread: the class ids stay, the tables of a class never change (what plugins add comes after them and is not kept here),
+ * and `name` is a literal of the generated code, so its address is enough. */
+typedef struct fire_MissEntry { const char* name; const FireMethod* m; uint32_t cls, k; int argc; } fire_MissEntry;
 Value fireMissed(Value self, const char* name, int argc, const Value* a, OwnList* list, uint32_t caller) {
     uint32_t k;
     Value result;
-    const FireMethod* m = fireFindValueMethod(self, name, argc, &k);
+    const FireMethod* m;
+    if (self.kind == K_Class && leafAlive(self)) {
+        FIRE_TLS_CACHE(fire_MissEntry, cache, 64);
+        uint32_t cls = asObj(self)->cls;
+        uint32_t at = (uint32_t)(uintptr_t)name;
+        fire_MissEntry* e = &cache[(cls * 31u + at + (at >> 6)) & FIRE_TLS_CACHE_MASK(64)];
+        if (FIRE_LIKELY(e->name == name && e->cls == cls && e->argc == argc)) return e->m->fn(e->k, self, a, list, caller);
+        m = fireFindOwnMethod(classDescOf(cls), name, argc, &k);
+        if (m) {
+            e->name = name; e->m = m; e->cls = cls; e->k = k; e->argc = argc;
+            return m->fn(k, self, a, list, caller);
+        }
+    }
+    m = fireFindValueMethod(self, name, argc, &k);
     if (m) return m->fn(k, self, a, list, caller);
     if (fireCallFieldLambda(self, name, argc, a, list, caller, &result)) return result;
     return fireNoMethod(self, name, argc);

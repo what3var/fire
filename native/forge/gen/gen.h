@@ -117,7 +117,8 @@ typedef struct FgFunc {
     FgFuncStat* stat;
     bool usesTryTake;
     bool numberCopy;            /* (a copy for arguments that are plain numbers: NumberCopy) */
-    int copyCalls;              /* the places that call this copy; -1: another copy calls it (never part of its caller: two of them could call each other) */
+    int copyCalls;              /* the places that call this copy */
+    bool copyInCopy, callsCopy; /* another copy calls it; it calls one: with both it is never part of its caller (two of them could call each other) */
 } FgFunc;
 
 typedef struct FgClassInfo { FcRtClass* rc; int id; const char* idText; } FgClassInfo;
@@ -486,6 +487,7 @@ struct FgGen {
     int instancesAt;
     FcDict* openMethods;        /* "class\x01method\x01argc" -> FgFound*: OpenCall */
     FcDict* openCalls;          /* the name of the function -> FgOpenCall*: OpenCall */
+    FcDict* numberCalls;        /* the name of the function -> FgNumberCall*: NumberCall */
     FcDict* standAlone;         /* an import and all of them -> 1/2: NativesStandAlone (no/yes) */
     FcDict* nativeImportOf;     /* native -> import key */
     FcDict* decodedChunks;      /* FcChunk* -> FgCode*: the instructions of a chunk, decoded once (fgDecodedOf) */

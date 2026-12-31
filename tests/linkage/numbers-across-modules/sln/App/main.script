@@ -49,6 +49,11 @@ class Run {
         print(own.Show() + " " + own.Find(6) + " " + own.Count + " " + own.Twice(4) + " " + own.Keys())
     }
 }
+class Odd : Base.Meter {
+    public override defined int Step(defined int v) { if (v == 5) { throw new Exception("five") } return v * 2 }
+    public override int Loose(int v) { return v == undefined ? undefined : v + 10 }
+}
+class Mine : Base.IGauge { public defined int Read(defined int at) { return 1 } public float Level(float x) { return undefined } }
 Run.Numbers()
 Run.Lists()
 Run.Tables()
@@ -60,3 +65,9 @@ fire {
     done.Send("" + shared.Count + shared[1] + Base.N.Add(3, 4))
 }
 print(done.Receive())
+Base.Meter m = new Base.Meter()
+Base.Meter o = new Odd()
+print(m.Run(10) + " " + m.Show() + " " + o.Run(5) + " " + o.Show())
+try { print(o.Run(9)) } catch (e) { print(e.Message) }
+print(m.Step(4) + " " + o.Step(4) + " " + o.Rate(0.5, 4) + " " + m.Loose(8))
+print(Base.Panel.All(new Base.Gauge(), 10) + " | " + Base.Panel.All(new Mine(), 10))

@@ -29,4 +29,15 @@ namespace Base {
         public string Show() { string s = ""; for (int i = 0; i < this.count; i++) { s = s + this.keys[i] + ":" + this.names[i] + ":" + this.open[i] + " " } return s + this.keys.Length }
         public defined int Twice(defined int v) { return v * 2 }
     }
+    // (called by the library with numbers, overridden by the program)
+    class Meter {
+        public defined int Step(defined int v) { return v + 1 }
+        public defined float Rate(defined float f, int n) { return f * n }
+        public int Loose(int v) { return v }
+        public defined int Run(defined int n) { defined int t = 0; for (defined int i = 0; i < n; i++) { t += this.Step(i) } return t }
+        public string Show() { return this.Rate(1.5, 2) + " " + this.Loose(3) + " " + (this.Loose(undefined) == undefined) }
+    }
+    interface IGauge { defined int Read(defined int at); float Level(float x) }
+    class Gauge : IGauge { public defined int Read(defined int at) { return at * 3 } public float Level(float x) { return x / 2.0 } }
+    class Panel { public static string All(IGauge g, defined int n) { int t = 0; for (int i = 0; i < n; i++) { t += g.Read(i) } return t + " " + g.Level(5.0) } }
 }

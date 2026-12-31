@@ -642,6 +642,7 @@ static int NumberCopyType(int type) {
 static bool NumberFitsGuard(const FgFunc* f, const FgInstr* guard, int type) {
     int declared = ((((guard->a[1] & 0x7F) + 1) | (guard->a[1] & DK_UnitlessBit)) & 0xFF), tag = fgDkTagOf(declared);
     const char* demand = guard->a[3] == 0xFFFF ? "" : fgTrimStart(fgConstStr(f->chunk, guard->a[3]), '#');
+    if (fgDkKeepsWidth(declared)) return false;
     if (BaseKindOfType(type) == KindBool) return tag == TAG_Bool;
     if (tag != (BaseKindOfType(type) == KindInt ? TAG_Int : TAG_Float)) return false;
     return (type >> 8) == 0 ? !*demand || streq0(demand, "unitless") || streq0(demand, "any") : !fgDkIsUnitless(declared) && streq0(demand, "any");
@@ -676,8 +677,8 @@ static FgFunc* NumberCopy(FgGen* g, FgFunc* f, const int* argTypes, int argc, co
         FgSpecParam* p;
         for (n = 0; takes && n < code.n; n++) {
             const FgInstr* c = &code.p[n];
-            if (c->op == OP_GuardLocal && c->a[0] == i && f->kind == FK_Lambda) takes = NumberFitsGuard(f, c, type);
-            else if ((c->op == OP_GuardLocal || c->op == OP_RequireRefParam) && c->a[0] == i) takes = false;
+            if (c->op == OP_GuardLocal && c->a[0] == i) takes = NumberFitsGuard(f, c, type);
+            else if (c->op == OP_RequireRefParam && c->a[0] == i) takes = false;
             else if (c->op == OP_GuardLocalType && c->a[0] == i) {
                 FgSpec* spec = FG_SPEC(fgConstStr(f->chunk, c->a[1]));
                 takes = spec->typeParamIndex >= 0 && spec->altCount == 0 && !spec->typeArgs && spec->typeParamClass && spec->typeParamClass[0] && spec->typeParamClass[0] != '$'
@@ -705,14 +706,15 @@ static FgFunc* NumberCopy(FgGen* g, FgFunc* f, const int* argTypes, int argc, co
 }
 /* A place that calls a copy. A small copy with one place or two becomes part of its caller (NumberCopyInline): the C compiler takes what runs once - the main
  * program - as not worth it, though the loops of a program are often there. */
-static void NoteCopyCall(FgGen* g, FgFunc* copy, const FgFunc* caller, int addr) {
+static void NoteCopyCall(FgGen* g, FgFunc* copy, FgFunc* caller, int addr) {
     const char* key = fcFmt(&g->tmp, "%s@%s:%d", copy->name, caller->name, addr);
     if (fcDictHas(g->copyCallSeen, key)) return;
     fcSetAdd(g->copyCallSeen, fcStr(g->c, key));
-    if (caller->numberCopy) copy->copyCalls = -1; else if (copy->copyCalls >= 0) copy->copyCalls++;
+    copy->copyCalls++;
+    if (caller->numberCopy) copy->copyInCopy = caller->callsCopy = true;
     g->version++;
 }
-static bool NumberCopyInline(const FgFunc* f) { return f->numberCopy && f->copyCalls > 0 && f->copyCalls <= (f->chunk->len <= 200 ? 2 : 1); }
+static bool NumberCopyInline(const FgFunc* f) { return f->numberCopy && !(f->copyInCopy && f->callsCopy) && f->copyCalls > 0 && f->copyCalls <= (f->chunk->len <= 200 ? 2 : 1); }
 /* The parameter `slot` of a copy: its entry, NULL for one that is a Value */
 static const FgSpecParam* SpecParamOf(const FgFunc* f, int slot) {
     int i;
@@ -916,16 +918,17 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
             FcProto* specProto = (FcProto*)proto->specializations->items[i];
             FgFunc* target;
             FcBuf tests = {0};
+            FcBuf fits = {0};   /* (the kinds of the arguments first: they are cheaper to ask than the type arguments) */
             if (!specProto->specOwner || !specProto->specArgs) continue;
             fcSetAdd(handTexts, fcFmt(g->c, "%s:%s", specProto->specOwner, fgJoin(g->c, specProto->specArgs, "|")));   /* (for `defined int` too: PlainTArgList) */
             target = GetFunc(g, specProto, FK_Method, 0);
-            fcBufStr(&tests, "");
+            fcBufStr(&tests, ""); fcBufStr(&fits, "");
             for (k = 0; k < specProto->specArgs->count; k++) {
                 const char* t = (const char*)specProto->specArgs->items[k];
                 if (!streq0(t, "any")) fcBufFmt(&tests, " && %s", SameTArgC(g, TArgOfExpr(g, specProto->specOwner, k, OwnerIn(g, "self")), TArgRef(g, t)));
             }
-            for (k = 0; k < fgParamCount(f); k++) fcBufStr(&tests, SpecArgTest(g, specProto, k, fcFmt(g->c, "P%d", k), TypeUnknown, "self"));
-            fcBufFmt(&lines, "    if (self.kind == K_Class%s) return %s%s(%s);\n", fcBufDone(g->c, &tests), target->name, Wrapped ? "_b" : "", args);
+            for (k = 0; k < fgParamCount(f); k++) fcBufStr(&fits, SpecArgTest(g, specProto, k, fcFmt(g->c, "P%d", k), TypeUnknown, "self"));
+            fcBufFmt(&lines, "    if (self.kind == K_Class%s%s) return %s%s(%s);\n", fcBufDone(g->c, &fits), fcBufDone(g->c, &tests), target->name, Wrapped ? "_b" : "", args);
         }
     /* the type arguments of the call of a generic method */
     if (f->hasCallTArgs && MethodKey(g, proto, &mname, &margc)) {
@@ -990,7 +993,7 @@ static const char* Trampoline(FgGen* g, FgFunc* f) {
                     for (a = 0; a < parts->count; a++) fcListAdd(g->c, spec->specClassArgs, (void*)fcStr(g->c, (const char*)parts->items[a]));
                     fgPermOut(g);
                 }
-                fcBufFmt(&lines, "    if (self.kind == K_Class%s%s) return %s%s(%s);\n", fcBufDone(g->c, &targs), ParamTests(g, ps), spec->name, Wrapped ? "_b" : "", args);
+                fcBufFmt(&lines, "    if (self.kind == K_Class%s%s) return %s%s(%s);\n", ParamTests(g, ps), fcBufDone(g->c, &targs), spec->name, Wrapped ? "_b" : "", args);
             }
         }
     }
@@ -1006,7 +1009,10 @@ static const char* SpecArgTest(FgGen* g, const FcProto* spec, int i, const char*
     /* (a `defined int` where the specialization is one for `int`: undefined is refused by the general method, whose parameter is the `T` - vmSpecializationFor) */
     if (!(g->definedTArgs || Modular) || !spec->specOwner || !spec->specArgs || ((type & TypeNone) == 0 && type != TypeUnknown && !IsNullable(type))) return test;
     for (k = 0; k < spec->specArgs->count; k++)
-        if (!streq0((const char*)spec->specArgs->items[k], "any")) fcBufFmt(&defined, "%s%s->plain", defined.len ? " || " : "", TArgOfExpr(g, spec->specOwner, k, OwnerIn(g, recv)));
+        if (!streq0((const char*)spec->specArgs->items[k], "any")) {   /* (asked before the type arguments, see SpecTest: an object without any has NULL here) */
+            const char* targ = TArgOfExpr(g, spec->specOwner, k, OwnerIn(g, recv));
+            fcBufFmt(&defined, "%s(%s && %s->plain)", defined.len ? " || " : "", targ, targ);
+        }
     return defined.len ? fcFmt(g->c, " && (%s.kind != K_Undefined || !(%s))%s", v, fcBufDone(g->c, &defined), test) : test;
 }
 static const char* SpecArgKindTest(FgGen* g, const FcProto* spec, int i, const char* v, int type) {
@@ -1048,6 +1054,9 @@ static FcList* HandSpecCalls(FgGen* g, FcList* specs, const char* recv) {
     }
     return calls;
 }
+
+/* A call of a specialization: do the arguments fit (`fits`: " && ..." of SpecArgTest) and are the type arguments its own - the arguments first, their kinds are cheaper to ask */
+static const char* SpecTest(FgGen* g, const FgHandSpec* h, const char* fits) { return !*fits ? h->condition : !*h->condition ? fits + 4 : fcFmt(g->c, "%s && %s", fits + 4, h->condition); }
 
 /* The type arguments of `this` as the class `owner` sees them, when the running code is a specialization or a copy for known type arguments; NULL otherwise. */
 static FcList* KnownSelfTypeArgs(FgGen* g, FgFunc* f, const char* owner) {
@@ -1603,6 +1612,169 @@ static const char* OpenCallCode(FgGen* g, const struct FgOpenCall* x) {
     return fcFmt(g->c, "FIRE_MAYBE_UNUSED static Value %s(%s)\n{\n    if (FIRE_LIKELY(self.kind == K_Class && leafAlive(self) && %s)%s) return %s(self%s);\n    return %s(self%s%s);\n}\n",
         x->fn, DispatcherParams(g, x->name, x->argc), test, g->usesThreads && !x->readsOnly ? " && !(FIRE_UNLIKELY(g_isThread) && callsGlobals(self))" : "",
         x->target, args.p, CallFn(g, x->name, x->argc, "call_"), args.p, DispatchTail(g, x->name, x->argc, "list", "caller"));
+}
+
+/* ---- numbers through a dispatcher (docs/spec/NATIVE_BACKEND.md, "Zahlen durch einen Verteiler") ----
+ * A call of a method that several classes have (an interface, a method that may be overridden) with plain numbers: the methods known here have C bodies with C numbers
+ * (CAbiOf) or get copies for them (NumberCopy). The function for one receiver type, name and kinds of the arguments asks the class of the object and calls the C body;
+ * any other object - of a class of another module, an actor, one a thread borrows - goes to the dispatcher with Values, as before. */
+static bool fgCAbiActive(const FgCAbi* a);
+static const char* CTypeOf(int type);
+static const char* CNumberOf(FgGen* g, int type, const char* value);
+static bool DispatchNeedsList(FgGen* g, const char* name, int argc);
+static bool DispatchHasCaller(FgGen* g, const char* name);
+struct FgNumberCall { const char* fn; const char* name; int argc; const char* type; int argTypes[16]; int ret; const char* caller; };
+typedef struct FgNumberTarget { const char* test; const char* ids; FcProto* proto; FgFunc* callee; } FgNumberTarget;
+#define NumberCallTargets 12
+static int NumberCallType(int type) { return BaseKindOfType(type) == KindWord && (type & (TypeNone | NullableBit)) == 0 ? TypeOf(KindWord, 0) : NumberCopyType(type); }
+/* The C body `f` has for these arguments, NULL: none */
+static FgFunc* NumberCallee(FgGen* g, FgFunc* f, const int* argTypes, int argc, bool copies) {
+    FgCAbi* abi = CAbiOf(g, f);
+    int i;
+    for (i = 0; abi && copies && i < argc && i < abi->paramCount; i++) if (abi->paramType[i] == 0 && NumberCopyType(argTypes[i]) != 0) break;
+    if (copies && (!abi || (i < argc && i < abi->paramCount))) {   /* (no C body, or one that takes a number of this call as a Value) */
+        const char* owner;
+        int place;
+        FgFunc* copy = NumberCopy(g, f, argTypes, argc, &owner, &place);
+        if (copy && !owner) { f = copy; abi = CAbiOf(g, f); }
+    }
+    if (!abi || abi->paramCount != argc) return NULL;
+    for (i = 0; i < argc; i++) {
+        int want = abi->paramType[i], has = argTypes[i];
+        if (want == 0) continue;
+        if (has == 0 || UnitOfType(want) != UnitOfType(has) || !(KindOfType(want) == KindOfType(has) || (KindOfType(want) == KindFloat && KindOfType(has) == KindInt))) return NULL;
+    }
+    return f;
+}
+/* The methods with C bodies the objects of the type (a class or an interface) run, each with its classes; `may`: the class whose code calls */
+static FcList* NumberTargets(FgGen* g, const char* type, const char* name, int argc, const int* argTypes, const FcRtClass* may) {
+    FcList* r = fcListNew(g->c);
+    FcList* protos = fcListNew(g->c);
+    bool restricted = RestrictedMethodName(g, name);
+    int i, k;
+    for (i = 0; i < g->classList->count; i++) {
+        const FgClassInfo* c = (const FgClassInfo*)g->classList->items[i];
+        bool own = !Modular || IsOwnClass(g, c->rc);
+        FgFound found;
+        FgNumberTarget* t = NULL;
+        if (!ClassIs(c->rc, type) || (!own && !streq0(c->rc->name, type)) || c->rc->isActor || FG_OVERLOADED(c->rc, name, argc) || !VisibleMember(g, c->rc, name, argc)) continue;
+        found = FG_FIND(c->rc, name, argc);
+        if (!found.proto || found.proto->isStatic || found.proto->paramCount != argc || found.proto->refMask != 0 || found.proto->specializations || ForeignPrivate(g, found.proto)) continue;
+        if (restricted && !AccessAllowed(may, found.grants, found.access)) continue;
+        for (k = 0; k < r->count; k++) if (own && ((FgNumberTarget*)r->items[k])->proto == found.proto && ((FgNumberTarget*)r->items[k])->ids) t = (FgNumberTarget*)r->items[k];
+        if (!t) {
+            if (r->count >= NumberCallTargets) continue;
+            t = (FgNumberTarget*)fcAlloc(g->c, sizeof *t);
+            t->proto = found.proto;
+            if (!own) t->test = ClassIdExpr(g, c);
+            fcListAdd(g->c, r, t);
+            for (k = 0; k < protos->count && protos->items[k] != (void*)found.proto; k++) { }
+            if (k == protos->count) fcListAdd(g->c, protos, found.proto);
+        }
+        if (own) t->ids = fcFmt(g->c, "%scase %d: ", t->ids ? t->ids : "", c->id);
+    }
+    for (i = 0, k = 0; i < r->count; i++) {
+        FgNumberTarget* t = (FgNumberTarget*)r->items[i];
+        if ((t->callee = NumberCallee(g, GetFunc(g, t->proto, FK_Method, 0), argTypes, argc, protos->count <= NumberCopiesPerFunction)) != NULL) r->items[k++] = t;
+    }
+    r->count = k;
+    return r;
+}
+/* The function for a call of `name` with arguments of these types on a `type`; NULL: no method known here takes or gives a C number. `result`: the type of what the call
+ * gives - a plain number comes back as a C number (`*ret`, 0: a Value). */
+static const char* NumberCall(FgGen* g, const char* type, const char* name, int argc, const int* types, int result, FgFunc* from, int* ret) {
+    int argTypes[16], i;
+    const FcRtClass* may = from->chunk->ownerClass;
+    FcList* targets;
+    FcBuf b = {0};
+    const char* fn;
+    bool gains = false;
+    *ret = 0;
+    if (!ScalarsOn || g->program->optimize != 0 || argc > 16 || OwnMethodIdKind(name, argc) != 0) return NULL;
+    for (i = 0; i < argc; i++) argTypes[i] = NumberCallType(types[i]);
+    targets = NumberTargets(g, type, name, argc, argTypes, may);
+    for (i = 0; i < targets->count && !gains; i++) gains = fgCAbiActive(CAbiOf(g, ((FgNumberTarget*)targets->items[i])->callee));
+    if (!gains) return NULL;
+    *ret = result == TypeUnknown || (result & TypeNone) != 0 ? 0 : NumberCallType(result);
+    fcBufFmt(&b, "%sn_%s_%s_%d", Px, Mangle(g, type), Mangle(g, name), argc);
+    for (i = 0; i < argc; i++) if (argTypes[i] != 0) fcBufFmt(&b, "_%d%c%d", i, KindOfType(argTypes[i]) == KindFloat ? 'f' : KindOfType(argTypes[i]) == KindBool ? 'b' : KindOfType(argTypes[i]) == KindWord ? 'w' : 'i', UnitOfType(argTypes[i]));
+    if (*ret != 0) fcBufFmt(&b, "_r%d_%d", KindOfType(*ret), UnitOfType(*ret));
+    if (may && RestrictedMethodName(g, name)) fcBufFmt(&b, "_of_%s", Mangle(g, may->name));
+    fn = fcBufDone(g->c, &b);
+    if (!fcDictHas(g->numberCalls, fn)) {
+        struct FgNumberCall* x;
+        fgPermIn(g);
+        x = (struct FgNumberCall*)fcAlloc(g->c, sizeof *x);
+        x->fn = fcStr(g->c, fn); x->name = fcStr(g->c, name); x->argc = argc; x->type = fcStr(g->c, type); x->ret = *ret;
+        x->caller = may && RestrictedMethodName(g, name) ? fcStr(g->c, may->name) : NULL;
+        memcpy(x->argTypes, argTypes, sizeof argTypes);
+        fcDictPut(g->numberCalls, x->fn, x);
+        fgPermOut(g);
+    }
+    return fn;
+}
+static const char* NumberCallSignature(FgGen* g, const struct FgNumberCall* x, const char* storage, const char* suffix) {
+    FcBuf b = {0};
+    int i;
+    fcBufFmt(&b, "%s static %s %s%s(Value self", storage, x->ret != 0 ? CTypeOf(x->ret) : "Value", x->fn, suffix);
+    for (i = 0; i < x->argc; i++) fcBufFmt(&b, ", %s a%d", x->argTypes[i] != 0 ? CTypeOf(x->argTypes[i]) : "Value", i);
+    if (DispatchNeedsList(g, x->name, x->argc)) fcBufStr(&b, ", OwnList* list");
+    if (DispatchHasCaller(g, x->name)) fcBufStr(&b, ", uint32_t caller");
+    fcBufStr(&b, ")");
+    return fcBufDone(g->c, &b);
+}
+static const char* NumberCallPrototypes(FgGen* g) {
+    FcBuf sb = {0};
+    fcBufStr(&sb, "");
+    FC_DICT_EACH(g->numberCalls, e) fcBufFmt(&sb, "%s;\n", NumberCallSignature(g, (const struct FgNumberCall*)e->value, "FIRE_MAYBE_UNUSED", ""));
+    return fcBufDone(g->c, &sb);
+}
+static const char* NumberCallCode(FgGen* g, const struct FgNumberCall* x) {
+    FcBuf sb = {0};
+    FcBuf boxed = {0};
+    FcBuf cases = {0};
+    FcBuf tests = {0};
+    FcList* targets = NumberTargets(g, x->type, x->name, x->argc, x->argTypes, x->caller ? fgClassOf(g, x->caller) : NULL);
+    const char* slow;
+    bool readsOnly = true;
+    int i, k;
+    fcBufStr(&boxed, ""); fcBufStr(&cases, ""); fcBufStr(&tests, "");
+    for (i = 0; i < x->argc; i++) {
+        const char* a = fcFmt(g->c, "a%d", i);
+        fcBufFmt(&boxed, ", %s", x->argTypes[i] != 0 ? ScalarValueOf(g, KindOfType(x->argTypes[i]), UnitOfType(x->argTypes[i]), a) : a);
+    }
+    for (i = 0; i < targets->count; i++) {
+        const FgNumberTarget* t = (const FgNumberTarget*)targets->items[i];
+        FgCAbi* abi = CAbiOf(g, t->callee);
+        FcBuf args = {0};
+        const char* call;
+        if (!abi) continue;
+        fcBufStr(&args, "self");
+        for (k = 0; k < x->argc; k++) {
+            const char* a = fcFmt(g->c, "a%d", k);
+            fcBufFmt(&args, ", %s", abi->paramType[k] == 0 && x->argTypes[k] != 0 ? ScalarValueOf(g, KindOfType(x->argTypes[k]), UnitOfType(x->argTypes[k]), a) : a);
+        }
+        call = fcFmt(g->c, "%s(%s)", CName(g, t->callee), fcBufDone(g->c, &args));
+        if (x->ret != 0 && abi->retType != 0 && KindOfType(abi->retType) != KindOfType(x->ret)) continue;   /* (cannot be: the dispatcher does it) */
+        if (x->ret != 0 && abi->retType == 0) call = CNumberOf(g, x->ret, call);
+        else if (x->ret == 0 && abi->retType != 0) call = ScalarValueOf(g, KindOfType(abi->retType), UnitOfType(abi->retType), call);
+        if (!t->proto->readsOnly) readsOnly = false;
+        if (t->ids) fcBufFmt(&cases, "%sreturn %s; ", t->ids, call);
+        else fcBufFmt(&tests, "        if (objLive(self)->cls == %s) return %s;\n", t->test, call);
+    }
+    slow = fcFmt(g->c, "%s(self%s%s)", CallFn(g, x->name, x->argc, "call_"), fcBufDone(g->c, &boxed), DispatchTail(g, x->name, x->argc, "list", "caller"));
+    if (x->ret != 0) slow = CNumberOf(g, x->ret, slow);
+    /* (out of the way, so that the C compiler sees the small part in front of it as one to embed) */
+    fcBufFmt(&sb, "%s { return %s; }\n%s\n{\n", NumberCallSignature(g, x, "FIRE_COLD FIRE_MAYBE_UNUSED", "_away"), slow, NumberCallSignature(g, x, "FIRE_MAYBE_UNUSED", ""));
+    fcBufFmt(&sb, "    if (FIRE_LIKELY(self.kind == K_Class && leafAlive(self)%s%s)) {\n", g->usesThreads && !readsOnly ? " && !(FIRE_UNLIKELY(g_isThread) && callsGlobals(self))" : "",
+        g->usesActors ? " && !(asObj(self)->h.flags & 8)" : "");
+    if (cases.len) fcBufFmt(&sb, "        switch (%s) { %sdefault: break; }\n", OwnLocal(g, "objLive(self)->cls"), cases.p);
+    if (tests.len) fcBufStr(&sb, tests.p);
+    fcBufFmt(&sb, "    }\n    return %s_away(self", x->fn);
+    for (i = 0; i < x->argc; i++) fcBufFmt(&sb, ", a%d", i);
+    fcBufFmt(&sb, "%s);\n}\n", DispatchTail(g, x->name, x->argc, "list", "caller"));
+    fcBufFree(&cases); fcBufFree(&tests);
+    return fcBufDone(g->c, &sb);
 }
 
 /* What a probe can watch, as far as the code says */
@@ -2812,7 +2984,13 @@ static bool AnyLambdaFieldClass(FgGen* g, const char* name);
 static int DispatchResultType(FgGen* g, const char* name, int argc, const char* known) {
     int result = INT32_MIN, i, k;
     bool open = false;
-    if (LibraryRole || g->usesActors || OwnMethodIdKind(name, argc) != 0) return TypeUnknown;
+    if (g->usesActors || OwnMethodIdKind(name, argc) != 0) return TypeUnknown;
+    if (LibraryRole) {   /* (a class known here: the number its method is declared to give, an override gives the same - SPEC 5.1) */
+        FcRtClass* rc = known ? fgClassOf(g, known) : NULL;
+        FcProto* method = rc && !rc->isActor && !FG_OVERLOADED(rc, name, argc) ? FG_FIND(rc, name, argc).proto : NULL;
+        int type = method && !method->isStatic ? CodeReturnType(g, method) : TypeUnknown;
+        return type != TypeUndefined && type != TypeUnknown && (type & (TypeNone | NullableBit)) == 0 && NumberCallType(type) != 0 ? type : TypeUnknown;
+    }
     if (Modular && !known) return TypeUnknown;   /* (a class of a library or a plugin, or a lambda in a field of one) */
     if (!known && (ExtensionMethods(g, name, argc)->count > 0 || BuiltinMethodsCount(name, argc) > 0 || (streq0(name, "GetEnumerator") && argc == 0))) return TypeUnknown;
     if (AnyLambdaFieldClass(g, name)) return TypeUnknown;   /* (`x.name()` calls the lambda in that field: whatever it gives) */

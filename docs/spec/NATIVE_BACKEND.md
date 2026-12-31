@@ -122,18 +122,27 @@ Nicht für generische Methoden, Setter, Konstruktoren, Methoden mit `try` und De
 
 * Eine Zahl kommt nur zurück, wenn jedes `return` dieselbe `defined`-Art mit derselben festen Einheit prüft. Sonst gibt der Eingang einen Value.
 * Private Methoden haben keinen, außer ihren Fassungen für Typargumente (`Add<int>`): die ruft, wer die allgemeine Methode ruft.
-* Wo eine Methode überschrieben sein kann, läuft der Aufruf weiter durch `OpenCall` mit Values.
+* Wo mehrere Klassen die Methode haben können, gehen die Zahlen durch einen Verteiler (nächster Abschnitt).
 
 **Private Felder in einer Bibliothek** haben ihren deklarierten Typ. Bei `protected` und `public` weiß die Bibliothek nicht, was der Code einer abgeleiteten Klasse über eine Adresse speichert. Private Felder erreicht sonst nur `class extends` aus einem anderen Modul, und dort prüft jeder Weg: die Zuweisung, `ref` (nur eine Variable genau dieses Typs) und ein Zeiger aus `unsafe` (er schreibt durch den Setter; Fall `linkage/numbers-across-modules`).
 
+### Zahlen durch einen Verteiler
+
+Über ein Interface oder bei einer überschriebenen Methode steht erst zur Laufzeit fest, welche gemeint ist. Der Verteiler `call_…` nimmt und gibt Values. Hat der Aufruf einfache Zahlen dabei, steht davor eine kleine Funktion `n_…` (`NumberCall` in `gen/cppgenerator.c`):
+
+* Sie nimmt die Zahlen als `FireInt`, `Real` oder `bool`, fragt nach der Klassennummer und ruft den C-Rumpf `fN_c` der Klasse oder deren Kopie für Zahlen. Geben alle Ziele dieselbe Art Zahl, gibt auch sie eine C-Zahl.
+* Alles andere (Klasse eines anderen Moduls, Ziel ohne C-Rumpf, zerstörtes Objekt, `undefined`, ein Thread an einem Objekt des Hauptprogramms) geht über `n_…_away` in den Verteiler wie bisher. Die Funktion steht getrennt, damit der C-Compiler den kurzen Teil in den Aufrufer einsetzt.
+* Das gilt in einem Stück, in Modulen und in Bibliotheken (dort für die eigenen Klassen). Fälle 6985 und `linkage/numbers-across-modules`.
+* Gehört das Objekt zu einer Klasse eines anderen Moduls, sucht `fireMissed` die Methode über ihren Namen und merkt sich je Thread die letzten 64 Treffer (Klasse, Name, Zahl der Argumente). Was ein Plugin an eine Klasse anhängt, wird nicht gemerkt.
+
 ### Kopien für Zahlen
 
-Wird eine Methode ohne `defined` oder ein Lambda mit einfachen Zahlen aufgerufen, bekommt sie eine Kopie `fN_c`, deren Parameter an diesen Stellen C-Zahlen sind (`NumberCopy` in `gen/cppgenerator.c`). In der Kopie steht das Ergebnis von `value is of int` fest, der andere Zweig wird nicht erzeugt, und die Zahl hat keinen Besitzer. Gibt jedes `return` eine Zahl derselben Art, ist auch die Rückgabe eine C-Zahl.
+Wird eine Methode ohne `defined` oder ein Lambda mit einfachen Zahlen aufgerufen, bekommt sie eine Kopie `fN_c`, deren Parameter an diesen Stellen C-Zahlen sind (`NumberCopy` in `gen/cppgenerator.c`). Das gilt auch, wenn die Methode wegen anderer Parameter schon einen C-Rumpf hat (Fall 6986). In der Kopie steht das Ergebnis von `value is of int` fest, der andere Zweig wird nicht erzeugt, und die Zahl hat keinen Besitzer. Gibt jedes `return` eine Zahl derselben Art, ist auch die Rückgabe eine C-Zahl.
 
 * Ein Parameter vom Typ `T` einer Klasse: die Aufrufstelle fragt, ob die Liste kein Typargument hat (`List<any>`), sonst geht der Aufruf in die allgemeine Funktion, die prüft.
 * Grenzen: 3 Kopien je Funktion, 200 je Programm (oder Modul), 700 Bytes Bytecode. Nicht für Debug-Builds, `--optimize size` und Funktionen mit `try`.
-* In einem Modul (`--linkage static/shared/plugin`) bekommen nur seine eigenen Funktionen eine Kopie, und nur dieses Modul ruft sie: sie ist `static` und steht nicht in seiner Schnittstelle. Wo eine Methode später überschrieben werden kann (Bibliothek, Plugin, `shared`), läuft ihr Aufruf weiter durch `OpenCall`; Kopien gibt es dort für statische Methoden und Lambdas.
-* Eine kleine Kopie mit einer oder zwei Aufrufstellen steht als `FIRE_ALWAYS_INLINE` in ihrem Aufrufer. Eine Kopie, die eine andere Kopie aufruft, nie (sonst könnten sich zwei gegenseitig enthalten).
+* In einem Modul (`--linkage static/shared/plugin`) bekommen nur seine eigenen Funktionen eine Kopie, und nur dieses Modul ruft sie: sie ist `static` und steht nicht in seiner Schnittstelle. Wo eine Methode später überschrieben werden kann (Bibliothek, Plugin, `shared`), kommt ihre Kopie über den Verteiler für Zahlen dran.
+* Eine kleine Kopie mit einer oder zwei Aufrufstellen steht als `FIRE_ALWAYS_INLINE` in ihrem Aufrufer. Eine Kopie, die eine andere aufruft und selbst von einer gerufen wird, nie (sonst könnten sich zwei gegenseitig enthalten).
 * Lambdas: der Generator merkt sich je Variable, Parameter und Feld, aus welchem Literal das Lambda wahrscheinlich kommt (`lamGuesses`). `xCallKnownLambda` prüft mit `lamIs`, ob es dieses ist, lebt, an kein Objekt gebunden ist und in diesem Thread zu Hause ist, und ruft dann die Kopie. Sonst läuft der gewöhnliche Aufruf. Steht das Literal fest (`KindLam`), ist das Ergebnis auf beiden Wegen eine Zahl.
 * `v = v + w` (auch `-`) mit zwei einfachen ints schreibt nur die Zahl von `v` (`xIntInPlace`).
 

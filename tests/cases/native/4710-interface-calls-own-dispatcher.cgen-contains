@@ -1,8 +1,15 @@
 # the call through the interface: its own dispatcher over the implementing classes
 # (made of modules a class of another module may implement the interface: the call goes through the dispatcher by name)
 %one piece
-= icall_IShape_Area_1(s*, s*);
-@static Value icall_IShape_Area_1(Value self, Value a0)
+= icall_IShape_Name_1(s*, s*);
+@static Value icall_IShape_Name_1(Value self, Value a0)
 !accessDenied
 !caller
+=2 return f
+@
+# a number goes through a dispatcher of its own to the C bodies of the classes; everything else goes to the one by name
+%one piece
+= n_IShape_Area_1_0i0_r1_0_of_Report(P*, (FireInt)s*.i, 
+@FIRE_MAYBE_UNUSED static FireInt n_IShape_Area_1_0i0_r1_0_of_Report(Value self, FireInt a0, uint32_t caller)
+!accessDenied
 =2 return f

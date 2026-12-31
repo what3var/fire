@@ -2129,16 +2129,18 @@ static FgStep StepFn(FgGen* g, FgFunc* f, FcChunk* chunk, FgInstr* ins, FgFlow* 
     return result;
 }
 
-static bool IntKeyHash(FgGen* g, FgFunc* f, FgFlow* st, const FgInstr* ins) {
-    int at, key;
+static bool KeyHash(FgGen* g, FgFunc* f, const FgInstr* ins) {
+    int at;
     const FcConst* c;
     if (ins->op != OP_CallNative || ins->a[1] != 2 || ins->a[0] >= g->natives->count || !streq0((const char*)g->natives->items[ins->a[0]], "__MathCall")) return false;
     at = f->indexOf[ins->addr] - 1;
-    key = st->depth - 1;
     if (at < 2 || f->decoded.p[at - 2].op != OP_LoadConst) return false;
     c = fgConst(f->chunk, f->decoded.p[at - 2].a[0]);
-    if (c->kind != CK_Int || c->i != 15) return false;
-    return key >= 0 && key < 64 && ((st->scalar >> key) & 1) != 0 && KindOfType(st->types[key]) == KindInt && UnitOfType(st->types[key]) == 0;
+    return c->kind == CK_Int && c->i == 15;
+}
+static bool IntKeyHash(FgGen* g, FgFunc* f, FgFlow* st, const FgInstr* ins) {
+    int key = st->depth - 1;
+    return KeyHash(g, f, ins) && key >= 0 && key < 64 && ((st->scalar >> key) & 1) != 0 && KindOfType(st->types[key]) == KindInt && UnitOfType(st->types[key]) == 0;
 }
 static bool TypedNativeCall(FgGen* g, const FgInstr* ins) {
     FgPkgNative* pn;

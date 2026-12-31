@@ -596,10 +596,10 @@ Module rechnen immer mit Threads):
 | Programm | ein Stück | Module | | Programm | ein Stück | Module |
 |---|---|---|---|---|---|---|
 | `lambda` | 13,0 | 10,5 (vorher 49,1) | | `fib` | 4,9 | 5,1 (vorher 6,5) |
-| `array` | 42,4 | 43,3 (vorher 78,8) | | `shapes` | 5,0 | 6,0 (+19 %) |
+| `array` | 42,4 | 43,3 (vorher 78,8) | | `shapes` | 4,9 | 5,4 (vorher 6,0) |
 | `list` | 11,7 | 11,7 (vorher 21,6) | | `string` | 48,9 | 52,5 (vorher 54,4) |
-| `method` | 18,2 | 21,0 (vorher 31,0) | | Aufrufe über ein Interface | 24,2 | 36,2 (vorher 39,2) |
-| `words` | 30,2 | 39,7 (vorher 48,1) | | `List<int>`: `Add`, `l[i]` | 8,7 | 9,1 (vorher 23,3) |
+| `method` | 18,2 | 21,0 (vorher 31,0) | | Aufrufe über ein Interface | 16,3 (vorher 24,2) | 16,2 (vorher 39,2) |
+| `words` | 27,6 (vorher 30,2) | 33,9 (vorher 48,1) | | `List<int>`: `Add`, `l[i]` | 8,7 | 9,1 (vorher 23,3) |
 | `alloc`, `tree` | | gleich | | `foreach` über eine Liste | 35,2 | 34,4 |
 
 **Zahlen als C-Zahlen** gibt es seit dem 30.12.2026 auch in Modulen: den C-Rumpf (`CAbiOf`), die Kopien für Zahlen (`NumberCopy`) und die bekannten Lambdas (`lamIs`), jeweils für die eigenen Funktionen des Moduls (Fälle 4720, 4730, 4740, 6203).
@@ -617,13 +617,42 @@ Eine Schleife mit 200 000 Aufrufen von `UI.M.Max` und `UI.M.Clamp` braucht 10,2 
   Ausnahme: Eine Methode, die `undefined` gibt, darf ein Plugin durch eine mit beliebigem Ergebnis ersetzen; ein Programm, das Plugins laden kann, verlässt sich dort auf nichts (`linkage/plugin-result-types`).
 - **Verteiler**, deren Ergebnis eine Zahl ist, legen in einer Schleife keine Liste je Runde mehr an (`xDispatchList`).
 
+**Dritte Runde vom 31.12.2026:**
+
+- **Zahlen durch einen Verteiler** ([NATIVE_BACKEND](NATIVE_BACKEND.md#zahlen-durch-einen-verteiler), Fall 6985): Aufrufe über ein Interface und von überschreibbaren Methoden geben Zahlen als C-Zahlen weiter. Über ein Interface
+  sind Module damit so schnell wie ein Stück, und beide sind schneller als vorher.
+- **Überschreibbare Methoden einer Bibliothek** (`shared`), 300 000 Aufrufe mit Zahlen: gehört das Objekt zur Bibliothek, 13,4 statt 41,6 Millionen Instruktionen (**-68 %**). Hat das Programm die Klasse überschrieben, sind es 114
+  statt 160 (**-28 %**): Das Verpacken bleibt, aber die Suche nach dem Namen merkt sich ihre Treffer.
+- **`Dictionary` und Texte:** Bei einer Spezialisierung wird erst die Art der Argumente geprüft, dann das Typargument; `d[k] = v` ruft die Methode direkt statt über den Namen; das Ergebnis der Hash-Funktion ist als int bekannt.
+- **Kopien für Zahlen** gibt es auch für Methoden, die schon wegen eines anderen Parameters einen C-Rumpf haben (Fall 6986). Eine Schleife mit `int Half(int a)`, die manchmal `undefined` gibt, und `int Plus(int a, int b)`
+  braucht 2,0 statt 10,0 Millionen Instruktionen.
+- Der Preis: Ein Programm mit ui wird 1,0 % größer (Maschinencode, `-O1`), der C-Compiler braucht 2 % länger.
+
 Was Module heute noch auslassen (die Muster dazu stehen in den `.cgen-contains` unter `%one piece`):
 
-1. **Verteiler für ein Interface** (Fall 4710): Jedes Modul kann das Interface erfüllen, der Weg über den Namen bleibt. Das ist der größte Rest (+50 %).
-2. **Texte und `Dictionary`** (`words`, +31 %): Methoden von `string` gehen über den Verteiler, die von `Dictionary` und `HashTable` mit Values in das Modul `core`.
-3. **Methoden, die überschrieben sein können**, ruft eine Bibliothek über `OpenCall` mit Values. Die Klasse, die sie kennt, wird dabei schon direkt aufgerufen; übrig ist das Verpacken der Zahlen (nicht gemessen).
+1. **Verteiler für ein Interface** (Fall 4710): Jedes Modul kann das Interface erfüllen, für fremde Klassen bleibt der Weg über den Namen. Eigene Klassen werden direkt gerufen.
+2. **Texte und `Dictionary`** (`words`, +23 %): Die Methoden von `Dictionary` und `HashTable` laufen mit Values im Modul `core`.
+3. **Methoden, die ein anderes Modul überschreibt**, bekommen ihre Zahlen weiter als Values und werden über den Namen gefunden.
 4. **`foreach` über eine Liste** (Fälle 5556, 6563): Der Weg über den Enumerator steht weiter daneben. Das kostet nur Platz, keine Zeit.
 5. **Schreiben eines statischen Feldes**: ein Abschnitt, denn ein anderes Modul kann Threads haben. Gegen ein Programm in einem Stück mit Threads ist das gleich schnell (9,8 und 10,1), ohne Threads braucht es 6,2.
+
+#### Zahlen, die `undefined` sein dürfen
+
+Frage des Besitzers vom 31.12.2026: Lassen sie sich trotzdem schnell übergeben, und lohnt ein eigener C-Typ dafür?
+
+Ist das Argument am Aufruf sicher eine Zahl, geht es als C-Zahl in eine Kopie der Methode, auch wenn der Parameter kein `defined` trägt. Als Value gehen nur Argumente, die wirklich `undefined` sein können, Aufrufe in ein anderes
+Modul ohne `defined` und Ergebnisse, die `undefined` sein können. Eine kleine C-Messung (ein Parameter und ein Ergebnis, `gcc -O2`, 100 Millionen Aufrufe; Windows unter Wine):
+
+| Übergabe | Instruktionen je Aufruf | Linux | Windows |
+|---|---|---|---|
+| Value (16 Bytes) | 22 | 1,13 ns | 1,49 ns |
+| Zahl und Kennzeichen (16 Bytes) | 16 | 0,98 ns | 1,41 ns |
+| `int[32]` und Kennzeichen (8 Bytes) | 21 | 0,98 ns | 1,31 ns |
+| Zahl mit einem reservierten Wert für `undefined` (8 Bytes) | 14 | 1,11 ns | 1,14 ns |
+| nur die Zahl | 13 | 1,07 ns | 0,98 ns |
+
+Ein eigener Typ spart also höchstens 0,15 ns je Aufruf unter Linux und 0,35 ns unter Windows. Der reservierte Wert ist der schnellste unter Windows, nimmt einem 64-Bit-int aber einen gültigen Wert. In allen Paketen sind 2838 Parameter
+für Zahlen `defined` und 428 nicht; bei den Ergebnissen sind es 688 und 865. Nicht gebaut: Der Gewinn ist klein, und jede Stelle, die Values erwartet, müsste umrechnen.
 
 #### Wie viele `return` hat eine Methode?
 

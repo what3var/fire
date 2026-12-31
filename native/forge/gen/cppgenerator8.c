@@ -1118,7 +1118,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
             call = gabi->retType == 0 ? inner : ScalarValueOf(g, BaseKindOfType(gabi->retType), UnitOfType(gabi->retType), inner);
         }
         else call = fcFmt(g->c, "%s(%s, %s)", gc->callee->name, grecv, gidx);
-        fcBufFmt(&arms, "(%s%s) ? %s : ", gc->condition, idxTest, call);
+        fcBufFmt(&arms, "(%s) ? %s : ", SpecTest(g, gc, idxTest), call);
         rabi = CAbiOf(g, gc->callee);
         resultType = JoinTypes(resultType, rabi && rabi->retType != 0 ? rabi->retType : ReturnType(g, gc->callee));
     }
@@ -1142,7 +1142,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
             checkedGeneric = CNumberOf(g, habi->retType, fcFmt(g->c, "(%s)", GuardKindCall(g, fcFmt(g->c, "%s(%s, %s)", generic->name, grecv, gidx), CDeclared(habi->retType), what)));
             d--;
             if (g->usesThreads) checkedGeneric = fcFmt(g->c, "(%s) ? %s : %s", xAwayTest(x, grecv), CNumberOf(g, habi->retType, fcFmt(g->c, "(%s)", awayCall)), checkedGeneric);
-            SetScalar(d - 1, habi->retType, fcFmt(g->c, "(%s%s%s) ? %s(%s, %s) : %s", g->usesThreads ? fcFmt(g->c, "!(%s) && ", xAwayTest(x, grecv)) : "", hc->condition, idxTest, CName(g, hc->callee), grecv, cidx, checkedGeneric));
+            SetScalar(d - 1, habi->retType, fcFmt(g->c, "(%s%s) ? %s(%s, %s) : %s", g->usesThreads ? fcFmt(g->c, "!(%s) && ", xAwayTest(x, grecv)) : "", SpecTest(g, hc, idxTest), CName(g, hc->callee), grecv, cidx, checkedGeneric));
             Check();
             *r = Next(); return true;
         }
@@ -1154,7 +1154,7 @@ static bool xArrayGetSpec(FgSC* x, FgStep* r) {
                 ? fcFmt(g->c, "%s(%s, %s)", CName(g, hc->callee), grecv, vabi->paramType[0] == 0 ? gidx : SN(d - 1)) : fcFmt(g->c, "%s(%s, %s)", hc->callee->name, grecv, gidx);
             if (*away) ES(away);
             if (here) E("{ const %s* e_; if (FIRE_LIKELY(%s)) %s = %s(*e_); else", BaseKindOfType(specType) == KindInt ? "FireInt" : "Real", here, grecv, BaseKindOfType(specType) == KindInt ? "Int" : "Float");
-            E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = (%s%s) ? %s : %s; }%s", grecv, grecv, grecv, grecv, hc->condition, idxTest, specCall, checkedGeneric, here ? " }" : "");
+            E("{ if (FIRE_UNLIKELY(!leafAlive(%s))) %s = destroyedError(%s); else %s = (%s) ? %s : %s; }%s", grecv, grecv, grecv, grecv, SpecTest(g, hc, idxTest), specCall, checkedGeneric, here ? " }" : "");
             Check();
             d--;
             AdoptResult(d - 1, specType);
@@ -1191,7 +1191,7 @@ static const char* xOpenGetSpec(FgSC* x) {
         FgHandSpec* h = (FgHandSpec*)calls->items[i];
         int declared = DeclaredReturn(g, h->callee->proto);
         if (declared == -1 || DeclaredResultType(declared) == TypeUnknown || !IsPlainType(DeclaredResultType(declared))) continue;   /* (an object it gives needs an owner: the general way) */
-        fcBufFmt(&arms, "(%s%s%s) ? %s(%s, %s) : ", guard, h->condition, SpecArgTest(g, h->spec, 0, idx, Ty(d - 1), recv), h->callee->name, recv, idx);
+        fcBufFmt(&arms, "(%s%s) ? %s(%s, %s) : ", guard, SpecTest(g, h, SpecArgTest(g, h->spec, 0, idx, Ty(d - 1), recv)), h->callee->name, recv, idx);
     }
     return fcBufDone(g->c, &arms);
 }
@@ -1203,12 +1203,16 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
     const char* sval;
     FcList* setCalls;
     FcBuf sarms = {0};
+    bool direct, generic;
     int i, k;
     if (!(ObjSlot(d - 3) && (Ty(d - 3) & TypeNone) == 0 && !(g->usesReflection && fcDictHas(ReflectionMethodNames(g), "SetIndex")) && (Ty(d - 1) & TypeNone) == 0
-        && ((!g->usesThreads && IsPlainType(Ty(d - 1)) && (setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL)
+        && ((setIndex = DirectMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f)) != NULL
             || (setIndex = GuardedMethod(g, ObjClass(g, Ty(d - 3)), "SetIndex", 2, f, S(d - 3), &guard)) != NULL) && setIndex->specializations && setIndex->paramCount == 2)) return false;
     Need(3);
     srecv = S(d - 3); sidx = S(d - 2); sval = S(d - 1);
+    direct = guard == NULL;
+    if (direct) guard = fcFmt(g->c, "%sleafAlive(%s) && ", g->usesThreads ? "!g_isThread && " : "", srecv);
+    generic = IsPlainType(ReturnType(g, GetFunc(g, setIndex, FK_Method, 0)));
     if (IsNullable(Ty(d - 3))) { E("if (FIRE_UNLIKELY(%s.kind != K_Class)) (void)%saset_g(%s, %s, %s, NULL);", srecv, Px, srecv, sidx, sval); Check(); }
     setCalls = HandSpecCalls(g, setIndex->specializations, srecv);
     fcBufStr(&sarms, "");
@@ -1218,7 +1222,7 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
         FgCAbi* sabi;
         const char* call;
         /* (a value whose type is not known here: only where the test says that it is a number - nothing to own) */
-        if (guard != NULL && !IsPlainType(Ty(d - 1)) && !(sc->spec->specParamKinds && sc->spec->specParamKindCount > 1 && sc->spec->specParamKinds[1] != 0)) continue;
+        if (!IsPlainType(Ty(d - 1)) && !(sc->spec->specParamKinds && sc->spec->specParamKindCount > 1 && sc->spec->specParamKinds[1] != 0)) continue;
         fcBufStr(&tests, "");
         for (k = 0; k < 2; k++) { const char* v = S(d - 2 + k); fcBufStr(&tests, SpecArgTest(g, sc->spec, k, v, Ty(d - 2 + k), srecv)); }
         if (SlotScalars() && (sabi = CAbiOf(g, sc->callee)) != NULL && xProvenCArgs(x, sabi, d - 2, 2)) {
@@ -1231,8 +1235,10 @@ static bool xArraySetSpec(FgSC* x, FgStep* r) {
             call = fcFmt(g->c, "%s(%s%s)", CName(g, sc->callee), srecv, fcBufDone(g->c, &b));
         }
         else call = fcFmt(g->c, "%s(%s, %s, %s)", sc->callee->name, srecv, sidx, sval);
-        fcBufFmt(&sarms, "if (%s%s%s) (void)%s; else ", guard != NULL ? guard : fcFmt(g->c, "leafAlive(%s) && ", srecv), sc->condition, fcBufDone(g->c, &tests), call);
+        fcBufFmt(&sarms, "if (%s%s) (void)%s; else ", guard, SpecTest(g, sc, fcBufDone(g->c, &tests)), call);
     }
+    /* (a key and a value that own nothing - numbers, texts: the method itself; the rest has to pass its owner on, `aset_g`) */
+    if (generic) fcBufFmt(&sarms, "if (%sFIRE_OWNLESS(%s) && FIRE_OWNLESS(%s)) (void)%s(%s, %s, %s); else ", guard, sidx, sval, GetFunc(g, setIndex, FK_Method, 0)->name, srecv, sidx, sval);
     E("{ %s%s = %saset_g(%s, %s, %s, &%s); }", fcBufDone(g->c, &sarms), sval, Px, srecv, sidx, sval, OwnerList());
     Check();
     E("%s = %s;", srecv, sval);

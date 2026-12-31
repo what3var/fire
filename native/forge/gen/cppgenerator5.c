@@ -748,6 +748,12 @@ static FgStep StepCoreNative(FgSC* x) {
             SetScalar(first, TypeOf(KindInt, 0), fcFmt(g->c, "(FireInt)fire_mixHash((uint64_t)%s)", SN(first + 1)));
             d = first + 1; return Next();
         }
+        if (KeyHash(g, f, ins) && SlotScalars()) {   /* (a hash is an int, whatever the key is) */
+            const char* key = S(first + 1);
+            SetScalar(first, TypeOf(KindInt, 0) | NarrowBit, fcFmt(g->c, "(FireInt)Int(keyHash(%s)).i", key));
+            Check();
+            d = first + 1; return Next();
+        }
         { const char* s0 = S(first); const char* s1 = S(first + 1); const char* s2 = FG_UNDEF_OR(first + 2, argc == 3); E("%s = mathCall(%s.i, %s, %s);", s0, s0, s1, s2); }
         Check();
         d = first + 1; SetR(first, false); return Next();
