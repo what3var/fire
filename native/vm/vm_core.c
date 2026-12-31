@@ -74,6 +74,19 @@ static Value* scSlot(VmScope* s, uint32_t slot) {
     if (FIRE_UNLIKELY(slot >= s->hi)) { scReserve(s, slot + 1); while (s->hi <= slot) s->slots[s->hi++] = Undef(); }
     return &s->slots[slot];
 }
+/* `&x`, `ref x`: the address of a slot of the scope - its slots stay put from now on. Room for all the variables its code can still declare: growing would move them. */
+static void scPin(VmScope* s, uint32_t slot, const VmChunk* c, uint8_t how) {
+    uint32_t at, n, more = 4;   /* (the variable of a handler has a scope of its own) */
+#ifdef VM_FUSED
+    for (at = 0; at < c->ncode && (n = vmOpSize(c, at)) != 0; at += n) if (c->code[at] == OP_DeclareLocal) more++;
+#else
+    at = 0; n = 0;
+    more += c->ncode / 2;
+#endif
+    s->pinned = how;
+    scReserve(s, (slot + 1 > s->hi ? slot + 1 : s->hi) + more);
+    (void)at; (void)n;
+}
 /* The scope ends: what it owns is destroyed (destructors run), its temporaries and slots let go. */
 static FIRE_NOINLINE void scLeavePinned(Vm* vm, VmScope* s) {
     /* (a pointer to one of its slots may outlive it, `&x` returned: the slots stay where they are, with their values, until the program ends) */
@@ -87,7 +100,7 @@ FIRE_ALWAYS_INLINE FIRE_FN void scLeave(Vm* vm, VmScope* s) {
     if (FIRE_UNLIKELY(s->blocks != NULL)) scLeaveBlocks(vm, s);
     leave(&s->temp);
     leave(&s->own);
-    if (FIRE_UNLIKELY(s->pinned)) scLeavePinned(vm, s);
+    if (FIRE_UNLIKELY(s->pinned == 1)) scLeavePinned(vm, s);
     else if (s->hi) {
         uint32_t i = 0;
         do { releaseQ(s->slots[i]); } while (++i < s->hi);

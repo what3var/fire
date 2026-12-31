@@ -1540,8 +1540,8 @@ static FgStep StepCore4(FgSC* x) {
                     ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr* made_; %s = varPtrOpen(%s, &made_, %s, %s); }", s, s, s, PointedCheckFn(g, spec, Str(ins->a[1])),
                         TArgsExpr(g, f, fcStrN(g->c, spec + 1, (size_t)(strchr(spec, '\x11') - spec - 1)))));
                 else if (*spec == '=' || *spec == '[')
-                    ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr d_ = {\"\", 0, 0, 0, 0, 0, {0}, 0, NULL, %s}; %s = fieldPtrV((void*)%s.p, &d_); }", s, PointedCheckFn(g, spec, Str(ins->a[1])), s, s));
-                else E("if (%s.kind == K_PtrVar) %s.reserved = %s;", s, s, spec);
+                    ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr d_ = {\"\", 0, 0, 0, 0, 0, {0}, 0, NULL, %s}; %s = fieldPtrV(%s, &d_); }", s, PointedCheckFn(g, spec, Str(ins->a[1])), s, s));
+                else E("if (%s.kind == K_PtrVar) %s.reserved |= %s;", s, s, spec);
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
@@ -1977,7 +1977,7 @@ static FgStep StepCore4(FgSC* x) {
             gv = GlobalVar(g, ins->a[0], locals);
             MarkVarRef(g, VarKey(g, f, gv));
             JoinVarType(g, VarKey(g, f, gv), TypeUnknown);
-            E("%s = PtrV(&%s);", S(d), gv);
+            E("%s = %s(&%s);", S(d), g->usesThreads && gv[0] == 'G' ? "GlobalPtrV" : "PtrV", gv);
             SetR(d, false); d++; return Next();
         }
         case OP_AddressOfField: {
@@ -1987,6 +1987,7 @@ static FgStep StepCore4(FgSC* x) {
             field = Str(ins->a[0]);
             fcSetAdd(g->fieldNames, field);
             if (fcSetAdd(g->fieldAddressTaken, field)) g->version++;
+            if (!g->usesElementPointers) { g->usesElementPointers = true; g->version++; }   /* (the pointer finds its object in the slot table) */
             s = S(d - 1);
             {   /* (`&obj.x` of an `unsafe` block: the mark that follows says so - `*p = v` is the assignment to the field, FieldPutHelper) */
                 int next = f->indexOf[ins->addr];   /* (the instruction after this one) */

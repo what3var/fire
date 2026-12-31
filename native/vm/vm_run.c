@@ -2175,7 +2175,7 @@ static Value vmVarPtr(Vm* vm, Value p, const char* spec, TArgs ta, const char* w
 #ifdef FIRE_NO_GIL
     fire_mutex_unlock(&g_registryM);
 #endif
-    return fieldPtrV((void*)p.p, &d->d);
+    return fieldPtrV(p, &d->d);
 }
 
 /* The frame of the function whose code runs in `fr`: a catch block runs on a pseudo frame of the function that owns its `try` (also one inside another catch block). */
@@ -4027,7 +4027,7 @@ static void vmRun(Vm* vm, int32_t base) {
             } else if (op == OP_SetFieldClaim && !(flags & 2)) claimToHolder(v, x, &fr->scope->temp);
             else if (op == OP_SetFieldClaim) {   /* (a claim site of a setter: the value it still owns goes to the object - claimKeep) */
                 Owned* o = ownedOf(x);
-                if (o && vmOwnedByCallScope(fr, o) && leafAlive(v) && o != &asObj(v)->h) takeToObject(o, asObj(v));
+                if (o && vmOwnedByCallScope(fr, o) && leafAlive(v) && o != &asObj(v)->h && !accRefused(&asObj(v)->h, o)) takeToObject(o, asObj(v));
             }
             if (FIRE_UNLIKELY(prog->mode == 0) && x.kind == K_Class) { if (VM_BLOCKS_OF(fr->chunk)) vmOwnAt(vm, fr, ip - 1, 0); vmDgNote(vm, x, v, name); }   /* (Debug: a reference that may outlive its object) */
             if (op != OP_SetFieldOnThis) PUSH(x);
@@ -4183,7 +4183,7 @@ static void vmRun(Vm* vm, int32_t base) {
                         *v = vmVarPtr(vm, *v, spec, vmTArgsOf(vm, fr, NULL, vmIntern(prog, spec + 2, (size_t)(e - spec - 2))), what);
                     }
                     else if (spec[1] == '=' || spec[1] == '[') *v = vmVarPtr(vm, *v, spec, NULL, what);
-                    else v->reserved = (uint16_t)atoi(spec + 1);
+                    else v->reserved |= (uint16_t)atoi(spec + 1);
                 }
                 break;
             }
@@ -4676,12 +4676,18 @@ static void vmRun(Vm* vm, int32_t base) {
             VmScope* s = scAncestor(fr->scope, U16(ip));
             uint32_t slot = U16(ip + 2);
             ip += 4;
-            /* (the slots stay put from now on: room for the scope's locals that follow - growing would move them) */
-            if (!s->pinned) { s->pinned = 1; scReserve(s, (slot + 1 > s->hi ? slot + 1 : s->hi) + 32); }
+            if (!s->pinned) scPin(s, slot, fr->chunk, 1);
             PUSH(PtrV(scSlot(s, slot)));
             break;
         }
-        case OP_AddressOfGlobal: { uint32_t slot = U16(ip); ip += 2; PUSH(PtrV(scSlot(vmGlobalsOf(vm, slot), slot))); break; }
+        case OP_AddressOfGlobal: {
+            uint32_t slot = U16(ip);
+            Vm* of = slot < vm->sharedCount ? vm->top : vm;
+            ip += 2;
+            if (!of->global->pinned) scPin(of->global, slot, of->frames[0].chunk, 2);
+            PUSH(slot < vm->sharedCount ? GlobalPtrV(scSlot(of->global, slot)) : PtrV(scSlot(of->global, slot)));
+            break;
+        }
         case OP_AddressOfField: {
             const char* name = KNAME(U16(ip));
             Value v = sp[-1];
@@ -4695,7 +4701,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (idx < 0) RAISE(1, missingField(v, name));
             if (*ip == OP_GuardTopType && KNAME(U16(ip + 1)) && KNAME(U16(ip + 1))[0] == '\x10') {   /* (`&obj.x` of an `unsafe` block, no `ref`: `*p = v` is the assignment to the field - SPEC 8.3) */
                 VmFieldInfo* fi = (VmFieldInfo*)vmFieldInfo(c, name, NULL);
-                if (fi) { sp[-1] = fieldPtrPut(PtrV(&objFields(asObj(v))[idx]), v, &fi->putPtrs, name, vmPtrPut, 0, fi->access ? fr->chunk : NULL); break; }
+                if (fi) { sp[-1] = fieldPtrPut(objFieldPtr(asObj(v), &objFields(asObj(v))[idx], NULL), v, &fi->putPtrs, name, vmPtrPut, 0, fi->access ? fr->chunk : NULL); break; }
             }
             {   /* (a field declared `defined`: a K_PtrField - what goes through it is checked like an assignment to the field, CppGenerator FieldPtrExpr) */
                 VmFieldInfo* fi = (VmFieldInfo*)vmFieldInfo(c, name, NULL);
@@ -4715,7 +4721,7 @@ static void vmRun(Vm* vm, int32_t base) {
                     }
                     fi->fieldPtr = d;
                 }
-                sp[-1] = d ? fieldPtrV(&objFields(asObj(v))[idx], d) : PtrV(&objFields(asObj(v))[idx]);
+                sp[-1] = objFieldPtr(asObj(v), &objFields(asObj(v))[idx], d);
             }
             break;
         }

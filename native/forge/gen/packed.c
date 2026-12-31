@@ -137,8 +137,8 @@ static const char* FieldPtrExpr(FgGen* g, const FcRtClass* rc, int index, const 
     addr = rawType != 0 ? fcFmt(g->c, "(void*)&%s", RawRef(g, rc, index, obj)) : addrOfSlot;
     d = demand ? fgTrimStart(demand, '#') : NULL;
     text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, d && !fcStartsWith(d, "any") ? d : "unitless")));
-    return fcFmt(g->c, "{ static FireFieldPtr d_ = {%s, %s, %s, %d, %d, 0, {0}, 0}; d_.unit = %s; d_.text = %s; return fieldPtrV(%s, &d_); }",
-        CString(g, name), raw, KindConstant(info->requiredKind), fgDkIsUnitless(info->requiredKind) ? 1 : 0, unit > 0 ? 1 : 0, unit > 0 ? UnitC(g, unit) : "0", text, addr);
+    return fcFmt(g->c, "{ static FireFieldPtr d_ = {%s, %s, %s, %d, %d, 0, {0}, 0}; d_.unit = %s; d_.text = %s; return objFieldPtr(%s, %s, &d_); }",
+        CString(g, name), raw, KindConstant(info->requiredKind), fgDkIsUnitless(info->requiredKind) ? 1 : 0, unit > 0 ? 1 : 0, unit > 0 ? UnitC(g, unit) : "0", text, obj, addr);
 }
 /* `newObject` of the class - with the bytes of its packed fields. */
 static const char* NewObjectCall(FgGen* g, const FgClassInfo* cls, const char* owner) {

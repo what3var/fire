@@ -291,7 +291,7 @@ typedef struct VmScope {
     struct VmScope* parent;
     Value* slots;
     uint32_t n, hi, cap;    /* n: the slots declared so far (DeclareLocal takes the next); hi: the slots in use (one written before its declaration) */
-    uint8_t pinned;         /* `&x` took the address of one of its slots: they outlive the scope */
+    uint8_t pinned;         /* `&x` took the address of one of its slots: they outlive the scope (2: the global scope - it ends with the program) */
     OwnList own;
     OwnList temp;
     struct VmBlock* blocks; /* what the blocks in it that have no scope of their own own, the innermost first (vm_block.c); NULL: nothing */

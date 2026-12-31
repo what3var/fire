@@ -25,7 +25,8 @@ What holds on top of it (THREADING_DESIGN section 7 has the details):
 
 * **A thread takes what it reads:** a string or lambda read out of the shared domain gets a count of the thread's own.
 * **A thread in a long native holds nobody up:** it holds the read side only when an argument is of the shared domain or may lead into it.
-* **The order of the locks:** the globals' first, then a package's. Who holds a package's lock without the globals' gives it back before it waits for the globals'.
+* **The order of the locks:** the globals' first, then a package's. Who holds a package's lock without the globals' gives it back before it waits for the globals'. A strand holds the
+  lock of one package at a time: a native called out of a callback of another package's native lets go of that one's lock until it is back (`pkgEnter`; `linkage/package-callbacks`).
 * **Global buffers are shared memory:** their elements are read and written without a section; what is protected is their lifetime.
 * **Arrays and objects of the domain:** no memory is freed while a thread may use it. The slot table carries the mark of the domain, and the read side is taken *before*
   the generation is compared. A program without threads compiles to the same machine code; with threads a thread summing an array of the domain takes 0.55-0.6 s
@@ -110,11 +111,6 @@ Decided by the user; built:
 * **Step 7 - the VM on the scheduler.** The VM has one system thread per fire thread and holds the GIL while it runs fire code (`native/vm/vm_threads.c`), and it runs the calls
   of `await [ ... ]` one after the other. The interpreter keeps its frames on the heap, so a wait on the level of the loop could suspend the task without a switch of the
   stack; a wait inside a callback, a getter or a native would count as blocked.
-* **The main program borrows what it reads:** `U.Pair(G.name, U.Change())` where `Change` replaces `G.name` is a use after free without any thread; the same when a section
-  replaces the global at a safe point of the main program.
-* **Pointers to fields** (`ref o.f`) of an object of the domain have no generation check.
-* **Loops of the runtime that call fire code while they hold an array** (a callback of `Sort`, a native that calls back): the read side goes at the safe points of the callback.
-* **Two packages whose natives call back into fire code that calls the other one:** the locks of packages have no order among themselves.
 * **`await [ ... ]` gives `any`** elements; the common type of the results, as for an array literal, is not derived yet.
 * **`process` does not look at the token of its task.**
 * **Coroutines in assembler** for arm64 and riscv (ucontext today); FreeRTOS and wasm have no pool of tasks.

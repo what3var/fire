@@ -412,7 +412,8 @@ keinen Snapshot und keine Kopie:
   weder das Hauptprogramm noch die Threads auf, die das Paket nicht benutzen; nur wer dasselbe Paket ohne `"threadSafe"` aufruft, wartet auf dessen
   Sperre. Wartet das Hauptprogramm (oder eine Sektion) auf die Leser, geben sie die Leseseite am nächsten sicheren Punkt ab (Rücksprung einer
   Schleife, Eintritt einer Funktion), nicht erst nach 4096 sicheren Punkten. Reihenfolge der Sperren: erst die der Globals, dann die eines Pakets; wer die eines Pakets ohne die der Globals hält, gibt sie
-  zurück, bevor er auf die der Globals wartet (ein Callback des Natives in fire-Code). In einem Debug-Build (mit der GIL) wartet das Hauptprogramm für
+  zurück, bevor er auf die der Globals wartet (ein Callback des Natives in fire-Code). Ein Strang hält immer nur die Sperre eines Pakets: ruft der Callback eines Natives ein
+  anderes Paket, geht die erste Sperre so lange weg (`pkgEnter`). In einem Debug-Build (mit der GIL) wartet das Hauptprogramm für
   die Dauer eines Natives, kommt danach aber sofort dran. Die VM serialisiert die Aufrufe je Paketbibliothek (ein Mutex je Bibliothek).
 - **Was ein Thread aus dem geteilten Bereich liest, nimmt er** (nativ; wie `taking`, nur ohne Kopie): eine Zahl ist ohnehin eine Kopie; ein String
   oder ein Lambda aus einer globalen Variablen, einem statischen Feld, einem Feld eines geteilten Objekts oder einem Element eines geteilten Arrays

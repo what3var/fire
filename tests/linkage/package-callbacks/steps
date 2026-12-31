@@ -1,0 +1,15 @@
+title: natives of two packages that call back into fire code that calls the other package and the first again - one thread and several against each other; VM, static, shared
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected
+forge bytecode All.firesln -p App -o $OUT/app.fbc --report json
+env FIRE_PKG_PATH=$OUT/sln/One/out/natives-linux-x64:$OUT/sln/Two/out/natives-linux-x64:$FIRE_PKG_PATH
+vm $OUT/app.fbc
+expect $CASE/app.expected

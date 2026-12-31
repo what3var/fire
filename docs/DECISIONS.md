@@ -3620,3 +3620,10 @@ prüft bei Array- und Objektfeldern nicht, was er schreibt, obwohl SPEC 8.3 es v
 **Antwort des Besitzers, 31.12.2026** (wörtlich): **"Ja, schließ die Lücke bitte auch noch. Außerdem: Was ist mit der ersten zuweisung außerhalb des unsafe? v = "text" müsste doch auch schief gehen, wenn T ein int ist, oder?"** Stand:
 umgesetzt, der Zeiger merkt sich beim `&`, was `T` dort ist (Fall 6977). Die normale Zuweisung war schon geprüft: `v = "text"` ist ein Übersetzungsfehler (TC001), ein Wert aus `any` wirft zur Laufzeit. Dabei gefunden und behoben:
 `defined T` nahm im nativen Code `undefined` an, die VM warf (Fall 6978).
+
+**Frage** (31.12.2026): Was von der Liste der offenen Punkte ist als Nächstes dran?
+**Antwort des Besitzers, 31.12.2026** (wörtlich): **"Mir persönlich sind 7,9 und 10 momentan am wichtigsten. Haben wir noch genug freien speicher? Sonst räume vielleicht schonmal ein paar arbeitskopien weg"** und **"Ach und 6 sollten
+wir unbedingt noch angehen"** (7: ein Objekt, das eine `changing`-Probe ablehnt, lebte bis zum Ende seines Besitzers; 9: die möglichen Speicherfehler aus ROADMAP_TASKS; 10: was Programme aus Modulen noch an Tempo verlieren;
+6: `new Resource` im Code eines Plugins). Stand: 7 und 9 umgesetzt. Ein abgelehntes Objekt endet sofort (SPEC 8.14, Fall 6979). Zu 9: Vier Fehler waren echt und sind behoben: `ref o.f` nach dem Ende von `o` las fremden Speicher
+(jetzt `DestroyedException`, Fall 6980); in der VM verlor `&x` seine Variable, wenn danach viele weitere deklariert wurden (6981); `ref` aus einem Thread auf etwas vom Hauptprogramm lief ohne Sperre (6982); und zwei Pakete, deren
+Natives über Rückrufe einander aufrufen, blieben für immer stehen (`linkage/package-callbacks`). Die übrigen Notizen (`Pair(G.name, Change())`, Rückrufe von `Sort`) waren überholt: geprüft, kein Fehler mehr.

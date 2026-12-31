@@ -85,7 +85,7 @@ Ein Feld vom Typ `int` (bei 32 oder 16 Bit), `float` (bei 32 Bit) oder `bool` br
 ### Gepackte Objekte
 
 Ein Feld, das in jeder Klasse `defined` ist und eine feste Art und Einheit hat, ist eine C-Zahl hinter den Plätzen des Objekts (`objRaw`, `gen/packed.c`). Wer Felder liest, ohne die Klasse zu kennen (JSON, Reflection, Debugger), geht über `FirePlace`. In Modulen entscheidet allein die Deklaration, denn ein Modul kennt nicht alle
-abgeleiteten Klassen. Die Adresse eines solchen Felds ist ein Zeiger eigener Art (`K_PtrField`): Schreiben über ihn prüft wie eine Zuweisung. 300 000 Objekte mit drei `defined int` und einem `defined bool` brauchen 35 statt 45 MB.
+abgeleiteten Klassen. Die Adresse eines solchen Felds ist ein Zeiger eigener Art (`K_PtrObj`): Schreiben über ihn prüft wie eine Zuweisung. 300 000 Objekte mit drei `defined int` und einem `defined bool` brauchen 35 statt 45 MB.
 
 ### Der Objektkopf
 
@@ -480,7 +480,7 @@ Felder mit Layout, Members, Exporte, Bedarf; dazu ihr Hash `Abi`). Sie wird zule
 Ein fire-Plugin ist ein Modul, das für sich gebaut (`--linkage plugin`) und von einem laufenden Programm geladen wird. Der Bau schreibt die Shared Library und daneben `<name>.fireplugin`, den Bytecode für die VM. Die Sicht des Benutzers: [Native code](../language/18-native-code.md); wem was gehört und das Entladen: [PLUGINS.md](PLUGINS.md); die VM: [VM_C.md](VM_C.md#plugins).
 
 * **Das Programm** muss mit `shared` gebaut sein. Es ist dann eine offene Welt: jede Klasse der Bibliotheken hat ihren Deskriptor, nichts wird ohne Prüfung direkt gerufen. Neben ihm liegt `<programm>.firehost` mit Schaltern und Schnittstellen; `--host <programm>` baut ein Plugin dafür.
-* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 13), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
+* **Registrieren** (`fireRegisterPlugin`): Format (`FIRE_PLUGIN_FORMAT` 14), Feature-Stufe, Schnittstellen der Module und der Schlüssel der Konfiguration müssen passen. Dann bekommen Klassen, `catch`-Typen, Enums und Einheiten des Plugins die nächsten Nummern des Programms oder dessen vorhandene. Tabellen wachsen als Kopie; die alten bleiben für andere Threads gültig. Zuletzt laufen die statischen
   Initialisierer. Jeder Fehler ist ein Text in einer `LibraryException`.
 * **Einheiten** werden nach Namen und Faktor verglichen; eine neue Dimension braucht einen freien Platz (`FIRE_NDIMS` ist mit Modulen 16).
 * **`class extends`** in einem Plugin darf Methoden und Properties mit Rumpf hinzufügen, keine Felder: die Objekte legt das Programm an, ohne Platz dafür. Fügt ein zweites Plugin dieselbe Methode hinzu, lädt es nicht.
@@ -510,7 +510,9 @@ Hat ein Package Natives, baut forge daraus für die VM eine Shared Library mit d
 
 ## Zeiger (`unsafe`)
 
-Ein Zeiger ist ein Wert (`K_PtrVar`, `K_PtrField`, `K_PtrElem`, `K_PtrByte`) auf eine Variable, ein Feld oder ein Element. Ein Zeiger in ein Array trägt dessen Handle; Lesen und Schreiben prüfen Leben und Grenzen, in Performance nicht. Ein Zeiger auf eine lokale Variable, der ihre Funktion überlebt, zeigt ins Leere wie in C; in der VM lebt der Scope weiter.
+Ein Zeiger ist ein Wert (`K_PtrVar`, `K_PtrField`, `K_PtrObj`, `K_PtrElem`, `K_PtrByte`) auf eine Variable, eine Variable mit Prüfung, ein Feld oder ein Element. Ein Zeiger in ein Array oder ein Objekt trägt dessen Handle; Lesen und Schreiben prüfen Leben und Grenzen, in Performance nicht. Ein Zeiger auf eine lokale Variable, der ihre Funktion überlebt, zeigt ins Leere wie in C; in der VM lebt der Scope weiter.
+
+In einem fire-Thread kann ein Zeiger zu etwas führen, das dem Hauptprogramm gehört: einem Global (`GlobalPtrV` markiert ihn), einem Feld oder einem Element. Lesen und Schreiben sind dann dasselbe wie mit dem Namen, also die Leseseite und eine eigene Referenz (`ptrReadThread`) oder eine Sektion (`ptrWriteThread`, Fall 6982).
 
 Was `*p = v` prüft, bringt der Zeiger mit. `&obj.x` in einem `unsafe`-Block (`fpc_<Name>`, `fieldPtrPut`) trägt den Setter des Felds: Schreiben ist dann dieselbe Zuweisung wie `obj.x = v`, mit Prüfung, Zugriffsrecht und Proben. `&v` einer Variablen mit Array-, Klassen-, Enum- oder Lambda-Typ trägt eine Prüffunktion je Typ (`pck_…`, `PointedCheckFn`), bei Zahlen genügt ein Code im Wert. Ein `ref`-Argument bekommt nichts davon; es nimmt nur eine Variable genau seines Typs. Nennt der Typ der Variablen einen Typparameter (`T v`, `T a[]`, `List<T> l`), entsteht beim `&` der ganze Typ als Typargument, und der Zeiger trägt es (`varPtrOpen`). In der VM erledigen das `vmPtrPut` und `vmPtrCheck`. Fälle 6494, 6974 bis 6977.
 

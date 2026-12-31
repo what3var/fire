@@ -50724,7 +50724,7 @@ static FcList* BuiltinMethods(FgGen* g, const char* name, int argc) {
     else if (streq0(name, "ToByte") && argc == 0) FG_BI("K_Char", "charToByte(self)");
     else if (streq0(name, "ToChar") && argc == 0) FG_BI("K_Int", "byteToChar(self)");
     else if (streq0(name, "ToString") && argc == 0) {
-        static const char* const kinds[] = { "K_Int", "K_Float", "K_Bool", "K_Char", "K_Word", "K_String", "K_Array", "K_Lambda", "K_PtrVar", "K_PtrByte", "K_PtrElem", "K_PtrField" };
+        static const char* const kinds[] = { "K_Int", "K_Float", "K_Bool", "K_Char", "K_Word", "K_String", "K_Array", "K_Lambda", "K_PtrVar", "K_PtrByte", "K_PtrElem", "K_PtrField", "K_PtrObj" };
         size_t k;
         FG_BI("K_Buffer", "retainedV(bufToString(self, list))");
         for (k = 0; k < sizeof kinds / sizeof kinds[0]; k++) FG_BI(kinds[k], "retainedV(toStringValue(self, list))");
@@ -51478,7 +51478,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
     fcBufFmt(&sb, "%sValue v, Value x) {\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n%s\n%s%s",
         g->usesThreads ? fcFmt(g->c, "static inline void sfb_%s(", m) : SetterHead(g, m), voidIndex, unitCode,
         narrow ? "    nvSet(&objFields(o)[idx >> 1], (int)(idx & 1u), x);\n}\n" : "    Value old = objFields(o)[idx];\n    objFields(o)[idx] = x;\n    FIRE_DOM_STORE(&o->h, x);\n    retain(x);\n    release(old);\n}\n");
-    if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    return PtrV(&objFields(o)[idx]);\n}\n", m, valueIndex);
+    if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    return objFieldPtr(o, &objFields(o)[idx], NULL);\n}\n", m, valueIndex);
     return fcBufDone(FG_HELPER_OUT, &sb);
 }
 
@@ -51655,7 +51655,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
                 : fcFmt(g->c, "{ %s%sValue old = objFields(o)[%d]; objFields(o)[%d] = x; FIRE_DOM_STORE(&o->h, x); retain(x); release(old); return; }", fieldGuardSet, unit, armSlot, armSlot));
             {
                 const char* ptr = FieldPtrExpr(g, cls->rc, index, fcFmt(g->c, "(void*)&objFields(o)[%d]", armSlot), "o");
-                fgArmAdd(g, ptrArms, label, ptr ? ptr : fcFmt(g->c, "return PtrV(&objFields(o)[%d]);", armSlot));
+                fgArmAdd(g, ptrArms, label, ptr ? ptr : fcFmt(g->c, "return objFieldPtr(o, &objFields(o)[%d], NULL);", armSlot));
             }
             continue;
         }
@@ -54688,8 +54688,8 @@ static const char* FieldPtrExpr(FgGen* g, const FcRtClass* rc, int index, const 
     addr = rawType != 0 ? fcFmt(g->c, "(void*)&%s", RawRef(g, rc, index, obj)) : addrOfSlot;
     d = demand ? fgTrimStart(demand, '#') : NULL;
     text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, d && !fcStartsWith(d, "any") ? d : "unitless")));
-    return fcFmt(g->c, "{ static FireFieldPtr d_ = {%s, %s, %s, %d, %d, 0, {0}, 0}; d_.unit = %s; d_.text = %s; return fieldPtrV(%s, &d_); }",
-        CString(g, name), raw, KindConstant(info->requiredKind), fgDkIsUnitless(info->requiredKind) ? 1 : 0, unit > 0 ? 1 : 0, unit > 0 ? UnitC(g, unit) : "0", text, addr);
+    return fcFmt(g->c, "{ static FireFieldPtr d_ = {%s, %s, %s, %d, %d, 0, {0}, 0}; d_.unit = %s; d_.text = %s; return objFieldPtr(%s, %s, &d_); }",
+        CString(g, name), raw, KindConstant(info->requiredKind), fgDkIsUnitless(info->requiredKind) ? 1 : 0, unit > 0 ? 1 : 0, unit > 0 ? UnitC(g, unit) : "0", text, obj, addr);
 }
 /* `newObject` of the class - with the bytes of its packed fields. */
 static const char* NewObjectCall(FgGen* g, const FgClassInfo* cls, const char* owner) {
@@ -67102,8 +67102,8 @@ static FgStep StepCore4(FgSC* x) {
                     ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr* made_; %s = varPtrOpen(%s, &made_, %s, %s); }", s, s, s, PointedCheckFn(g, spec, Str(ins->a[1])),
                         TArgsExpr(g, f, fcStrN(g->c, spec + 1, (size_t)(strchr(spec, '\x11') - spec - 1)))));
                 else if (*spec == '=' || *spec == '[')
-                    ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr d_ = {\"\", 0, 0, 0, 0, 0, {0}, 0, NULL, %s}; %s = fieldPtrV((void*)%s.p, &d_); }", s, PointedCheckFn(g, spec, Str(ins->a[1])), s, s));
-                else E("if (%s.kind == K_PtrVar) %s.reserved = %s;", s, s, spec);
+                    ES(fcFmt(g->c, "if (%s.kind == K_PtrVar) { static FireFieldPtr d_ = {\"\", 0, 0, 0, 0, 0, {0}, 0, NULL, %s}; %s = fieldPtrV(%s, &d_); }", s, PointedCheckFn(g, spec, Str(ins->a[1])), s, s));
+                else E("if (%s.kind == K_PtrVar) %s.reserved |= %s;", s, s, spec);
                 return Next();
             }
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
@@ -67539,7 +67539,7 @@ static FgStep StepCore4(FgSC* x) {
             gv = GlobalVar(g, ins->a[0], locals);
             MarkVarRef(g, VarKey(g, f, gv));
             JoinVarType(g, VarKey(g, f, gv), TypeUnknown);
-            E("%s = PtrV(&%s);", S(d), gv);
+            E("%s = %s(&%s);", S(d), g->usesThreads && gv[0] == 'G' ? "GlobalPtrV" : "PtrV", gv);
             SetR(d, false); d++; return Next();
         }
         case OP_AddressOfField: {
@@ -67549,6 +67549,7 @@ static FgStep StepCore4(FgSC* x) {
             field = Str(ins->a[0]);
             fcSetAdd(g->fieldNames, field);
             if (fcSetAdd(g->fieldAddressTaken, field)) g->version++;
+            if (!g->usesElementPointers) { g->usesElementPointers = true; g->version++; }   /* (the pointer finds its object in the slot table) */
             s = S(d - 1);
             {   /* (`&obj.x` of an `unsafe` block: the mark that follows says so - `*p = v` is the assignment to the field, FieldPutHelper) */
                 int next = f->indexOf[ins->addr];   /* (the instruction after this one) */

@@ -1,0 +1,46 @@
+// `ref o.f` and `&o.f`: the pointer ends with the object, like one into an array - a use after it is the exception, not the memory of whatever lives there now.
+class N {
+    public string t
+    public any k = 1
+    public defined int n = 1
+    public bool set[]
+    construct(string s) { this.t = s }
+    destruct() { print("  gone " + this.t) }
+}
+class G { public static N name = new N("old") }
+class U {
+    public static undefined Again() { delete G.name; G.name = new N("new") }
+    public static undefined Text(ref string r) { U.Again(); r = "written"; print("text: " + r) }
+    public static undefined Read(ref string r) { U.Again(); print("read: " + r) }
+    public static undefined Any(ref any r) { U.Again(); r = 5; print("any: " + r) }
+    public static undefined Num(ref defined int r) { U.Again(); r = 5; print("num: " + r) }
+    public static undefined Alive(ref string r, ref any a, ref defined int n) { r = r + "!"; a = r; n = n + 1 }
+    public static undefined Self(N x, ref string r) { x.t = "other"; print("self: " + r); r = "back" }
+}
+class X {
+    public static undefined Try(string w, undefined lambda<> f) { try { f() } catch (e) { print(w + ": " + e.Message) } }
+}
+X.Try("text", () => { U.Text(G.name.t) })
+X.Try("read", () => { U.Read(G.name.t) })
+X.Try("any", () => { U.Any(G.name.k) })
+X.Try("num", () => { U.Num(G.name.n) })
+U.Alive(G.name.t, G.name.k, G.name.n)
+print(G.name.t + " " + G.name.k + " " + G.name.n)
+U.Self(G.name, G.name.t)
+print(G.name.t)
+unsafe {
+    any p = &G.name.t
+    any q = &G.name.n
+    print((p == &G.name.t) + " " + (p == q) + " " + ((q + 1) - q))
+    * p = "through p"
+    * q = 7
+    print(*p + " " + *q)
+    X.Try("offset", () => { print(*(q + 1)) })
+    N other = new N("second")
+    print(p == &other.t)
+    U.Again()
+    X.Try("p", () => { print(*p) })
+    X.Try("p =", () => { *p = "x" })
+    X.Try("q =", () => { *q = 9 })
+}
+print("end")

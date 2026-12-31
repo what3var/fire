@@ -236,8 +236,6 @@ großzügige Abstände, wenige, deutlich getrennte Knöpfe (Überspringen links,
 * Erweiterungen aus Packages, die ember installiert hat, und aus den Bibliotheken der offenen Solution werden nicht gesucht - nur die Ordner oben.
 * Panels von Erweiterungen stehen nicht im gespeicherten Layout; `newFiles` stehen nicht in den Menüs; das `when` eines Befehls wird nicht ausgewertet (das eines Panels schon).
 * Ein Plugin, dessen Package-Natives spark nicht hat, lädt nicht. Ob spark die Natives aller Standard-Packages mitbringen soll, ist eine Frage der Größe.
-* `new Resource("...")` im Code eines Plugins gibt die Ressource des Programms, nicht die des Plugins (VM und nativ): spark liest die Texte eines Plugins deshalb aus seinem Ordner. Ein
-  Fehler von forge.
 * `Library.Load` ist unter Windows und macOS nur übersetzt, nicht gelaufen.
 
 ### Editoren

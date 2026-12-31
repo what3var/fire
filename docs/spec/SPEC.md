@@ -3066,7 +3066,7 @@ array with exactly one element** (as in C): `p + n` is always allowed (also past
 only works at offset 0 - otherwise (and for an element beyond the bounds of its array or buffer, or of a destroyed one) the
 dereference throws a catchable `IndexOutOfBoundsException` (`DestroyedException`); with `#performance` nothing is checked
 (natively: reading or writing outside of the memory). Pointers into arrays and buffers (`ref a[i]` arguments) carry their array, so
-the bounds are exact in the VM and in the native backend alike. **What is written through a pointer is checked** like an assignment to the variable or the field
+the bounds are exact in the VM and in the native backend alike; one to a field (`ref o.f`) carries its object and ends with it. **What is written through a pointer is checked** like an assignment to the variable or the field
 `&` was taken of, also through `any` (`any p = &i; *p = "x"`: `The variable the pointer leads to is an int, not String.`): converted into its kind and its unit, a number
 that does not fit its width is the `OverflowException`, `undefined` for a `defined` one the `ArgumentException`; an array, an object, an enum value or a lambda of another
 type too (`any p = &this.ys; *p = "text"` for an `int ys[]`). A write to a field is the assignment `obj.x = v`: its probes run, a private field takes it only from
@@ -4242,7 +4242,7 @@ silence cfg.*            // all probes of the object (likewise: silence cfg)
   otherwise it is an error when registering. `probe ...` is an expression and returns the handle (`int`), as a statement it is discarded. `silence x` with an object removes all of its probes; an already removed handle is not an error.
 - **Handler:** the block and `=> expression` receive the four names `sender` (the object), `name` (the member), `old`, `value`; a lambda with a parameter list receives, depending on the **number**, 0 nothing, 1 `(new)`, 2 `(old, new)`,
   3 `(object, old, new)`, 4 `(object, name, old, new)` (more than 4 is an error). It may capture local values (4.2.1).
-- **When:** `changing` runs **before** the write, so that it can stop it; if a handler returns `false`, nothing is written (the assignment expression still evaluates to the assigned value), the remaining ones no longer run. `changed` runs **after** the
+- **When:** `changing` runs **before** the write, so that it can stop it; if a handler returns `false`, nothing is written (the assignment expression still evaluates to the assigned value), the remaining ones no longer run. A new object, array or lambda that was made for the refused assignment - or given with `take` - ends with the statement, like one a setter does not keep; what already has an owner stays there. `changed` runs **after** the
   write and only if the value has really changed (comparison like `==`, objects by reference). Several probes run in the order of their registration.
 - **What is observed:** write accesses to the member (`=`, `++`, `+=`, via reflection) - for properties before/after the call of the setter (old value = result of the getter, if there is one); if the setter itself writes fields, their
   probes fire as well. **Not** observed: changes *inside* an object (`obj.list.Add(...)`, array elements) and write accesses from `sync` write-backs.

@@ -1,0 +1,1 @@
+class Two { public static undefined Call(undefined lambda<> f) { __two_call(f) } }

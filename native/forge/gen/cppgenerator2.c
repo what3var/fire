@@ -1052,7 +1052,7 @@ static FcList* BuiltinMethods(FgGen* g, const char* name, int argc) {
     else if (streq0(name, "ToByte") && argc == 0) FG_BI("K_Char", "charToByte(self)");
     else if (streq0(name, "ToChar") && argc == 0) FG_BI("K_Int", "byteToChar(self)");
     else if (streq0(name, "ToString") && argc == 0) {
-        static const char* const kinds[] = { "K_Int", "K_Float", "K_Bool", "K_Char", "K_Word", "K_String", "K_Array", "K_Lambda", "K_PtrVar", "K_PtrByte", "K_PtrElem", "K_PtrField" };
+        static const char* const kinds[] = { "K_Int", "K_Float", "K_Bool", "K_Char", "K_Word", "K_String", "K_Array", "K_Lambda", "K_PtrVar", "K_PtrByte", "K_PtrElem", "K_PtrField", "K_PtrObj" };
         size_t k;
         FG_BI("K_Buffer", "retainedV(bufToString(self, list))");
         for (k = 0; k < sizeof kinds / sizeof kinds[0]; k++) FG_BI(kinds[k], "retainedV(toStringValue(self, list))");
@@ -1806,7 +1806,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
     fcBufFmt(&sb, "%sValue v, Value x) {\n    if (FIRE_UNLIKELY(v.kind != K_Class)) { notObjectAssign(v); return; }\n    if (FIRE_UNLIKELY(!leafAlive(v))) { destroyedError(v); return; }\n    Obj* o = asObj(v);\n%s\n%s%s",
         g->usesThreads ? fcFmt(g->c, "static inline void sfb_%s(", m) : SetterHead(g, m), voidIndex, unitCode,
         narrow ? "    nvSet(&objFields(o)[idx >> 1], (int)(idx & 1u), x);\n}\n" : "    Value old = objFields(o)[idx];\n    objFields(o)[idx] = x;\n    FIRE_DOM_STORE(&o->h, x);\n    retain(x);\n    release(old);\n}\n");
-    if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    return PtrV(&objFields(o)[idx]);\n}\n", m, valueIndex);
+    if (fgFieldAddressTaken(g, name)) fcBufFmt(&sb, "static inline Value fp_%s(Value v) {\n    if (FIRE_UNLIKELY(!leafAlive(v))) return destroyedError(v);\n    Obj* o = asObj(v);\n%s\n    return objFieldPtr(o, &objFields(o)[idx], NULL);\n}\n", m, valueIndex);
     return fcBufDone(FG_HELPER_OUT, &sb);
 }
 
@@ -1983,7 +1983,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
                 : fcFmt(g->c, "{ %s%sValue old = objFields(o)[%d]; objFields(o)[%d] = x; FIRE_DOM_STORE(&o->h, x); retain(x); release(old); return; }", fieldGuardSet, unit, armSlot, armSlot));
             {
                 const char* ptr = FieldPtrExpr(g, cls->rc, index, fcFmt(g->c, "(void*)&objFields(o)[%d]", armSlot), "o");
-                fgArmAdd(g, ptrArms, label, ptr ? ptr : fcFmt(g->c, "return PtrV(&objFields(o)[%d]);", armSlot));
+                fgArmAdd(g, ptrArms, label, ptr ? ptr : fcFmt(g->c, "return objFieldPtr(o, &objFields(o)[%d], NULL);", armSlot));
             }
             continue;
         }

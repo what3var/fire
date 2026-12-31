@@ -439,7 +439,9 @@ static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Va
     Value oldValue;
     uint32_t i, n;
     bool cancelled = false;
+    AccEntry took = g_acc.took, refused = { 0 };
     ProbeEntry* snapshot;
+    g_acc.took.o = g_acc.refused.o = NULL;
     if (!node || !vmProbeAffects(node, name) || vmProbeRunning(node, name) || node->nrunning >= 7) return vmReflWriteRaw(vm, caller, obj, name, value, hand, NULL);
     node->running[node->nrunning++] = name;
     ownListInit(&local, poolMark(), NULL);
@@ -505,8 +507,11 @@ static bool vmProbedSet(Vm* vm, VmChunk* caller, Value obj, const char* name, Va
     free(snapshot);
     node = probeNodeOf(asObj(obj), false);
     if (node) fire_probeDone(node, name);
+    if (cancelled) accEntrySet(&refused, ownedOf(value));
+    if (cancelled && node) probeRefused(asObj(obj), oldValue, value, &took, &local);
     release(oldValue);
     leave(&local);
+    g_acc.refused = refused;
     return !g_unwind.active;
 }
 

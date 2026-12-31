@@ -35,6 +35,7 @@ silence cfg                 // remove all probes of the object
   an array element) are not writes to the member.
 - On a property the probe runs around the setter. On a **computed property** (only `get`), a `changed` probe follows the fields the getter reads and
   fires when the result changes.
+- When a `changing` probe refuses a new object (`c.item = new Item()`, `c.item = take x`), the object is destroyed right after the statement: nobody owns it.
 - Probes run in the thread of the writer, in the order they were registered. A handler that writes the same member does not trigger itself again.
 
 ### Handlers

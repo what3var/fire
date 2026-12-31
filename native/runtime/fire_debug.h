@@ -1043,7 +1043,7 @@ static const char* dbgKindName(Value v) {
         case K_String: return "string";
         case K_Class: return "object";
         case K_Lambda: return "lambda";
-        case K_PtrVar: case K_PtrByte: case K_PtrElem: case K_PtrField: return "pointer";
+        case K_PtrVar: case K_PtrByte: case K_PtrElem: case K_PtrField: case K_PtrObj: return "pointer";
         case K_Array: return "array";
         case K_Buffer: return "buffer";
         default: return "undefined";
@@ -1602,7 +1602,7 @@ static bool dbgEvUnitsOk(DbgEval* c, Value a, Value b) {
 static bool dbgEvPiece(DbgEval* c, const DbgEv* e, const fire_char16** p, FireLen* n, Piece* piece) {
     Value v = e->v;
     if (v.kind == K_String) { dbgEvText(e, p, n); return true; }
-    if (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer || v.kind == K_Lambda || v.kind == K_PtrVar || v.kind == K_PtrByte || v.kind == K_PtrElem || v.kind == K_PtrField) {
+    if (v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer || v.kind == K_Lambda || v.kind == K_PtrVar || v.kind == K_PtrByte || v.kind == K_PtrElem || v.kind == K_PtrField || v.kind == K_PtrObj) {
         dbgEvFail(c, "the text of %s is not evaluated (ToString() is code)", v.kind == K_Class ? "an object" : dbgEvKind(e), NULL);
         return false;
     }

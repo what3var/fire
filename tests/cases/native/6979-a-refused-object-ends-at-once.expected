@@ -1,0 +1,34 @@
+new:
+  gone a
+through any:
+  gone b
+keeps first
+what somebody else has stays:
+  mine other first
+take:
+  gone mine
+  gone other
+the value of the assignment:
+  v
+  gone v
+end of Fields
+  gone first
+a property:
+  gone q
+the field behind a property:
+  gone r
+an array:
+  gone e1
+  gone e2
+  True
+a handler that stores itself:
+  gone inner
+  gone inner
+  gone no
+  has yes
+  has free
+end of Rest
+  gone p
+  gone yes
+  gone free
+end

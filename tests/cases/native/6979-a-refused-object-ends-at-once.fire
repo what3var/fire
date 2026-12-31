@@ -1,0 +1,77 @@
+// A `changing` probe that refuses a new object: the object ends with the statement that made it, for a field as for a property - it does not live on with
+// the holder that never took it. What the holder has already stays where it is.
+class D {
+    public string n
+    construct(string s) { this.n = s }
+    destruct() { print("  gone " + this.n) }
+}
+class C {
+    public D d
+    public D other
+    public D list[]
+    public D Prop { get; set }
+    private D back
+    public D Own {
+        get { return this.back }
+        set { this.back = value }
+    }
+    public undefined Guard() { probe this.back changing (old, value) => false }
+}
+class R {
+    static C kept
+    public static undefined Fields() {
+        var c = new C()
+        c.d = new D("first")
+        c.other = new D("other")
+        probe c.d changing (old, value) => false
+        print("new:")
+        c.d = new D("a")
+        print("through any:")
+        any x = c
+        x.d = new D("b")
+        print("keeps " + c.d.n)
+        print("what somebody else has stays:")
+        D mine = new D("mine")
+        c.d = mine
+        c.d = c.other
+        c.d = c.d
+        print("  " + mine.n + " " + c.other.n + " " + c.d.n)
+        print("take:")
+        c.d = take mine
+        c.d = take c.other
+        print("the value of the assignment:")
+        print("  " + (c.d = new D("v")).n)
+        print("end of Fields")
+    }
+    public static undefined Rest() {
+        var c = new C()
+        R.kept = c
+        c.Prop = new D("p")
+        probe c.Prop changing (old, value) => false
+        print("a property:")
+        c.Prop = new D("q")
+        c.Guard()
+        print("the field behind a property:")
+        c.Own = new D("r")
+        print("an array:")
+        probe c.list changing (old, value) => false
+        c.list = [new D("e1"), new D("e2")]
+        print("  " + (c.list == undefined))
+        print("a handler that stores itself:")
+        var e = new C()
+        probe e.d changing (old, value) => {
+            R.kept.Prop = new D("inner")
+            return value.n != "no"
+        }
+        e.d = new D("yes")
+        e.d = new D("no")
+        print("  has " + e.d.n)
+        silence e.d
+        e.d = new D("free")
+        print("  has " + e.d.n)
+        print("end of Rest")
+    }
+}
+R.Fields()
+R.Rest()
+print("end")

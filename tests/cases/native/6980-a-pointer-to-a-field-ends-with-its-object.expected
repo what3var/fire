@@ -1,0 +1,22 @@
+  gone old
+text: Access to a destroyed object.
+  gone new
+read: Access to a destroyed object.
+  gone new
+any: Access to a destroyed object.
+  gone new
+num: Access to a destroyed object.
+new! new! 2
+self: other
+back
+True False 1
+through p 7
+offset: Pointer offset 1 out of range (length 1).
+False
+  gone through p
+p: Access to a destroyed object.
+p =: Access to a destroyed object.
+q =: Access to a destroyed object.
+  gone second
+end
+  gone new
