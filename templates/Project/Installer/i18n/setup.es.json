@@ -1,5 +1,6 @@
 {
   "window.title": "Instalación de {name}",
+  "preparing": "Preparando...",
 
   "test.strip": "Modo de prueba: no se instala nada",
 

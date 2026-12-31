@@ -1,5 +1,6 @@
 {
   "window.title": "Instalator programu {name}",
+  "preparing": "Przygotowywanie...",
 
   "test.strip": "Tryb testowy - nic nie jest instalowane",
 

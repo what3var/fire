@@ -1,0 +1,32 @@
+// The small window at the start (PreparingWindow.fxml): it waits for what the thread of main.fire finds out, opens the assistant and goes.
+#import "ui"
+
+namespace Installer {
+    [Markup]
+    class PreparingWindow : PreparingWindowBase {
+        Channel<Prepared> ready
+        // What the thread found out, and the assistant for it. Both are undefined when the user closed the window before.
+        public Prepared Prepared
+        public SetupWindow Setup
+
+        construct(Channel<Prepared> ready) {
+            this.ready = ready
+            this.Window.Title = Texts.Text("window.title")
+            // (Windows takes the icon of the program)
+            if (Environment.Platform != "windows") { this.Window.SetIcon(Framebuffer.FromResource(new Resource("images/icon.png"))) }
+        }
+
+        public override undefined OnTick() {
+            if (this.Prepared != undefined) { return }
+            var prepared = this.ready.TryReceive()
+            if (prepared == undefined) { return }
+            this.Prepared = take prepared
+            // (the assistant opens before this window goes: else the system would bring another program to the front)
+            if (this.Prepared.Wrong == "") {
+                this.Setup = this.Prepared.Open()
+                this.Open(this.Setup)
+            }
+            this.Window.Close()
+        }
+    }
+}

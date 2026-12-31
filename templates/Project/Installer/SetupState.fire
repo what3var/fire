@@ -1,4 +1,5 @@
 #import "platform"
+#import "time"
 
 namespace Installer {
     // What the pages share. The work itself is done by Platform.Installation; the rest is what the user has said on the pages.
@@ -11,6 +12,9 @@ namespace Installer {
         public bool Change = false
         // The last page starts the program.
         public bool StartProgram = true
+        // Programs that use the files run, and when the system was asked last (ProgramsPage).
+        public bool ProgramsRun = false
+        public DateTime ProgramsAsked = undefined
 
         construct(Platform.Installation installation, string license = "") {
             this.Installation = try take installation

@@ -666,6 +666,68 @@ static fire_gfx_int fire_gfx_styleIsRegular(const char* key) {
     return fire_gfx_keyIs(key, "regular") || fire_gfx_keyIs(key, "book") || fire_gfx_keyIs(key, "normal") || fire_gfx_keyIs(key, "roman");
 }
 
+/* The names of a system font (familyKey, fullKey, regular), read once. Only the directory of the file and its table 'name' are read: a system has hundreds of fonts, some of
+ * them with tens of megabytes, and whoever looks for one by its name ("Segoe UI Bold" is segoeuib.ttf) asks them all. */
+static void fire_gfx_systemFontNames(FireGfxSystemFont* e) {
+    FireFsStatus st;
+    FILE* file;
+    uint8_t head[12], entry[16], off[4];
+    uint32_t base = 0, tables, i, at = 0, len = 0;
+    uint8_t* mem;
+    if (e->namesRead) return;
+    e->namesRead = 1;
+    fire_gfx_set(&st, 0, sizeof st);
+    file = fire_fs_open(e->path, 0, 0, &st);
+    if (!file) return;
+    if (fread(head, 1, 12, file) == 12) {
+        uint32_t tag = ((uint32_t)head[0] << 24) | ((uint32_t)head[1] << 16) | ((uint32_t)head[2] << 8) | head[3];
+        fire_gfx_int ok = 1;
+        if (tag == 0x74746366u) {   /* a collection: the directory of the face */
+            ok = fire_fs_seek(file, (int64_t)12 + 4 * (int64_t)e->face, SEEK_SET) && fread(off, 1, 4, file) == 4;
+            if (ok) {
+                base = ((uint32_t)off[0] << 24) | ((uint32_t)off[1] << 16) | ((uint32_t)off[2] << 8) | off[3];
+                ok = fire_fs_seek(file, (int64_t)base, SEEK_SET) && fread(head, 1, 12, file) == 12;
+            }
+        }
+        tables = ok ? ((uint32_t)head[4] << 8) | head[5] : 0;
+        for (i = 0; i < tables && fread(entry, 1, 16, file) == 16; i++) {
+            if (memcmp(entry, "name", 4) != 0) continue;
+            at = ((uint32_t)entry[8] << 24) | ((uint32_t)entry[9] << 16) | ((uint32_t)entry[10] << 8) | entry[11];
+            len = ((uint32_t)entry[12] << 24) | ((uint32_t)entry[13] << 16) | ((uint32_t)entry[14] << 8) | entry[15];
+            break;
+        }
+    }
+    /* (a font that has only this table: its names are read by the code that reads those of a loaded font) */
+    if (len >= 6 && len <= 1024u * 1024u && (mem = (uint8_t*)fire_gfx_calloc(28 + (fire_gfx_size)len, 1)) != NULL) {
+        FireTtfFont f;
+        if (fire_fs_seek(file, (int64_t)at, SEEK_SET) && fread(mem + 28, 1, len, file) == len) {
+            char* family;
+            char* full;
+            char* style;
+            char* styleKey;
+            fire_ttf_init(&f);
+            fire_gfx_copy(mem, head, 4);
+            mem[5] = 1;
+            fire_gfx_copy(mem + 12, "name", 4);
+            mem[23] = 28;
+            fire_gfx_copy(mem + 24, entry + 12, 4);
+            f.mem = mem;
+            f.size = 28 + (fire_gfx_size)len;
+            family = fire_ttf_name(&f, 1);
+            full = fire_ttf_name(&f, 4);
+            style = fire_ttf_name(&f, 2);
+            styleKey = style ? fire_gfx_normalizeFontName(style) : NULL;
+            e->regular = fire_gfx_styleIsRegular(styleKey);
+            fire_gfx_free(e->familyKey); fire_gfx_free(e->fullKey);
+            e->familyKey = family ? fire_gfx_normalizeFontName(family) : NULL;
+            e->fullKey = full ? fire_gfx_normalizeFontName(full) : NULL;
+            fire_gfx_free(family); fire_gfx_free(full); fire_gfx_free(style); fire_gfx_free(styleKey);
+        }
+        fire_gfx_free(mem);
+    }
+    fclose(file);
+}
+
 /* The bytes of the font file for a normalized name: a file with this name first, then a font whose full name it is, then one whose family name it is (its regular face
  * first). */
 static fire_gfx_int fire_gfx_systemFontsFind(FireGfxSystemFonts* s, const char* name, uint8_t** bytes, fire_gfx_size* size) {
@@ -673,29 +735,7 @@ static fire_gfx_int fire_gfx_systemFontsFind(FireGfxSystemFonts* s, const char* 
     fire_gfx_systemFontsScan(s);
     for (i = 0; i < s->count; i++)
         if (fire_gfx_keyIs(s->entries[i].key, name) && fire_gfx_tryLoadFont(s->entries[i].path, bytes, size, NULL)) return 1;
-    for (i = 0; i < s->count; i++) {
-        FireGfxSystemFont* e = &s->entries[i];
-        uint8_t* data;
-        fire_gfx_size n;
-        FireTtfFont f;
-        if (e->namesRead) continue;
-        e->namesRead = 1;
-        fire_ttf_init(&f);
-        if (fire_gfx_tryLoadFont(e->path, &data, &n, &f)) {
-            char* family = fire_ttf_name(&f, 1);
-            char* full = fire_ttf_name(&f, 4);
-            char* style = fire_ttf_name(&f, 2);
-            char* styleKey = style ? fire_gfx_normalizeFontName(style) : NULL;
-            e->regular = fire_gfx_styleIsRegular(styleKey);
-            fire_gfx_free(style); fire_gfx_free(styleKey);
-            fire_gfx_free(e->familyKey); fire_gfx_free(e->fullKey);
-            e->familyKey = family ? fire_gfx_normalizeFontName(family) : NULL;
-            e->fullKey = full ? fire_gfx_normalizeFontName(full) : NULL;
-            fire_gfx_free(family); fire_gfx_free(full);
-            fire_gfx_free(data);
-        }
-        fire_ttf_free(&f);
-    }
+    for (i = 0; i < s->count; i++) fire_gfx_systemFontNames(&s->entries[i]);
     for (i = 0; i < s->count; i++)
         if (fire_gfx_keyIs(s->entries[i].fullKey, name) && fire_gfx_tryLoadFont(s->entries[i].path, bytes, size, NULL)) return 1;
     /* (a family: its regular face, not the first file of the folder - Inter-Black.otf, NotoSans-Bold.ttf) */

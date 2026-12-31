@@ -14,14 +14,13 @@ namespace Installer {
         public override bool IsShown() {
             var installation = this.State.Installation
             if (installation.TestMode) { return installation.ProgramsInUse().Count > 0 }
-            if (this.asked == undefined || (DateTime.Now - this.asked).TotalSeconds > 2.0) {
-                this.found = installation.ProgramsInUse().Count > 0
-                this.asked = DateTime.Now
-            }
-            return this.found
+            if (this.State.ProgramsAsked == undefined || (DateTime.Now - this.State.ProgramsAsked).TotalSeconds > 2.0) { this.Asked(installation.ProgramsInUse().Count > 0) }
+            return this.State.ProgramsRun
         }
-        DateTime asked = undefined
-        bool found = false
+        undefined Asked(bool run) {
+            this.State.ProgramsRun = run
+            this.State.ProgramsAsked = DateTime.Now
+        }
         public override bool CanGoNext() { return this.running.Count == 0 }
         public override bool IsStep() { return false }
         public override UI.Element First() { return this.again }           // (not Close: a second Enter must not close programs)
@@ -33,8 +32,7 @@ namespace Installer {
         undefined Look() {
             this.Show(this.State.Installation.ProgramsInUse())
             this.looked = DateTime.Now
-            this.asked = this.looked
-            this.found = this.running.Count > 0
+            this.Asked(this.running.Count > 0)
         }
 
         // A program with a window can still ask its user to save. One without ends at once on Linux and macOS, and Windows cannot close it from here: say so before the button is pressed.

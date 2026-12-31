@@ -7,32 +7,40 @@
 // automation/build.fire packs the files into the program when the solution is published. Without them - after F5 or a plain Build - it runs in test mode: every page works, nothing on the
 // system changes.
 #import "platform"
+#import "time"
+#import "ui"
 
 var line = Platform.CommandLine.Parse(Environment.Args)
 var product = Installer.Product.Describe()
 Installer.Texts.Load(product)
 
-// What is installed: a folder of the command line, else what is packed into this program. (undefined: test mode)
-Platform.Payload payload = undefined
-if (line.From != "") { payload = Platform.Payload.FromFolder(line.From) }
-else if (Resource.Find("payload") != undefined) { payload = Platform.ArchivePayload.FromResource("payload") }
-var installation = new Platform.Installation(take product, take payload)
-
 defined int code = 0
-if (line.IsApply) { code = trust installation.Apply(line)!int }  // the part that needs the rights of an administrator: no window
-else if (line.Silent) {
-    code = trust installation.RunSilent(line)!int
-    if (installation.Error != "") { print(installation.Error) }
-}
-else {
-    var wrong = installation.Use(line)
-    if (wrong != "") {
-        print(wrong)
-        code = Platform.Result.Usage!int
-    } else {
-        var window = new Installer.SetupWindow(new Installer.SetupState(take installation, new Resource("license.txt").Text()))
+if (line.IsApply || line.Silent) {
+    var installation = Installer.Prepared.Find(take product, line)
+    if (line.IsApply) { code = trust installation.Apply(line)!int }  // the part that needs the rights of an administrator: no window
+    else {
+        code = trust installation.RunSilent(line)!int
+        if (installation.Error != "") { print(installation.Error) }
+    }
+} else {
+    var ready = new Channel<Installer.Prepared>()
+    fire with ready handover product taking line { ready.Send(Installer.Prepared.Make(take product, line)) }
+    // (mostly it is there at once, and no other window flashes up before the assistant)
+    Installer.Prepared prepared = undefined
+    try { prepared = ready.Receive(250ms) } catch (TimeoutException e) { }
+    if (prepared == undefined) {
+        var preparing = new Installer.PreparingWindow(ready)
+        preparing.Run()                                              // (until the assistant is closed as well)
+        prepared = take preparing.Prepared
+        code = preparing.Setup != undefined ? preparing.Setup.ExitCode : Platform.Result.Cancelled!int
+    } else if (prepared.Wrong == "") {
+        var window = prepared.Open()
         window.Run()
         code = window.ExitCode
+    }
+    if (prepared != undefined && prepared.Wrong != "") {
+        print(prepared.Wrong)
+        code = Platform.Result.Usage!int
     }
 }
 terminate(code)

@@ -140,6 +140,7 @@ the work is done by the package [platform](../packages/platform.md).
 | `SetupWindow.fxml` | the frame of all pages, and the styles: colours, sizes, for the light and the dark look |
 | `pages/*.fxml` | a file for each page. `IsShown()` says whether it comes, `CanGoNext()` whether *Next* works, `IsStep()` whether it counts in "Step 2 of 6" |
 | `SetupState.fire` | what the pages share |
+| `Prepared.fire`, `PreparingWindow.fxml` | what has to be known before the first page: what is installed, and whether it runs. A thread finds it out; when that takes longer than a quarter of a second, a small window with a running bar is shown until the assistant opens |
 | `automation/build.fire` | packs the published files into the installer and tells it the version |
 | `testing/pages_tests.fire` | walks through all pages without a window (`forge test`) |
 | `testing/real_tests.fire`, `testing/own_home.fire` | installs and removes real files, shortcuts and entries, but in a home folder of the test's own; nothing of the user is touched (Linux) |
