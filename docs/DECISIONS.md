@@ -3629,3 +3629,6 @@ wir unbedingt noch angehen"** (7: ein Objekt, das eine `changing`-Probe ablehnt,
 Natives über Rückrufe einander aufrufen, blieben für immer stehen (`linkage/package-callbacks`). Die übrigen Notizen (`Pair(G.name, Change())`, Rückrufe von `Sort`) waren überholt: geprüft, kein Fehler mehr. 6 war seit dem
 29.12.2026 gelöst (`linkage/plugin-resources`), nur die Notiz in ROADMAP_IDE war veraltet. Zu 10: Globale des Hauptprogramms und kleine Funktionen sind in Modulen jetzt so schnell wie in einem Stück oder fast so schnell; Aufrufe über ein
 Interface (+50 %) und Texte (`words`, +31 %) bleiben langsamer. Tabelle und Rest: TYPED_CODEGEN "Was Module noch verlieren".
+
+**Frage** (31.12.2026): Eine statische Variable als `ref`-Argument, z. B. `U.Take(G.s)`, wird ohne Fehler gebaut, wirft aber beim Ausführen eine Exception. Soll das funktionieren oder ein Buildfehler sein?
+**Antwort des Besitzers, 31.12.2026** (wörtlich): **"ref unterstützen"** Stand: umgesetzt (SPEC 5.4.2, Bytecode-Befehl `AddressOfStatic`, Fall 6983). Ein `static readonly`-Feld ist dort ein Buildfehler (`E4052`, Fall 6984).

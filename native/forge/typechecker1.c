@@ -4160,6 +4160,13 @@ static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, F
             ReportError(t, TC_ArgumentCode, TF(t, "'%s' is a property, so it cannot be passed to %s: the %s reads and writes a variable itself - copy the value to a variable, and back after the call", name, parameter, who), ae->line);
             return;
         }
+        {
+            const FcResolvedRef* sr = (const FcResolvedRef*)fcDictGet(t->refs, ae);
+            if (sr != NULL && sr->kind == RR_StaticMember && sr->storage == 2) {
+                ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'static readonly', so it cannot be passed to %s: the %s may write the variable - copy the value to a variable", PlainName(t, sr->className), name, parameter, who), ae->line);
+                return;
+            }
+        }
         given = RefVariableType(t, given, ae);
         if (!RefFits(t, given, declared, ae, &why)) {
             ReportError(t, TC_ArgumentCode, TF(t, "Cannot pass a variable of type '%s' to %s: it must have the type '%s' - the %s reads and writes the variable itself%s", RefTypeText(t, given), parameter,

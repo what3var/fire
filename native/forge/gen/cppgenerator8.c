@@ -1980,6 +1980,33 @@ static FgStep StepCore4(FgSC* x) {
             E("%s = %s(&%s);", S(d), g->usesThreads && gv[0] == 'G' ? "GlobalPtrV" : "PtrV", gv);
             SetR(d, false); d++; return Next();
         }
+        case OP_AddressOfStatic: {
+            FcRtClass* rc = FindClass(g, Str(ins->a[0]));
+            const char* field = Str(ins->a[1]);
+            const FcRtClass* owner = fgFindStaticFieldOwner(rc, field);
+            const FcRtClass* declaring;
+            const char* sfVar;
+            const char* place;
+            int access, kind;
+            if (!owner) FG_NOTSUP("static field '%s.%s' not found", rc->name, field);
+            if ((declaring = fgFieldAccess(rc, field, &access)) != NULL)
+                xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", field, declaring->name, DescribeAccess(access)));
+            sfVar = StaticFieldVar(g, rc->name, field);
+            MarkVarRef(g, sfVar);
+            JoinVarType(g, sfVar, TypeUnknown);
+            place = fcFmt(g->c, "%s(&%s)", g->usesThreads ? "GlobalPtrV" : "PtrV", sfVar);
+            kind = fgFieldRequiredKind(owner, field);
+            if (kind != 0 && fgDkIsNonNull(kind) && !fgDkIsString(kind)) {   /* (declared `defined`: what goes through the address is checked like an assignment - FieldPtrExpr) */
+                const char* demand = fgFieldRequiredUnit(owner, field);
+                int unit = demand ? DemandedUnitId(g, demand) : 0;
+                const char* plain = demand ? fgTrimStart(demand, '#') : NULL;
+                const char* text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, plain && !fcStartsWith(plain, "any") ? plain : "unitless")));
+                E("{ static FireFieldPtr d_ = {%s, 0, %s, %d, %d, 0, {0}, 0}; d_.unit = %s; d_.text = %s; %s = fieldPtrV(%s, &d_); }",
+                    CString(g, field), KindConstant(kind), fgDkIsUnitless(kind) ? 1 : 0, unit > 0 ? 1 : 0, unit > 0 ? UnitC(g, unit) : "0", text, S(d), place);
+            }
+            else E("%s = %s;", S(d), place);
+            SetR(d, false); d++; return Next();
+        }
         case OP_AddressOfField: {
             const char* field;
             const char* s;

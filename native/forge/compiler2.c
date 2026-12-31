@@ -1392,14 +1392,21 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
 
 static bool IsAddressable(FcComp* cm, FcExpr* arg) {
     FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, arg);
+    if (r && r->kind == RR_StaticMember) return r->storage == 1;   /* (a static property, a `static readonly` field: a value) */
     if (arg->kind == EK_IdentifierExpr) return r && (r->kind == RR_Local || r->kind == RR_Global || r->kind == RR_ImplicitThisMember);
-    if (arg->kind == EK_MemberExpr) return !(r && (r->kind == RR_StaticMember || r->kind == RR_EnumMember));
+    if (arg->kind == EK_MemberExpr) return !(r && r->kind == RR_EnumMember);
     return arg->kind == EK_IndexExpr;
 }
 
 static void EmitAddressOfLocal(FcComp* cm, const FcResolvedRef* local);
 static void CompileRefArgument(FcComp* cm, FcExpr* arg, int index) {
     FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, arg);
+    if (r && r->kind == RR_StaticMember && r->storage == 1) {
+        E_op(cm, OP_AddressOfStatic);
+        E_u16(cm, E_str(cm, r->className));
+        E_u16(cm, E_str(cm, arg->kind == EK_MemberExpr ? ((FcMemberExpr*)arg)->name : ((FcIdentifierExpr*)arg)->name));
+        return;
+    }
     switch (arg->kind) {
         case EK_IdentifierExpr:
             if (r && r->kind == RR_Local) { EmitAddressOfLocal(cm, r); return; }
@@ -2418,6 +2425,8 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
         fcCompNotSupported(cm, "'&' can only be applied to local/global variables or object fields.");
     }
     if (operand->kind == EK_MemberExpr) {
+        FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, operand);
+        if (r && (r->kind == RR_StaticMember || r->kind == RR_EnumMember)) fcCompNotSupported(cm, "'&' can only be applied to local/global variables or object fields.");
         CompileExpr(cm, ((FcMemberExpr*)operand)->target);
         E_op(cm, OP_AddressOfField);
         E_u16(cm, E_str(cm, ((FcMemberExpr*)operand)->name));

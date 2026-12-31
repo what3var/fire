@@ -2178,6 +2178,26 @@ static Value vmVarPtr(Vm* vm, Value p, const char* spec, TArgs ta, const char* w
     return fieldPtrV(p, &d->d);
 }
 
+/* What goes through the address of a field declared `defined` is checked like an assignment to it (CppGenerator FieldPtrExpr): its descriptor, made on first use; NULL for any other */
+static FireFieldPtr* vmFieldPtrOf(Vm* vm, VmFieldInfo* fi) {
+    static const uint8_t kinds[] = { K_Bool, K_Int, K_Float, K_Char, K_String, K_Word };
+    FireFieldPtr* d = fi ? (FireFieldPtr*)fi->fieldPtr : NULL;
+    uint32_t tag = fi ? fi->requiredKind & 0x1F : 0;
+    if (d || !fi || (fi->requiredKind & 0x20) == 0 || tag < 1 || tag > 6 || kinds[tag - 1] == K_String) return d;
+    d = (FireFieldPtr*)vmAlloc(&vm->prog->arena, sizeof(FireFieldPtr));
+    memset(d, 0, sizeof *d);
+    d->name = fi->name;
+    d->declared = kinds[tag - 1];
+    d->unitless = (fi->requiredKind & 0x80) ? 1 : 0;
+    d->text = vmConstStrUtf8(vm->prog, "unitless");
+    if (fi->requiredUnit && strncmp(fi->requiredUnit, "any", 3) != 0) {
+        VmDemand* dm = vmDemand(vm, fi->requiredUnit);
+        if (!dm->any) { d->hasUnit = dm->unit != 0; d->unit = dm->unit; d->text = dm->display; }
+    }
+    fi->fieldPtr = d;
+    return d;
+}
+
 /* The frame of the function whose code runs in `fr`: a catch block runs on a pseudo frame of the function that owns its `try` (also one inside another catch block). */
 static VmFrame* vmCodeFrame(Vm* vm, VmFrame* fr) {
     while (fr->kind == FR_CATCH) fr = &vm->frames[fr->rec->frame];
@@ -4688,6 +4708,29 @@ static void vmRun(Vm* vm, int32_t base) {
             PUSH(slot < vm->sharedCount ? GlobalPtrV(scSlot(of->global, slot)) : PtrV(scSlot(of->global, slot)));
             break;
         }
+        case OP_AddressOfStatic: {
+            VmClass* c = vmClassNamed(prog, KNAME(U16(ip)));
+            const char* name = KNAME(U16(ip + 2));
+            VmClass* declaring = NULL;
+            VmFieldInfo* fi;
+            Value p;
+            int32_t i;
+            ip += 4;
+            SYNC();
+            if (!c || (i = vmStaticIndex(&c, name)) < 0) {
+                char text[300];
+                snprintf(text, sizeof text, c ? "'%s' has no static field '%s'." : "Class '%s' not found.", KNAME(U16(ip - 4)), name);
+                RAISE(0, fireError("MissingMemberException", text));
+            }
+            fi = (VmFieldInfo*)vmFieldInfo(c, name, &declaring);
+            if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) RAISE(0, vmAccessDenied("Static field", name, declaring, fi->access, "accessed"));
+            p = GlobalPtrV(&c->svals[i]);   /* (a fire thread writes it in a section, like a global variable) */
+            {
+                FireFieldPtr* d = vmFieldPtrOf(vm, fi);
+                PUSH(d ? fieldPtrV(p, d) : p);
+            }
+            break;
+        }
         case OP_AddressOfField: {
             const char* name = KNAME(U16(ip));
             Value v = sp[-1];
@@ -4704,23 +4747,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 if (fi) { sp[-1] = fieldPtrPut(objFieldPtr(asObj(v), &objFields(asObj(v))[idx], NULL), v, &fi->putPtrs, name, vmPtrPut, 0, fi->access ? fr->chunk : NULL); break; }
             }
             {   /* (a field declared `defined`: a K_PtrField - what goes through it is checked like an assignment to the field, CppGenerator FieldPtrExpr) */
-                VmFieldInfo* fi = (VmFieldInfo*)vmFieldInfo(c, name, NULL);
-                FireFieldPtr* d = fi ? (FireFieldPtr*)fi->fieldPtr : NULL;
-                static const uint8_t kinds[] = { K_Bool, K_Int, K_Float, K_Char, K_String, K_Word };
-                uint32_t tag = fi ? fi->requiredKind & 0x1F : 0;
-                if (!d && fi && !(fi->flags & 2) && (fi->requiredKind & 0x20) && tag >= 1 && tag <= 6 && kinds[tag - 1] != K_String) {
-                    d = (FireFieldPtr*)vmAlloc(&prog->arena, sizeof(FireFieldPtr));
-                    memset(d, 0, sizeof *d);
-                    d->name = fi->name;
-                    d->declared = kinds[tag - 1];
-                    d->unitless = (fi->requiredKind & 0x80) ? 1 : 0;
-                    d->text = vmConstStrUtf8(prog, "unitless");
-                    if (fi->requiredUnit && strncmp(fi->requiredUnit, "any", 3) != 0) {
-                        VmDemand* dm = vmDemand(vm, fi->requiredUnit);
-                        if (!dm->any) { d->hasUnit = dm->unit != 0; d->unit = dm->unit; d->text = dm->display; }
-                    }
-                    fi->fieldPtr = d;
-                }
+                FireFieldPtr* d = vmFieldPtrOf(vm, (VmFieldInfo*)vmFieldInfo(c, name, NULL));
                 sp[-1] = objFieldPtr(asObj(v), &objFields(asObj(v))[idx], d);
             }
             break;

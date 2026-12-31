@@ -20,6 +20,7 @@ typedef struct FcResolvedRef {
     int64_t value;                   /* EnumMember */
     const char* enumType;            /* EnumMember: the name of its enum (Values.EnumType), NULL: none */
     const char* className;           /* StaticMember */
+    int storage;                     /* StaticMember: 1 a static field - it has an address (`ref`) -, 2 one that is `readonly`, 0 anything else */
 } FcResolvedRef;
 
 static FcResolvedRef* fcRef(FcCtx* c, FcRefKind kind) { FcResolvedRef* r = (FcResolvedRef*)fcAlloc(c, sizeof *r); r->kind = kind; return r; }
@@ -736,6 +737,7 @@ static void AddError(FcResolver* r, FcError* error) {
 static bool IsKnownClassName(FcResolver* r, const char* name);
 static const char* ResolveBaseRef(FcResolver* r, const FcTypeRef* tr);
 static FcClassDecl* GetBaseClassDecl(FcResolver* r, FcClassDecl* cd);
+static int StaticStorage(FcResolver* r, const char* className, const char* name);
 static void ResolveStmt(FcResolver* r, FcStmt* stmt);
 static void ResolveExpr(FcResolver* r, FcExpr* expr);
 static void ResolveExprAllowTake(FcResolver* r, FcExpr* expr);
@@ -2331,7 +2333,7 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
     }
     if (r->currentClass != NULL && FindMemberInClassChain(r, r->currentClass, name, &memberClass, &memberStatic)) {
         FcResolvedRef* ref;
-        if (memberStatic) { ref = fcRef(R_, RR_StaticMember); ref->className = memberClass; return ref; }
+        if (memberStatic) { ref = fcRef(R_, RR_StaticMember); ref->className = memberClass; ref->storage = StaticStorage(r, memberClass, name); return ref; }
         if (r->fireScope != NULL && !r->inBoundLambda) {
             if (global != NULL) return fcGlobalRef(r, global, globalSlot, name);
             RERR(line, "'%s' is an instance member - a 'fire' block runs without 'this': give the thread what it needs with 'taking' or 'with'", name);
@@ -2984,7 +2986,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
                 CheckStaticMemberExists(r, staticClassName, me);
                 WarnForClassUse(r, staticClassName, me->h.line);
                 WarnForMember(r, ClassChainNames(r, staticClassName), me->name, fcArityOf(r, expr), me->h.line);
-                ref = fcRef(R_, RR_StaticMember); ref->className = staticClassName;
+                ref = fcRef(R_, RR_StaticMember); ref->className = staticClassName; ref->storage = StaticStorage(r, staticClassName, me->name);
                 fcDictPut(&r->refs, me, ref);
                 break;
             }
@@ -2992,7 +2994,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
                 const char* cls;
                 bool st;
                 if (FindMemberInClassChain(r, r->currentClass, me->name, &cls, &st) && st) {
-                    FcResolvedRef* ref = fcRef(R_, RR_StaticMember); ref->className = cls;
+                    FcResolvedRef* ref = fcRef(R_, RR_StaticMember); ref->className = cls; ref->storage = StaticStorage(r, cls, me->name);
                     fcDictPut(&r->refs, me, ref);
                     break;
                 }
@@ -3183,7 +3185,8 @@ static bool IsReadonlyField(FcClassDecl* cd, const char* fieldName) {
     }
     return false;
 }
-static FcFieldDecl* StaticReadonlyField(FcResolver* r, const char* className, const char* name) {
+/* the static field `name` of a class, also one of a base class; NULL: there is none, or it is a property or a method */
+static FcFieldDecl* StaticFieldOf(FcResolver* r, const char* className, const char* name) {
     FcClassDecl* start = (FcClassDecl*)fcDictGet(&r->classes, className);
     FcDict* seen = fcDictNew(R_, FC_KEY_PTR);
     FcClassDecl* cd;
@@ -3192,11 +3195,19 @@ static FcFieldDecl* StaticReadonlyField(FcResolver* r, const char* className, co
     for (cd = start; cd != NULL && fcSetAdd(seen, cd); cd = GetBaseClassDecl(r, cd))
         for (i = 0; i < cd->members->count; i++) {
             FcStmt* m = (FcStmt*)cd->members->items[i];
-            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name)) return ((FcFieldDecl*)m)->isStatic && ((FcFieldDecl*)m)->isReadonly ? (FcFieldDecl*)m : NULL;
+            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name)) return ((FcFieldDecl*)m)->isStatic ? (FcFieldDecl*)m : NULL;
             if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) return NULL;
             if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, name)) return NULL;
         }
     return NULL;
+}
+static FcFieldDecl* StaticReadonlyField(FcResolver* r, const char* className, const char* name) {
+    FcFieldDecl* fd = StaticFieldOf(r, className, name);
+    return fd && fd->isReadonly ? fd : NULL;
+}
+static int StaticStorage(FcResolver* r, const char* className, const char* name) {
+    FcFieldDecl* fd = StaticFieldOf(r, className, name);
+    return !fd ? 0 : fd->isReadonly ? 2 : 1;
 }
 
 /* ResolveFireStmt */

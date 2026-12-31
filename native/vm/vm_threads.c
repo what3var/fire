@@ -229,7 +229,7 @@ static FIRE_NOINLINE bool vmSectReads(const Vm* vm, const uint8_t* ip, const Val
     if (!g_sectRun || !g_isThread) return false;
     switch (*ip) {
         case OP_LoadGlobal: case OP_ArithGlobalConstPop: case OP_AddressOfGlobal: return (uint32_t)(ip[1] | (ip[2] << 8)) < vm->sharedCount;
-        case OP_GetStaticField: return true;
+        case OP_GetStaticField: case OP_AddressOfStatic: return true;
         case OP_GetField: case OP_HasMember: case OP_ForeachBegin: case OP_CopyValue: case OP_FormatValue: case OP_AddressOfField: n = 1; break;
         case OP_ArrayGet: case OP_AddressOfIndex: case OP_Add: case OP_ArithChecked: n = 2; break;
         case OP_Eq: case OP_NotEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq:   /* (two objects: a record compares what it holds) */

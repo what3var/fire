@@ -188,6 +188,7 @@ Stelle, an der sich dieser Typparameter zeigt); und die Stellen, an denen sich d
 | `TypeArray` | u8 Element, u8 Rang, u16 Einheit | typisiert das Array oben oder prüft es, siehe unten |
 | `TypeArrayOfParam` | u16 Text | dasselbe mit dem Typargument eines Typparameters (`new T[n]`, `T v[]`) oder mit der Einheit, die seine Elemente haben (`$=int=1/*`, Stufe 13) |
 | `AddressOfLocal`, `AddressOfGlobal`, `AddressOfField`, `AddressOfIndex` | u16 Tiefe, u16 Slot / u16 Slot / u16 Name / – | `&x` |
+| `AddressOfStatic` | u16 Klasse, u16 Feld | ein statisches Feld als `ref`-Argument: der Zeiger auf seinen Wert (ab Stufe 24) |
 | `PtrRead`, `PtrWrite` | – | `*p`, `*p = x` |
 
 **Lange Literale.** Ein Array-Literal mit bis zu 4096 Werten ist eine Instruktion (`MakeArrayLiteral`). Ein längeres legt zuerst das ganze Array an (`NewArray`) und füllt es in Stücken von
@@ -589,6 +590,7 @@ Die Datei trägt zwei Nummern:
 | 21 | `ResourceStreams` | `__ResourceCall` 5 (eine Ressource nach ihrem Namen) und 6 (ein Stück einer Ressource in einen Puffer): `Resource.Find`, `Resource.Open` |
 | 22 | `ResumeSkips` | `ResumeAt` der Art 5: nach einem Fehler der Laufzeit überspringt `resume` die ganze Anweisung (SPEC 7.5) |
 | 23 | `PointedTypes` | die Marke `\x10` mit `0`, `[...`, `=...` oder `T...`: `*p = v` prüft jeden Typ und schreibt ein Feld wie die Zuweisung (SPEC 8.3) |
+| 24 | `StaticAddresses` | `AddressOfStatic`: ein statisches Feld als `ref`-Argument (SPEC 5.4.2) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

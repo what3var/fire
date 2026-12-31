@@ -13311,6 +13311,7 @@ typedef struct FcResolvedRef {
     int64_t value;                   /* EnumMember */
     const char* enumType;            /* EnumMember: the name of its enum (Values.EnumType), NULL: none */
     const char* className;           /* StaticMember */
+    int storage;                     /* StaticMember: 1 a static field - it has an address (`ref`) -, 2 one that is `readonly`, 0 anything else */
 } FcResolvedRef;
 
 static FcResolvedRef* fcRef(FcCtx* c, FcRefKind kind) { FcResolvedRef* r = (FcResolvedRef*)fcAlloc(c, sizeof *r); r->kind = kind; return r; }
@@ -14027,6 +14028,7 @@ static void AddError(FcResolver* r, FcError* error) {
 static bool IsKnownClassName(FcResolver* r, const char* name);
 static const char* ResolveBaseRef(FcResolver* r, const FcTypeRef* tr);
 static FcClassDecl* GetBaseClassDecl(FcResolver* r, FcClassDecl* cd);
+static int StaticStorage(FcResolver* r, const char* className, const char* name);
 static void ResolveStmt(FcResolver* r, FcStmt* stmt);
 static void ResolveExpr(FcResolver* r, FcExpr* expr);
 static void ResolveExprAllowTake(FcResolver* r, FcExpr* expr);
@@ -15622,7 +15624,7 @@ static FcResolvedRef* ResolveIdentifierRef(FcResolver* r, const char* name, int 
     }
     if (r->currentClass != NULL && FindMemberInClassChain(r, r->currentClass, name, &memberClass, &memberStatic)) {
         FcResolvedRef* ref;
-        if (memberStatic) { ref = fcRef(R_, RR_StaticMember); ref->className = memberClass; return ref; }
+        if (memberStatic) { ref = fcRef(R_, RR_StaticMember); ref->className = memberClass; ref->storage = StaticStorage(r, memberClass, name); return ref; }
         if (r->fireScope != NULL && !r->inBoundLambda) {
             if (global != NULL) return fcGlobalRef(r, global, globalSlot, name);
             RERR(line, "'%s' is an instance member - a 'fire' block runs without 'this': give the thread what it needs with 'taking' or 'with'", name);
@@ -16275,7 +16277,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
                 CheckStaticMemberExists(r, staticClassName, me);
                 WarnForClassUse(r, staticClassName, me->h.line);
                 WarnForMember(r, ClassChainNames(r, staticClassName), me->name, fcArityOf(r, expr), me->h.line);
-                ref = fcRef(R_, RR_StaticMember); ref->className = staticClassName;
+                ref = fcRef(R_, RR_StaticMember); ref->className = staticClassName; ref->storage = StaticStorage(r, staticClassName, me->name);
                 fcDictPut(&r->refs, me, ref);
                 break;
             }
@@ -16283,7 +16285,7 @@ static void ResolveExprCore(FcResolver* r, FcExpr* expr) {
                 const char* cls;
                 bool st;
                 if (FindMemberInClassChain(r, r->currentClass, me->name, &cls, &st) && st) {
-                    FcResolvedRef* ref = fcRef(R_, RR_StaticMember); ref->className = cls;
+                    FcResolvedRef* ref = fcRef(R_, RR_StaticMember); ref->className = cls; ref->storage = StaticStorage(r, cls, me->name);
                     fcDictPut(&r->refs, me, ref);
                     break;
                 }
@@ -16474,7 +16476,8 @@ static bool IsReadonlyField(FcClassDecl* cd, const char* fieldName) {
     }
     return false;
 }
-static FcFieldDecl* StaticReadonlyField(FcResolver* r, const char* className, const char* name) {
+/* the static field `name` of a class, also one of a base class; NULL: there is none, or it is a property or a method */
+static FcFieldDecl* StaticFieldOf(FcResolver* r, const char* className, const char* name) {
     FcClassDecl* start = (FcClassDecl*)fcDictGet(&r->classes, className);
     FcDict* seen = fcDictNew(R_, FC_KEY_PTR);
     FcClassDecl* cd;
@@ -16483,11 +16486,19 @@ static FcFieldDecl* StaticReadonlyField(FcResolver* r, const char* className, co
     for (cd = start; cd != NULL && fcSetAdd(seen, cd); cd = GetBaseClassDecl(r, cd))
         for (i = 0; i < cd->members->count; i++) {
             FcStmt* m = (FcStmt*)cd->members->items[i];
-            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name)) return ((FcFieldDecl*)m)->isStatic && ((FcFieldDecl*)m)->isReadonly ? (FcFieldDecl*)m : NULL;
+            if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name)) return ((FcFieldDecl*)m)->isStatic ? (FcFieldDecl*)m : NULL;
             if (m->kind == SK_PropertyDecl && streq0(((FcPropertyDecl*)m)->name, name)) return NULL;
             if (m->kind == SK_MethodDecl && streq0(((FcMethodDecl*)m)->name, name)) return NULL;
         }
     return NULL;
+}
+static FcFieldDecl* StaticReadonlyField(FcResolver* r, const char* className, const char* name) {
+    FcFieldDecl* fd = StaticFieldOf(r, className, name);
+    return fd && fd->isReadonly ? fd : NULL;
+}
+static int StaticStorage(FcResolver* r, const char* className, const char* name) {
+    FcFieldDecl* fd = StaticFieldOf(r, className, name);
+    return !fd ? 0 : fd->isReadonly ? 2 : 1;
 }
 
 /* ResolveFireStmt */
@@ -21699,6 +21710,13 @@ static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, F
         if (owner != NULL && !(ae->kind == EK_IdentifierExpr && IsLocal(t, name)) && IsPropertyMember(t, stClassOf(TC_, owner, NULL), name)) {
             ReportError(t, TC_ArgumentCode, TF(t, "'%s' is a property, so it cannot be passed to %s: the %s reads and writes a variable itself - copy the value to a variable, and back after the call", name, parameter, who), ae->line);
             return;
+        }
+        {
+            const FcResolvedRef* sr = (const FcResolvedRef*)fcDictGet(t->refs, ae);
+            if (sr != NULL && sr->kind == RR_StaticMember && sr->storage == 2) {
+                ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'static readonly', so it cannot be passed to %s: the %s may write the variable - copy the value to a variable", PlainName(t, sr->className), name, parameter, who), ae->line);
+                return;
+            }
         }
         given = RefVariableType(t, given, ae);
         if (!RefFits(t, given, declared, ae, &why)) {
@@ -32726,6 +32744,7 @@ FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
 FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
+FIRE_OP(AddressOfStatic, 190, "22", StaticAddresses)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
     OP__COUNT
@@ -32810,6 +32829,7 @@ FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the 
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
+FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33047,6 +33067,7 @@ FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
 FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
+FIRE_OP(AddressOfStatic, 190, "22", StaticAddresses)
 /* ---- (native/tables/opcodes.def ends: native/forge/bytecode.c) ---- */
 #undef FIRE_OP
 };
@@ -33127,6 +33148,7 @@ FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the 
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
+FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33251,6 +33273,7 @@ FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the 
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
+FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33369,6 +33392,7 @@ FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the 
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
+FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33492,6 +33516,7 @@ FIRE_FEATURE(WideArrays, 20, "the width of arrays (27.12.2026, SPEC 8.2.3): the 
 FIRE_FEATURE(ResourceStreams, 21, "a resource is found by its name and read in pieces (28.12.2026, docs/stdlib/resources.md): `__ResourceCall` 5 and 6")
 FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves the whole statement (28.12.2026, SPEC 7.5): the kind 5 of ResumeAt - data behind the code of a chunk that nothing runs, only in a program with a `resume`")
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
+FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -39737,14 +39762,21 @@ static uint64_t CompileArgs(FcComp* cm, FcList* args, bool scopeCreating, FcBool
 
 static bool IsAddressable(FcComp* cm, FcExpr* arg) {
     FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, arg);
+    if (r && r->kind == RR_StaticMember) return r->storage == 1;   /* (a static property, a `static readonly` field: a value) */
     if (arg->kind == EK_IdentifierExpr) return r && (r->kind == RR_Local || r->kind == RR_Global || r->kind == RR_ImplicitThisMember);
-    if (arg->kind == EK_MemberExpr) return !(r && (r->kind == RR_StaticMember || r->kind == RR_EnumMember));
+    if (arg->kind == EK_MemberExpr) return !(r && r->kind == RR_EnumMember);
     return arg->kind == EK_IndexExpr;
 }
 
 static void EmitAddressOfLocal(FcComp* cm, const FcResolvedRef* local);
 static void CompileRefArgument(FcComp* cm, FcExpr* arg, int index) {
     FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, arg);
+    if (r && r->kind == RR_StaticMember && r->storage == 1) {
+        E_op(cm, OP_AddressOfStatic);
+        E_u16(cm, E_str(cm, r->className));
+        E_u16(cm, E_str(cm, arg->kind == EK_MemberExpr ? ((FcMemberExpr*)arg)->name : ((FcIdentifierExpr*)arg)->name));
+        return;
+    }
     switch (arg->kind) {
         case EK_IdentifierExpr:
             if (r && r->kind == RR_Local) { EmitAddressOfLocal(cm, r); return; }
@@ -40763,6 +40795,8 @@ static void CompileAddressOf(FcComp* cm, FcExpr* operand) {
         fcCompNotSupported(cm, "'&' can only be applied to local/global variables or object fields.");
     }
     if (operand->kind == EK_MemberExpr) {
+        FcResolvedRef* r = (FcResolvedRef*)fcDictGet(cm->sh->refs, operand);
+        if (r && (r->kind == RR_StaticMember || r->kind == RR_EnumMember)) fcCompNotSupported(cm, "'&' can only be applied to local/global variables or object fields.");
         CompileExpr(cm, ((FcMemberExpr*)operand)->target);
         E_op(cm, OP_AddressOfField);
         E_u16(cm, E_str(cm, ((FcMemberExpr*)operand)->name));
@@ -44727,6 +44761,7 @@ FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
 FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
+FIRE_OP(AddressOfStatic, 190, "22", StaticAddresses)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return NULL;
@@ -44929,6 +44964,7 @@ FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
 FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
+FIRE_OP(AddressOfStatic, 190, "22", StaticAddresses)
 /* ---- (native/tables/opcodes.def ends: native/forge/gen/support.c) ---- */
 #undef FIRE_OP
         default: return "?";
@@ -67583,6 +67619,33 @@ static FgStep StepCore4(FgSC* x) {
             MarkVarRef(g, VarKey(g, f, gv));
             JoinVarType(g, VarKey(g, f, gv), TypeUnknown);
             E("%s = %s(&%s);", S(d), g->usesThreads && gv[0] == 'G' ? "GlobalPtrV" : "PtrV", gv);
+            SetR(d, false); d++; return Next();
+        }
+        case OP_AddressOfStatic: {
+            FcRtClass* rc = FindClass(g, Str(ins->a[0]));
+            const char* field = Str(ins->a[1]);
+            const FcRtClass* owner = fgFindStaticFieldOwner(rc, field);
+            const FcRtClass* declaring;
+            const char* sfVar;
+            const char* place;
+            int access, kind;
+            if (!owner) FG_NOTSUP("static field '%s.%s' not found", rc->name, field);
+            if ((declaring = fgFieldAccess(rc, field, &access)) != NULL)
+                xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", field, declaring->name, DescribeAccess(access)));
+            sfVar = StaticFieldVar(g, rc->name, field);
+            MarkVarRef(g, sfVar);
+            JoinVarType(g, sfVar, TypeUnknown);
+            place = fcFmt(g->c, "%s(&%s)", g->usesThreads ? "GlobalPtrV" : "PtrV", sfVar);
+            kind = fgFieldRequiredKind(owner, field);
+            if (kind != 0 && fgDkIsNonNull(kind) && !fgDkIsString(kind)) {   /* (declared `defined`: what goes through the address is checked like an assignment - FieldPtrExpr) */
+                const char* demand = fgFieldRequiredUnit(owner, field);
+                int unit = demand ? DemandedUnitId(g, demand) : 0;
+                const char* plain = demand ? fgTrimStart(demand, '#') : NULL;
+                const char* text = Constant(g, fcMakeString(g->c, UnitDemandDisplay(g, plain && !fcStartsWith(plain, "any") ? plain : "unitless")));
+                E("{ static FireFieldPtr d_ = {%s, 0, %s, %d, %d, 0, {0}, 0}; d_.unit = %s; d_.text = %s; %s = fieldPtrV(%s, &d_); }",
+                    CString(g, field), KindConstant(kind), fgDkIsUnitless(kind) ? 1 : 0, unit > 0 ? 1 : 0, unit > 0 ? UnitC(g, unit) : "0", text, S(d), place);
+            }
+            else E("%s = %s;", S(d), place);
             SetR(d, false); d++; return Next();
         }
         case OP_AddressOfField: {
@@ -105259,6 +105322,7 @@ FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
 FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
+FIRE_OP(AddressOfStatic, 190, "22", StaticAddresses)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -105458,6 +105522,7 @@ FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
 FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
+FIRE_OP(AddressOfStatic, 190, "22", StaticAddresses)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/dump.c) ---- */
 #undef FIRE_OP
 };
@@ -107826,6 +107891,7 @@ FIRE_OP(ResumePlace, 186, "221122", ResumedValues)
 FIRE_OP(Resume, 187, "", Resumes)
 FIRE_OP(ResumeAt, 188, "221122", Resumes)
 FIRE_OP(ArrayLiteralPart, 189, "222", LongLiterals)
+FIRE_OP(AddressOfStatic, 190, "22", StaticAddresses)
 /* ---- (native/tables/opcodes.def ends: native/forge/tools/commands.c) ---- */
 #undef FIRE_OP
 };

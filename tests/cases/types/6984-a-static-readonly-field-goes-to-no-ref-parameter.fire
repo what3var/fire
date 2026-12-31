@@ -1,0 +1,10 @@
+// SPEC 5.4.2: a static field goes to a `ref` parameter, one that is `readonly` does not: the method may write it
+class U { public static undefined Take(ref int x) { x = 5 } }
+class G {
+    public static readonly int fixed = 1
+    public static int open = 2
+    public static undefined M() { U.Take(fixed); U.Take(open) }
+}
+U.Take(G.fixed)
+U.Take(G.open)
+print(G.open)

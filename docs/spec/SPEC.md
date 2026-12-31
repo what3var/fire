@@ -1372,7 +1372,7 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
 ```
 
 - The call needs **no marker**: when the parameter is declared `ref`, the passing is implicitly by reference. The argument has to be a **variable, a
-  field or an element of an array or buffer** (`a`, `obj.field`, `a[i]`); a value (`Util.Add10(5)`) is an `ArgumentException` when the function starts ("Parameter 'x'
+  field - also a static one, `Class.field` - or an element of an array or buffer** (`a`, `obj.field`, `a[i]`); a `static readonly` field is the error `E4052`; a value (`Util.Add10(5)`) is an `ArgumentException` when the function starts ("Parameter 'x'
   is declared 'ref'", catchable in the VM and natively). A `ref` argument can be handed on to another `ref` parameter. `copy x`/`flat x` do not combine with `ref`.
 - **`ref` is invariant:** the variable has exactly the type of the parameter; every other known one is the error `TC002`, in `lax` too. The method reads the variable and writes it, so neither a narrower nor a
   wider type is safe:

@@ -125,7 +125,7 @@ Util.Swap(x, y)
 print(x + " " + y)      // 2 1
 ```
 
-A `ref` argument must be a variable, a field or an array element (a property is none of them); `ref` parameters cannot have a default value.
+A `ref` argument must be a variable, a field (also a static one: `Counter.total`) or an array element (a property is none of them, a `static readonly` field must not change); `ref` parameters cannot have a default value.
 
 The variable must have **exactly** the type of the parameter, because the method reads it and writes it (`TC002`):
 
