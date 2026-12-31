@@ -64,6 +64,8 @@ if (play != "") {
     if (splash != undefined) {
         splash.Status(I18n.Text("spark", "splash.ready"))
         window.Cycle()
+        // (the main window has the activation before the splash goes: else the system would hand it to another program, and spark lay behind that one)
+        if (window.OpenDialog == undefined) { window.UIRoot.Activate() }   // (a dialog has it already)
         splash.Close()
     }
     Spark.Services.SparkTrace.Mark("the window runs")

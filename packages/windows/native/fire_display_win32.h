@@ -954,7 +954,7 @@ static int fire_dw32_open(FireDw32Window* w, const char* title, int width, int h
         SetWindowPos(w->hwnd, NULL, 0, 0, ow, oh, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
     w->winW = width; w->winH = height;
-    ShowWindow(w->hwnd, w->startState == FIRE_WINOP_MAXIMIZE ? SW_SHOWMAXIMIZED : w->startState == FIRE_WINOP_MINIMIZE ? SW_SHOWMINIMIZED : SW_SHOW);
+    ShowWindow(w->hwnd, w->startState == FIRE_WINOP_MAXIMIZE ? SW_SHOWMAXIMIZED : w->startState == FIRE_WINOP_MINIMIZE ? SW_SHOWMINIMIZED : (w->style & FIRE_STYLE_NOACTIVATE) ? SW_SHOWNOACTIVATE : SW_SHOW);
     UpdateWindow(w->hwnd);
     fire_dw32_disableOwner(w);   /* (after it shows: it has the activation, the owner does not lose it to another program) */
 #ifdef FIRE_DISPLAY_HAS_SELFTEST

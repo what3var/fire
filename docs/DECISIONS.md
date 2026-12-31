@@ -3640,3 +3640,10 @@ Stand: beide Punkte umgesetzt (Fälle 6985, 6986, `linkage/numbers-across-module
 Stand: umgesetzt (`PreparingWindow.fxml`, `Prepared.fire` in der Vorlage Installer und im Setup von spark). Ein Thread stellt fest, was installiert ist und ob es läuft; dauert das länger als 250 ms, erscheint das kleine Fenster. Bei einem
 Update fragt Windows dafür nach jedem Programm und jeder Bibliothek, das kann Sekunden dauern. Was vor dem ersten Befehl des Programms liegt (Prüfung durch den Virenscanner, Laden), kann ein Fenster des Setups nicht überdecken.
 Die Suche nach einer Schrift mit ihrem Namen liest aus jeder installierten Schrift nur noch die Namen statt der ganzen Datei.
+
+**Auftrag des Besitzers, 31.12.2026** (wörtlich): **"Mir fällt gerade auf, dass der assistent irgendwie nicht richtig startet. in der statuszeile steht erst, dass er gebaut würde und irgendwann "fire-assistant connected". aber es erscheint kein assistent"** und
+**"Ach deshalb verschwindet spark teilweise nach dem start im hintergrund"**
+Stand: umgesetzt, auf einem echten Windows noch nicht geprüft (wine blendet das Fenster nicht aus). spark startete den Assistenten mit `ProcessOptions.Hidden`; Windows wendet das auf das erste Fenster des Programms an, nicht nur auf die
+Konsole. Er startet jetzt mit umgeleiteten Strömen ohne `Hidden` ("hiddenWithoutConsole" blendet kein Fenster mehr aus). Er nimmt spark beim Öffnen die Tastatur nicht mehr weg: `Window.ActivateOnShow = false` wirkt jetzt schon beim
+Öffnen selbst (vorher aktivierte Windows das Fenster trotzdem). spark holt sein Hauptfenster nach vorn, bevor der Startbildschirm schließt. Ein Start, der länger als 2 s dauert, setzt den Assistenten nicht mehr in die Ecke oben links, und
+ein Absturz ohne Text steht mit seinem Exitcode in der Ausgabe.

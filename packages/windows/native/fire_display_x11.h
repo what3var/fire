@@ -1287,6 +1287,11 @@ static int fire_dx11_makeWindow(FireDx11Window* w, int argb) {
         x->ChangeProperty(w->d, w->win, 35 /* XA_WM_HINTS */, 35 /* XA_WM_HINTS */, 32, 0, (const unsigned char*)hints, 9);
     }
     w->startState = 0;
+    if (w->style & FIRE_STYLE_NOACTIVATE) {
+        /* (Window.ActivateOnShow false: _NET_WM_USER_TIME 0 - EWMH: the window does not want the focus when it is mapped) */
+        long never = 0;
+        x->ChangeProperty(w->d, w->win, x->InternAtom(w->d, "_NET_WM_USER_TIME", 0), 6 /* XA_CARDINAL */, 32, 0, (const unsigned char*)&never, 1);
+    }
     x->MapWindow(w->d, w->win);
     if (w->posSet && x->MoveWindow != NULL && !(w->fullscreen && w->fsNoWm)) x->MoveWindow(w->d, w->win, w->posX, w->posY);
     fire_dx11_openIM(w);

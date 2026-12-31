@@ -367,6 +367,15 @@ static int fire_display_prepare(FireDisplayWindow* w, int hasPos, int x, int y, 
         default: (void)hasPos; (void)x; (void)y; (void)state; return 0;
     }
 }
+/* Window.ActivateOnShow false, before the window opens: it shows without taking the activation (FIRE_STYLE_NOACTIVATE alone - the rest of the style comes after the
+ * opening: Windows gives a window without a frame no place of its own). Wayland, macOS and the browser decide themselves. */
+static void fire_display_openInactive(FireDisplayWindow* w) {
+    switch (w->kind) {
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: w->u.x11.style = FIRE_STYLE_NOACTIVATE; return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: w->u.w32.style = FIRE_STYLE_NOACTIVATE; return;)
+        default: return;
+    }
+}
 /* Window.WindowClass (UTF-8; "": the default of the display - the program's name): X11 WM_CLASS, Wayland app_id, Windows the AppUserModelID of the window; macOS
  * and the browser have no such thing. Before the window opens it is kept and the window is made with it. */
 static void fire_display_setClass(FireDisplayWindow* w, const char* cls) {

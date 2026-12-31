@@ -648,6 +648,7 @@ static int fire_winb_ensureOpen(FireWinShared* s, int vsync) {
     if (s->darkReq && s->dark != 0) { fire_display_setDark(&s->display, s->dark); s->darkReq = 0; }
 #endif
 #ifdef FIRE_DISPLAY_OWNER
+    if (s->styleReq >= 0 && (s->styleReq & FIRE_STYLE_NOACTIVATE)) fire_display_openInactive(&s->display);
     /* (the owner it is made with: Windows makes it an owned window, X11 says WM_TRANSIENT_FOR and the modal state before it is mapped) */
     if (s->ownerReq) { fire_display_setOwner(&s->display, s->ownerHandle, s->ownerModal); s->ownerReq = 0; }
 #endif
@@ -1830,7 +1831,7 @@ static Value fire_win_WinSetBackdrop(Value id, Value kind) {
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();
 }
-/* Window.Frameless / Window.TopMost / Window.ShowInTaskbar (`flags`: FIRE_STYLE_FRAMELESS 1, FIRE_STYLE_TOPMOST 2, FIRE_STYLE_NOTASKBAR 4): without the frame
+/* Window.Frameless / Window.TopMost / Window.ShowInTaskbar (`flags`: FIRE_STYLE_FRAMELESS 1, FIRE_STYLE_TOPMOST 2, FIRE_STYLE_NOTASKBAR 4 ...): without the frame
  * and title bar of the desktop, above the other windows, without a button in the task bar. Wayland draws no frame then but cannot keep a window on top or out of
  * the task bar. */
 static Value fire_win_WinSetStyle(Value id, Value flags) {
@@ -1838,7 +1839,7 @@ static Value fire_win_WinSetStyle(Value id, Value flags) {
     FireWinShared* s = w->sh;
     int threaded = fire_winb_threaded(w);
     if (threaded) fire_winb_lock(&s->m);
-    s->styleReq = (int)flags.i & 127;
+    s->styleReq = (int)flags.i & 255;
     if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
     if (threaded) fire_winb_unlock(&s->m);
     return Undef();

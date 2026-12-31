@@ -114,7 +114,7 @@ enum { FIRE_BACKDROP_NONE = 0, FIRE_BACKDROP_TRANSPARENT = 1, FIRE_BACKDROP_BLUR
  * FRAMELESS, so that a display that does not know it takes the window as frameless) and the buttons of the title bar the window does not offer
  * (Window.CanMinimize/CanMaximize/CanClose false: NOMINIMIZE, NOMAXIMIZE, NOCLOSE - for the desktop's own frame, its shortcuts and its menu of the window). */
 enum { FIRE_STYLE_FRAMELESS = 1, FIRE_STYLE_TOPMOST = 2, FIRE_STYLE_NOTASKBAR = 4, FIRE_STYLE_CUSTOMCAPTION = 8, FIRE_STYLE_NOMINIMIZE = 16,
-       FIRE_STYLE_NOMAXIMIZE = 32, FIRE_STYLE_NOCLOSE = 64 };
+       FIRE_STYLE_NOMAXIMIZE = 32, FIRE_STYLE_NOCLOSE = 64, FIRE_STYLE_NOACTIVATE = 128 /* Window.ActivateOnShow false */ };
 /* Maximized over the whole monitor (a frameless window, not one with its own title bar - that one gets the work area like a window with a frame). */
 #define FIRE_STYLE_MAXFULL(s) (((s) & FIRE_STYLE_FRAMELESS) && !((s) & FIRE_STYLE_CUSTOMCAPTION))
 /* The parts of the title bar a program draws itself (fire_display_setCaption; Window.SetTitleBarAreas): what a point of it is for the desktop. */

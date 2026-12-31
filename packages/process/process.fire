@@ -236,7 +236,8 @@ class Process {
     /// How a process started with `options` gets a window on Windows (POSIX: always "inherit" in effect - processes have no windows there):
     /// "hidden" (ProcessOptions.Hidden: no console window, SW_HIDE), "console" (NewConsole: a console window of its own), "hiddenWithoutConsole"
     /// (neither, but every standard stream is redirected: when this program has no console window - a program with a window of its own such as an
-    /// IDE - the process gets none either, instead of an empty console window popping up; Process.Run is always so), "inherit" (the rest: it shares
+    /// IDE - the process gets none either, instead of an empty console window popping up; the windows a program opens itself are shown;
+    /// Process.Run is always so), "inherit" (the rest: it shares
     /// the console of this program, or gets a new one when this program has none - the default of Windows).
     public static string WindowMode(ProcessOptions options) {
         if (options.Hidden) { return "hidden" }

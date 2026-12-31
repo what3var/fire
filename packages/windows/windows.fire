@@ -343,7 +343,10 @@ class Window {
     /// what the user does). Set it before the window is shown. A window that opens minimized is never activated.</summary>
     public bool ActivateOnShow {
         get { return this.activateOnShow }
-        set { this.activateOnShow = value }
+        set {
+            this.activateOnShow = value
+            this.ApplyStyle()   // (the display opens it without the activation)
+        }
     }
     bool activateOnShow = true
 
@@ -640,7 +643,7 @@ class Window {
 
     undefined ApplyStyle() {
         var bits = (this.frameless || this.customTitleBar ? 1 : 0) + (this.topMost ? 2 : 0) + (this.showInTaskbar ? 0 : 4) + (this.customTitleBar ? 8 : 0)
-        bits = bits + (this.canMinimize ? 0 : 16) + (this.canMaximize ? 0 : 32) + (this.canClose ? 0 : 64)
+        bits = bits + (this.canMinimize ? 0 : 16) + (this.canMaximize ? 0 : 32) + (this.canClose ? 0 : 64) + (this.activateOnShow ? 0 : 128)
         // (the same style again changes nothing: the desktop would lay the frame out anew for nothing - a program that sets CustomTitleBar in every mode)
         if (bits == this.appliedStyle) { return }
         this.appliedStyle = bits

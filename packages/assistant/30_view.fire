@@ -95,6 +95,7 @@ namespace Assistant {
             this.win.Frameless = true
             this.win.TopMost = true
             this.win.ShowInTaskbar = false   // (a helper, not a program of its own)
+            this.win.ActivateOnShow = false   // (it appears by itself: the keyboard stays where it is)
             this.win.ClickThrough = true     // (clicks next to the bubble and the character reach the windows below)
             this.PaintIcon()
             this.UIRoot = new UI.Root(this.fb, this.win)
@@ -417,7 +418,7 @@ namespace Assistant {
                 this.activeUntil = this.nowMs + 1000
             }
             this.FollowLook()
-            if (!this.placed && this.frame < 120) { this.Place() }
+            if (!this.placed && this.cycles < 600) { this.Place() }   // (cycles, not time: a slow start is placed as well; Wayland never says where)
             if (this.picked >= 0) { this.TakePicked() }
             if (this.pickedSession != "") { this.TakeSession() }
             if (this.pickedMenu != "") { this.TakeMenu() }

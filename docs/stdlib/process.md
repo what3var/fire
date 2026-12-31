@@ -81,7 +81,7 @@ Windows - for a helper whose streams are all redirected that is an empty window 
 |---|---|---|
 | `"hidden"` | `Hidden` | no console window, `SW_HIDE` |
 | `"console"` | `NewConsole` | a console window of its own |
-| `"hiddenWithoutConsole"` | neither, but input, output and error are all redirected (`MergeError` counts for the error) - always so for `Process.Run` | no console window when this program has none; otherwise it shares this program's console (as before) |
+| `"hiddenWithoutConsole"` | neither, but input, output and error are all redirected (`MergeError` counts for the error) - always so for `Process.Run` | no console window when this program has none; otherwise it shares this program's console (as before). The windows a program opens itself are shown (`Hidden` hides the first one: a helper with a window of its own is started this way instead) |
 | `"inherit"` | the rest | it shares this program's console, or gets a new window when there is none (the default of Windows) |
 
 So `Process.Run` never opens a console window from a program with a window, and a console program that shares a console with its caller (a password

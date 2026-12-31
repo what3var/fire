@@ -686,9 +686,10 @@ namespace SparkApp {
         // Starts the assistant's process: the native binary, or forge with its arguments (not owned: see the class). false when it did not start.
         bool Launch(string file, List<string> args, bool native) {
             var options = new ProcessOptions()
+            // (all three streams and not Hidden: no console window on Windows, but its own window is shown - Hidden would hide that as well)
+            options.RedirectInput = true
             options.RedirectOutput = true
             options.RedirectError = true
-            options.Hidden = true
             Process p = undefined
             var traceAt = Spark.Services.Clock.Ticks()
             var traceId = Spark.Services.SparkTrace.Started(native ? "assistant (native)" : "assistant (VM)", file, args, "")
@@ -729,7 +730,9 @@ namespace SparkApp {
         // The process ended by itself: what it wrote goes into the Output when it failed (all of it: the last line alone rarely says why).
         undefined Ended() {
             var text = "\n".Join(this.lines).Trim()
-            if (this.exitCode != 0 && text != "") {
+            // (a crash may leave no text: the exit code is said all the same)
+            if (this.exitCode != 0 && text == "") { text = "exit code " + this.exitCode }
+            if (this.exitCode != 0) {
                 this.bench.Output(I18n.Format("spark", "assistant.endedOutput", "code", this.exitCode) + "\n" + text)
                 var parts = text.Split("\n")
                 this.bench.Status(I18n.Format("spark", "assistant.ended", "line", parts[parts.length - 1].Trim()))

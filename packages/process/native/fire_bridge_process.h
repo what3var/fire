@@ -407,12 +407,15 @@ static int64_t fire_proc_start(const char* file, char** args, uint32_t argc, con
     if (ends[4]) { SetHandleInformation(ends[4], HANDLE_FLAG_INHERIT, 0); SetNamedPipeHandleState(ends[4], &noWait, NULL, NULL); }
     ZeroMemory(&si, sizeof si);
     si.cb = sizeof si;
-    if ((flags & FIRE_PROC_HIDDEN_WITHOUT_CONSOLE) && GetConsoleWindow() == NULL) flags |= FIRE_PROC_HIDDEN;
     if (flags & FIRE_PROC_HIDDEN) {
         /* no window: a console program gets a console without one, a program with a window starts hidden */
         creation |= CREATE_NO_WINDOW;
         si.dwFlags |= STARTF_USESHOWWINDOW;
         si.wShowWindow = SW_HIDE;
+    } else if ((flags & FIRE_PROC_HIDDEN_WITHOUT_CONSOLE) && GetConsoleWindow() == NULL) {
+        /* (no SW_HIDE: Windows would take it for the first window the program shows - only the console is not wanted) */
+        creation |= CREATE_NO_WINDOW;
+        flags |= FIRE_PROC_HIDDEN;
     } else if (flags & FIRE_PROC_NEW_CONSOLE) creation |= CREATE_NEW_CONSOLE;
     if (flags & ((int)FIRE_PROC_REDIRECT_INPUT | (int)FIRE_PROC_REDIRECT_OUTPUT | (int)FIRE_PROC_REDIRECT_ERROR | (int)FIRE_PROC_HIDDEN)) {
         /* (hidden: the streams that are not redirected are this program's - named, so that they are not those of the console it gets) */
