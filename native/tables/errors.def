@@ -266,6 +266,7 @@ FIRE_ERROR(E3223, PARSER, "'frozen' stands in front of an array type - '{*}*' is
 FIRE_ERROR(E3224, PARSER, "'frozen' stands in front of an array type: 'frozen {*} xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }'")
 FIRE_ERROR(E3225, PARSER, "A frozen array gets its elements when it is made, not its length: 'frozen {*} {*}[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen {*}[] x')")
 FIRE_ERROR(E3226, PARSER, "A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]')")
+FIRE_ERROR(E3227, PARSER, "Something is missing at the end of the line{*}")
 FIRE_ERROR(E3219, PARSER, "A declaration cannot stand behind 'catch': write 'var x = catch F()'")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")

@@ -62,6 +62,10 @@ same in a file of 10 MB as in one of 10 KB, and only the lines that can be seen 
 | `OnChange` / `TakeChanged()` | after every edit |
 | `ReadOnly`, `TabSize` (4), `InsertSpaces` (true), `AutoIndent` (true) | |
 
+**`AutoIndent`** (with one caret): Enter keeps the indentation of the line, one level more after a `{`; with a `}` right behind the caret that goes onto a line of its own. A `}` typed as the first character of a line goes to the indentation
+of the line that opened its block. With a lexer of a language (`Language="fire"`) also: `(` and `[` are treated like `{`; one level more after `=>` and after a `case ...:`; the `:` of a `case` or `default` puts it into its `switch`; Enter in a
+`///` comment goes on with `/// ` (on a line of it without text it ends the comment); several lines pasted at the start of a line (only blanks before the caret) go as a block to the indentation of the place. Each is one step of the history.
+
 Line breaks are `"\n"`; `"\r\n"` and `"\r"` from outside become `"\n"`.
 
 ## Carets and selections
@@ -191,8 +195,10 @@ The editor asks, the program answers:
   closes when the caret leaves the word. Up/Down/Page Up/Page Down choose, Enter or Tab (or a click) takes the item, Escape closes;
   `CompletionOpen()`, `CloseCompletion()`, `AcceptCompletion()`.
 * `OnHover(offset, line, column)` is called when the pointer rested for `HoverDelay` (500 ms, the clock of the root; a time value - `0.5s`, a `TimeSpan` - or milliseconds, it reads as milliseconds) on the text; the program
-  answers with `ShowHover(text, offset)` (several lines separated by `"\n"`). The box closes when the pointer moves, a key comes or a click lands.
+  answers with `ShowHover(text, offset)` (several lines separated by `"\n"`). The box closes when the pointer leaves the word and the box, a key comes or a click lands.
   `HoverAt(px, py)` asks at once.
+* `ShowHovers(items, selected, offset)` answers with all the overloads of a method: a `List<UI.Code.SignatureItem>` (`Label`, `Parameters`, `Documentation`; the box keeps copies). The box shows one of them, with
+  `2/3` between two arrows before it; Up/Down, the wheel over the box and a click on an arrow show the others, around the ends.
 * `OnCtrlClick(offset)` (code only, not in markup) is called after a click with Ctrl (Cmd on macOS, `UI.Keyboard.Shortcut`) on the text: the caret
   is put there first, nothing is selected - a program goes to the definition of the name (spark). Without a handler Ctrl+click is an ordinary click.
 
@@ -206,6 +212,8 @@ the caret is in the brackets of the call.
   `ShowSignature(label, parameters, active, documentation = "")`: the label (`"Draw(int x, int y, Brush brush)"`), the parameters as they are written
   in it (each is looked for after the one before), the one being typed (from 0) - drawn in colour and underlined - and lines of documentation below.
   `""` closes it.
+* `ShowSignatures(items, selected, active)` answers with all the overloads, as `ShowHovers` does: `selected` is the one that fits what is typed. Up/Down, the wheel over the box and its arrows
+  switch; an overload chosen so stays (by its label) while the caret is in the call, also when the program answers again. With one signature Up/Down move the caret as always.
 * The box closes when the caret leaves the call (a `)` typed, a click elsewhere), at Escape, or when the program answers `""`. `SignatureOpen()`,
   `CloseSignature()`.
 * For the program: `CallAt(offset)` - the `(` of the call whose brackets hold the offset (brackets in strings and comments do not count) - and

@@ -1,0 +1,75 @@
+{"id": 1, "method": "initialize", "params": {"debounce": 100000}}
+{"method": "open", "params": {"path": "/x/2.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 2, "method": "diagnose", "params": {"path": "/x/2.fire"}}
+{"method": "close", "params": {"path": "/x/2.fire"}}
+{"method": "open", "params": {"path": "/x/3.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    public int M() {\n        this.Name.\n    }\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 3, "method": "diagnose", "params": {"path": "/x/3.fire"}}
+{"method": "close", "params": {"path": "/x/3.fire"}}
+{"method": "open", "params": {"path": "/x/4.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    public int M() {\n        foo(1,\n        int z = 4\n        return z\n    }\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 4, "method": "diagnose", "params": {"path": "/x/4.fire"}}
+{"method": "close", "params": {"path": "/x/4.fire"}}
+{"method": "open", "params": {"path": "/x/5.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    public int M() {\n        if (this.Age > 3 {\n            print(1)\n        }\n        return 3\n    }\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 5, "method": "diagnose", "params": {"path": "/x/5.fire"}}
+{"method": "close", "params": {"path": "/x/5.fire"}}
+{"method": "open", "params": {"path": "/x/6.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    public int M() {\n        if (this.Age > 3) {\n            print(1)\n        return 3\n    }\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 6, "method": "diagnose", "params": {"path": "/x/6.fire"}}
+{"method": "close", "params": {"path": "/x/6.fire"}}
+{"method": "open", "params": {"path": "/x/7.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    public int M() {\n        return 3\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 7, "method": "diagnose", "params": {"path": "/x/7.fire"}}
+{"method": "close", "params": {"path": "/x/7.fire"}}
+{"method": "open", "params": {"path": "/x/8.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    public int M(int a, \n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 8, "method": "diagnose", "params": {"path": "/x/8.fire"}}
+{"method": "close", "params": {"path": "/x/8.fire"}}
+{"method": "open", "params": {"path": "/x/9.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    public voi\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 9, "method": "diagnose", "params": {"path": "/x/9.fire"}}
+{"method": "close", "params": {"path": "/x/9.fire"}}
+{"method": "open", "params": {"path": "/x/10.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    public string S = \"abc\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 10, "method": "diagnose", "params": {"path": "/x/10.fire"}}
+{"method": "close", "params": {"path": "/x/10.fire"}}
+{"method": "open", "params": {"path": "/x/11.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nvar x = \nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 11, "method": "diagnose", "params": {"path": "/x/11.fire"}}
+{"method": "close", "params": {"path": "/x/11.fire"}}
+{"method": "open", "params": {"path": "/x/12.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nvar x = p.\nprint(x)\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 12, "method": "diagnose", "params": {"path": "/x/12.fire"}}
+{"method": "close", "params": {"path": "/x/12.fire"}}
+{"method": "open", "params": {"path": "/x/13.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nif (p.Age > ) { print(1) }\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 13, "method": "diagnose", "params": {"path": "/x/13.fire"}}
+{"method": "close", "params": {"path": "/x/13.fire"}}
+{"method": "open", "params": {"path": "/x/14.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nprint(\"abc\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 14, "method": "diagnose", "params": {"path": "/x/14.fire"}}
+{"method": "close", "params": {"path": "/x/14.fire"}}
+{"method": "open", "params": {"path": "/x/15.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nforeach (a in ) {\n    print(a)\n}\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 15, "method": "diagnose", "params": {"path": "/x/15.fire"}}
+{"method": "close", "params": {"path": "/x/15.fire"}}
+{"method": "open", "params": {"path": "/x/16.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nvar f = func (int a) => {\n    print(a\n}\nf(1)\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 16, "method": "diagnose", "params": {"path": "/x/16.fire"}}
+{"method": "close", "params": {"path": "/x/16.fire"}}
+{"method": "open", "params": {"path": "/x/17.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n}\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 17, "method": "diagnose", "params": {"path": "/x/17.fire"}}
+{"method": "close", "params": {"path": "/x/17.fire"}}
+{"method": "open", "params": {"path": "/x/18.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\np.Older(\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 18, "method": "diagnose", "params": {"path": "/x/18.fire"}}
+{"method": "close", "params": {"path": "/x/18.fire"}}
+{"method": "open", "params": {"path": "/x/19.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nclass Q {\n    int a\n    int M( { return 1 }\n    int N() { return 2 }\n}\nvar q = new Q()\nq.N()\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 19, "method": "diagnose", "params": {"path": "/x/19.fire"}}
+{"method": "close", "params": {"path": "/x/19.fire"}}
+{"method": "open", "params": {"path": "/x/20.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nswitch (p.Age) {\n    case 1:\n    case \n}\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 20, "method": "diagnose", "params": {"path": "/x/20.fire"}}
+{"method": "close", "params": {"path": "/x/20.fire"}}
+{"method": "open", "params": {"path": "/x/21.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nint y = 3 +\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 21, "method": "diagnose", "params": {"path": "/x/21.fire"}}
+{"method": "close", "params": {"path": "/x/21.fire"}}
+{"method": "open", "params": {"path": "/x/22.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nnew \nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 22, "method": "diagnose", "params": {"path": "/x/22.fire"}}
+{"method": "close", "params": {"path": "/x/22.fire"}}
+{"method": "open", "params": {"path": "/x/23.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nvar s = $\"{p.}\"\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 23, "method": "diagnose", "params": {"path": "/x/23.fire"}}
+{"method": "close", "params": {"path": "/x/23.fire"}}
+{"method": "open", "params": {"path": "/x/24.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\nvar s = $\"{p.Age\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 24, "method": "diagnose", "params": {"path": "/x/24.fire"}}
+{"method": "close", "params": {"path": "/x/24.fire"}}
+{"method": "open", "params": {"path": "/x/25.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    }\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
+{"id": 25, "method": "diagnose", "params": {"path": "/x/25.fire"}}
+{"method": "close", "params": {"path": "/x/25.fire"}}
+{"id": 9999, "method": "shutdown"}
+{"method": "exit"}

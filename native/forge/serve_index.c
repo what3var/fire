@@ -8,12 +8,12 @@
 typedef enum SvMemberKind { SM_FIELD, SM_METHOD, SM_PROPERTY, SM_CONSTRUCTOR } SvMemberKind;
 typedef enum SvAccess { SA_PUBLIC, SA_PROTECTED, SA_PRIVATE } SvAccess;
 typedef enum SvNsKind { SN_NAMESPACE, SN_CLASS, SN_INTERFACE, SN_ENUM } SvNsKind;
-typedef enum SvTypeKind { TK_UNKNOWN, TK_INSTANCE, TK_STATIC, TK_ENUM, TK_PRIMITIVE, TK_ARRAY, TK_NAMESPACE } SvTypeKind;
+typedef enum SvTypeKind { TK_UNKNOWN, TK_INSTANCE, TK_STATIC, TK_ENUM, TK_PRIMITIVE, TK_ARRAY, TK_NAMESPACE, TK_LAMBDA, TK_OPEN } SvTypeKind;
 
 typedef struct SvIndex SvIndex;
 typedef struct SvLang SvLang;
 
-typedef struct SvParam { const char* name; const char* type; const char* text; /* the type as written, for a signature: `ref int`, `List<int>` (NULL: `type`) */ } SvParam;
+typedef struct SvParam { const char* name; const char* type; const char* text; /* the type as written, for a signature: `ref int`, `List<int>` (NULL: `type`) */ const char* full; /* the whole type, with the brackets behind the name: `List<int>[]` (NULL: none) */ } SvParam;
 /* a type as it is written: `Dictionary<string, List<defined int[]>>`, `undefined lambda<ref int>` - a blank only between two words and behind a comma */
 static void svTypeToken(FcBuf* b, const FcToken* t) {
     char last = b->len > 0 ? b->p[b->len - 1] : 0;
@@ -32,11 +32,15 @@ typedef struct SvMember {
     const char* typeName;      /* NULL: none */
     bool typeIsArray;
     const char* typeText;      /* a lambda type as it is written, `undefined lambda<int>` (typeName: "lambda"); NULL: another type */
+    const char* fullType;      /* the whole type as it is written, with its arguments and the brackets behind the name (NULL: none) */
+    FcList* ownerParams;       /* const char*: the type parameters of the class as its declaration names them around this member (NULL: none) */
+    FcList* typeParams;        /* const char*: those of the method itself (NULL: none) */
     bool isStatic;
     SvAccess access;
     const char* signature;     /* NULL: none */
     FcList* paramNames;        /* const char* */
     FcList* paramTypes;        /* const char* or NULL */
+    FcList* paramFulls;        /* const char* or NULL: the whole types */
     const char* owner;
     SvIndex* source;
     int bodyStart, bodyEnd;
@@ -52,22 +56,28 @@ typedef struct SvClass {
     FcList* context;           /* const char* */
     SvIndex* source;
     FcList* baseNames;         /* const char* */
+    FcList* baseTexts;         /* const char*: the bases with their type arguments, as they are written */
+    FcList* typeParams;        /* const char* (NULL: none) */
     FcList* members;           /* SvMember* */
     FcList* bodyRanges;        /* SvRange* (token indexes in source) */
     int declLine;
     const char* preludeName;   /* NULL: in the document */
     bool isInterface;
+    bool isFrozen;
+    bool isExtended;           /* (while the body of a `class extends` is harvested) */
     bool isGenerated;
 } SvClass;
 
 typedef struct SvNsRange { const char* name; int start, end; } SvNsRange;
-typedef struct SvPending { const char* target; FcList* context; int bodyStart; } SvPending;
+typedef struct SvPending { const char* target; FcList* context; int bodyStart; FcList* typeParams; } SvPending;
 typedef struct SvFunc { int bodyStartTok, bodyStartOff, bodyEndOff, bodyEndTok; FcList* params; /* SvParam* */ int paramTok; /* the ( of the parameters, or the one parameter of `x => {` */ } SvFunc;
-typedef struct SvType { SvTypeKind kind; const char* name; bool viaThis; } SvType;
+/* `args`: SvType* - the type arguments of a class (NULL: not known), the parameters of a lambda; `of`: the element of an array, the result of a lambda.
+ * TK_OPEN: a type parameter (its name) while its argument is looked for. They live in the scratch of the request. */
+typedef struct SvType { SvTypeKind kind; const char* name; bool viaThis; FcList* args; const struct SvType* of; } SvType;
 typedef struct SvInclude { const char* path; int line; } SvInclude;
 
-static const SvType svUnknown = { TK_UNKNOWN, NULL, false };
-static SvType svT(SvTypeKind k, const char* name) { SvType t; t.kind = k; t.name = name; t.viaThis = false; return t; }
+static const SvType svUnknown = { TK_UNKNOWN, NULL, false, NULL, NULL };
+static SvType svT(SvTypeKind k, const char* name) { SvType t; t.kind = k; t.name = name; t.viaThis = false; t.args = NULL; t.of = NULL; return t; }
 
 struct SvIndex {
     FcCtx* c;                  /* own arena (malloc'd context) */
@@ -87,7 +97,9 @@ struct SvIndex {
     int* lineStarts;
     int nLines;
     FcDict namespaces;         /* set */
-    FcList* usings;            /* const char* */
+    FcList* usings;            /* const char*; the `#using`s and the namespaces of the imported libraries and packages */
+    const char* implicitNs;    /* the namespace of a library or a package around what its source declares outside every `namespace` (NULL: none) */
+    FcList* ownerParams;       /* (while a body is harvested) the type parameters of its declaration */
     FcList* nsRanges;          /* SvNsRange* */
     FcList* classSpans;        /* SvNsRange* (key, start, end offsets) */
     FcList* nsStack;           /* SvNsRange* (name, endIdx) */
@@ -113,6 +125,8 @@ struct SvLang {
     FcDict importedPreludes;   /* key -> SvIndex* (NULL value: none) */
     FcDict importKeys;         /* lower-case name -> FcList* (NULL: no extension) */
     FcDict projFiles;          /* lower-case path -> SvProjFile* */
+    const struct SvFile* around;   /* (while an index is built) the files around it: the namespaces of their libraries */
+    int naround;
     FcList* retired;           /* SvIndex* of files of the project replaced while documents still use them */
 };
 
@@ -193,7 +207,9 @@ static SvIndex* svIndexNew(SvLang* S, const uint16_t* src, int len) {
     FcCtx* c = svNewCtx();
     SvIndex* x = (SvIndex*)fcAlloc(c, sizeof *x);
     uint16_t* copy = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(len + 1));
+    uint16_t* volatile lexed = copy;
     volatile bool ok = false;
+    volatile int at, lastLine = 0;
     x->c = c;
     x->lang = S;
     if (len) memcpy(copy, src, sizeof(uint16_t) * (size_t)len);
@@ -213,15 +229,31 @@ static SvIndex* svIndexNew(SvLang* S, const uint16_t* src, int len) {
     x->pending = fcListNew(c);
     x->uses = fcListNew(c);
     svComputeLineStarts(x);
-    /* new Lexer(source).Tokenize(); a LexException: no tokens */
-    FC_TRY(c) {
-        FcTokens ts = fcTokenize(c, copy, len);
-        x->tok = ts.items;
-        x->ntok = ts.count;
-        ok = true;
-    } FC_CATCH(c) {
-        ok = false;
-    } FC_END_TRY;
+    /* A text the lexer refuses - a quote that is still open while it is typed - keeps its index: the line of the error is read up to the place, then without it */
+    for (at = 0; at < 24 && !ok; at++) {
+        volatile int line = 0, column = 0;
+        FC_TRY(c) {
+            FcTokens ts = fcTokenize(c, lexed, len);
+            x->tok = ts.items;
+            x->ntok = ts.count;
+            ok = true;
+        } FC_CATCH(c) {
+            line = c->err.line; column = c->err.column;
+        } FC_END_TRY;
+        if (!ok) {
+            int from, k;
+            if (line < 1 || line > x->nLines) break;
+            from = x->lineStarts[line - 1];
+            if (lexed == copy) {
+                uint16_t* other = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(len + 1));
+                memcpy(other, copy, sizeof(uint16_t) * (size_t)(len + 1));
+                lexed = other;
+            }
+            if (line != lastLine && column > 1) from += column - 1;
+            lastLine = line;
+            for (k = from; k < len && lexed[k] != '\n' && lexed[k] != '\r'; k++) lexed[k] = ' ';
+        }
+    }
     if (!ok) { x->tok = NULL; x->ntok = 0; }
     return x;
 }
@@ -369,7 +401,7 @@ static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n) {
 }
 
 /* ---- harvest ---- */
-static const char* svCurrentNamespace(SvIndex* x) { return x->nsStack->count > 0 ? ((SvNsRange*)x->nsStack->items[x->nsStack->count - 1])->name : ""; }
+static const char* svCurrentNamespace(SvIndex* x) { return x->nsStack->count > 0 ? ((SvNsRange*)x->nsStack->items[x->nsStack->count - 1])->name : x->implicitNs ? x->implicitNs : ""; }
 static const char* svQualify(SvIndex* x, const char* simple) { const char* ns = svCurrentNamespace(x); return ns[0] ? fcFmt(x->c, "%s.%s", ns, simple) : simple; }
 static FcList* svCurrentContext(SvIndex* x) {
     const char* ns = svCurrentNamespace(x);
@@ -400,7 +432,7 @@ static int svHarvestNamespace(SvIndex* x, int i) {
     j++;
     while (j + 1 < x->ntok && SVTY(x, j) == TT_Dot && SVTY(x, j + 1) == TT_Identifier) { name = fcFmt(x->c, "%s.%s", name, SVT(x, j + 1)->lexeme); j += 2; }
     if (j >= x->ntok || SVTY(x, j) != TT_LBrace) return i + 1;
-    full = svQualify(x, name);
+    full = x->nsStack->count > 0 ? svQualify(x, name) : name;   /* (a `namespace` a library writes is not inside its implicit one) */
     end = svMatchBrace(x, j);
     r = (SvNsRange*)fcAlloc(x->c, sizeof *r); r->name = full; r->start = 0; r->end = end;
     fcListAdd(x->c, x->nsStack, r);
@@ -425,6 +457,7 @@ static SvClass* svClassNew(SvIndex* x, const char* name, int declLine) {
     k->simpleName = dot ? dot + 1 : name;
     k->context = fcListNew(x->c);
     k->baseNames = fcListNew(x->c);
+    k->baseTexts = fcListNew(x->c);
     k->members = fcListNew(x->c);
     k->bodyRanges = fcListNew(x->c);
     k->source = x;
@@ -439,11 +472,12 @@ static SvMember* svMemberNew(SvIndex* x, const char* name, SvMemberKind kind, in
     m->access = SA_PUBLIC;
     m->paramNames = fcListNew(x->c);
     m->paramTypes = fcListNew(x->c);
+    m->paramFulls = fcListNew(x->c);
     m->bodyStart = m->bodyEnd = -1;
     m->owner = "";
     return m;
 }
-static void svAddMember(SvIndex* x, SvClass* info, SvMember* m) { m->owner = info->name; m->source = x; fcListAdd(x->c, info->members, m); }
+static void svAddMember(SvIndex* x, SvClass* info, SvMember* m) { m->owner = info->name; m->source = x; m->ownerParams = x->ownerParams; fcListAdd(x->c, info->members, m); }
 
 static int svSkipAngleBrackets(SvIndex* x, int lt) {
     int depth = 0, j;
@@ -456,6 +490,33 @@ static int svSkipAngleBrackets(SvIndex* x, int lt) {
     return lt + 1;
 }
 
+/* the tokens [from, to) as the text of a type */
+static const char* svTypeTextOf(SvIndex* x, int from, int to) {
+    FcBuf b = {0};
+    int k;
+    fcBufStr(&b, "");
+    for (k = from; k < to; k++) svTypeToken(&b, SVT(x, k));
+    return fcBufDone(x->c, &b);
+}
+/* the names in `<T, out U>` at `lt` (NULL: no angle brackets there) */
+static FcList* svTypeParamsAt(SvIndex* x, int lt) {
+    FcList* r;
+    const char* name = NULL;
+    int level = 0, k;
+    if (lt >= x->ntok || SVTY(x, lt) != TT_Lt) return NULL;
+    r = fcListNew(x->c);
+    for (k = lt; k < x->ntok; k++) {
+        FcTokenType t = SVTY(x, k);
+        if (t == TT_Lt) level++;
+        else if (t == TT_Gt) { if (--level == 0) break; }
+        else if (t == TT_Comma && level == 1) { fcListAdd(x->c, r, (void*)(name ? name : "")); name = NULL; }
+        else if (t == TT_LBrace || t == TT_LParen || t == TT_Eof) return NULL;
+        else if (level == 1 && (t == TT_Identifier || svIsTypeKeyword(t))) name = SVT(x, k)->lexeme;
+    }
+    fcListAdd(x->c, r, (void*)(name ? name : ""));
+    return r;
+}
+
 static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info);
 static FcList* svReadParamList(SvIndex* x, int paren, int* afterParen);
 static int svCountParams(SvIndex* x, int paren);
@@ -464,12 +525,13 @@ static int svFindBodyBrace(SvIndex* x, int afterParen);
 static int svHarvestClassExtension(SvIndex* x, int i) {
     const char* target;
     SvPending* p;
+    FcList* typeParams = NULL;
     if (i >= x->ntok) return i;
     if (SVTY(x, i) == TT_KwString || SVTY(x, i) == TT_KwChar || SVTY(x, i) == TT_KwInt || SVTY(x, i) == TT_KwFloat || SVTY(x, i) == TT_KwBool) {
         const char* cls = fcFmt(x->c, "$%s", SVT(x, i)->lexeme);
         i++;
         if (i >= x->ntok || SVTY(x, i) != TT_LBrace) return i;
-        p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = cls; p->context = svCurrentContext(x); p->bodyStart = i;
+        p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = cls; p->context = svCurrentContext(x); p->bodyStart = i; p->typeParams = NULL;
         fcListAdd(x->c, x->pending, p);
         return svMatchBrace(x, i) + 1;
     }
@@ -477,10 +539,15 @@ static int svHarvestClassExtension(SvIndex* x, int i) {
     target = SVT(x, i)->lexeme;
     i++;
     while (i + 1 < x->ntok && SVTY(x, i) == TT_Dot && SVTY(x, i + 1) == TT_Identifier) { target = fcFmt(x->c, "%s.%s", target, SVT(x, i + 1)->lexeme); i += 2; }
-    if (i + 2 < x->ntok && SVTY(x, i) == TT_LBracket && SVTY(x, i + 1) == TT_RBracket) { target = "$array"; i += 2; }   /* (`class extends T[]`) */
-    else if (i < x->ntok && SVTY(x, i) == TT_Lt) i = svSkipAngleBrackets(x, i);                                         /* (`class extends List<T>`, `IEnumerable<T>`) */
+    if (i + 2 < x->ntok && SVTY(x, i) == TT_LBracket && SVTY(x, i + 1) == TT_RBracket) {
+        typeParams = fcListNew(x->c);
+        fcListAdd(x->c, typeParams, (void*)target);
+        target = "$array";
+        i += 2;
+    }   /* (`class extends T[]`) */
+    else if (i < x->ntok && SVTY(x, i) == TT_Lt) { typeParams = svTypeParamsAt(x, i); i = svSkipAngleBrackets(x, i); }   /* (`class extends List<T>`, `IEnumerable<T>`) */
     if (i >= x->ntok || SVTY(x, i) != TT_LBrace) return i;
-    p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = target; p->context = svCurrentContext(x); p->bodyStart = i;
+    p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = target; p->context = svCurrentContext(x); p->bodyStart = i; p->typeParams = typeParams;
     fcListAdd(x->c, x->pending, p);
     return svMatchBrace(x, i) + 1;
 }
@@ -488,6 +555,8 @@ static int svHarvestClassExtension(SvIndex* x, int i) {
 static int svHarvestClass(SvIndex* x, int i, bool isInterface) {
     const char* className;
     SvClass* info;
+    FcList* typeParams;
+    int after;
     i++;
     if (!isInterface && i < x->ntok && SVTY(x, i) == TT_Extends) return svHarvestClassExtension(x, i + 1);
     if (i >= x->ntok || SVTY(x, i) != TT_Identifier) return i;
@@ -497,15 +566,25 @@ static int svHarvestClass(SvIndex* x, int i, bool isInterface) {
     if (!info) { info = svClassNew(x, className, SVT(x, i)->line); info->context = svCurrentContext(x); }
     info->declLine = SVT(x, i)->line;
     info->isInterface = isInterface;
+    info->isFrozen = SVTY(x, i - 1) == TT_Identifier;
     i++;
+    typeParams = svTypeParamsAt(x, i);
+    if (typeParams || !info->typeParams) info->typeParams = typeParams;
     if (i < x->ntok && SVTY(x, i) == TT_Lt) i = svSkipAngleBrackets(x, i);
     if (i < x->ntok && SVTY(x, i) == TT_Colon) {
         i++;
         while (i < x->ntok && SVTY(x, i) != TT_LBrace && !(SVTY(x, i) == TT_Identifier && streq(SVT(x, i)->lexeme, "where")) && SVTY(x, i) != TT_Eof) {
+            if (SVTY(x, i) == TT_Lt) { i = svSkipAngleBrackets(x, i); continue; }   /* (`List<Dog>`: `Dog` is no base) */
             if (SVTY(x, i) == TT_Identifier) {
                 const char* baseName = SVT(x, i)->lexeme;
+                int textStart = i;
                 while (i + 2 < x->ntok && SVTY(x, i + 1) == TT_Dot && SVTY(x, i + 2) == TT_Identifier) { baseName = fcFmt(x->c, "%s.%s", baseName, SVT(x, i + 2)->lexeme); i += 2; }
-                if (!fcListHasStr(info->baseNames, baseName)) fcListAdd(x->c, info->baseNames, (void*)baseName);
+                if (!fcListHasStr(info->baseNames, baseName)) {
+                    int end = i + 1;
+                    if (end < x->ntok && SVTY(x, end) == TT_Lt) end = svSkipAngleBrackets(x, end);
+                    fcListAdd(x->c, info->baseNames, (void*)baseName);
+                    fcListAdd(x->c, info->baseTexts, (void*)svTypeTextOf(x, textStart, end));
+                }
             }
             i++;
         }
@@ -513,7 +592,10 @@ static int svHarvestClass(SvIndex* x, int i, bool isInterface) {
     while (i < x->ntok && SVTY(x, i) != TT_LBrace && SVTY(x, i) != TT_Eof) i++;
     fcDictPut(&x->classes, className, info);
     if (i >= x->ntok || SVTY(x, i) != TT_LBrace) return i;
-    return svHarvestMembersBody(x, i, info);
+    x->ownerParams = typeParams;
+    after = svHarvestMembersBody(x, i, info);
+    x->ownerParams = NULL;
+    return after;
 }
 
 static int svSkipBrackets(SvIndex* x, int open, int end) {
@@ -626,6 +708,7 @@ static void svSetParams(SvIndex* x, SvMember* m, FcList* parms, bool names) {
     for (i = 0; i < parms->count; i++) {
         SvParam* p = (SvParam*)parms->items[i];
         fcListAdd(x->c, m->paramTypes, (void*)p->type);
+        fcListAdd(x->c, m->paramFulls, (void*)p->full);
         if (names) fcListAdd(x->c, m->paramNames, (void*)p->name);
     }
 }
@@ -647,12 +730,15 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
     int start = i, nameAt, nameIdx, afterName;
     const char* typeName;
     const char* typeText = NULL;
+    const char* fullType;
+    FcList* typeParams;
     const char* name;
     bool returnsArray, isArray;
     SvMember* m;
     if (SVTY(x, i) == TT_Readonly) i++;
     if (i >= bodyEnd) return bodyEnd;
     nameAt = svReadTypeThenName(x, i, bodyEnd, &typeName, &returnsArray);
+    fullType = nameAt >= 0 ? svTypeTextOf(x, i > 0 && SVTY(x, i - 1) == TT_Undefined && strcmp(SVT(x, i)->lexeme, "lambda") == 0 ? i - 1 : i, nameAt) : NULL;   /* (`undefined lambda<int>`: it gives nothing) */
     if (nameAt >= 0 && typeName && !strcmp(typeName, "lambda")) {
         FcBuf b = {0};
         int k;
@@ -666,6 +752,7 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
     name = SVT(x, i)->lexeme;
     nameIdx = i;
     afterName = i + 1;
+    typeParams = svTypeParamsAt(x, afterName);
     if (afterName < bodyEnd && SVTY(x, afterName) == TT_Lt) afterName = svSkipAngleBrackets(x, afterName);
     if (afterName < bodyEnd && SVTY(x, afterName) == TT_LParen) {
         int paramCount = svCountParams(x, afterName), afterParams, bodyOpen, bodyClose;
@@ -674,6 +761,7 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
         bodyClose = bodyOpen >= 0 && bodyOpen < bodyEnd ? svMatchBrace(x, bodyOpen) : -1;
         m = svMemberNew(x, name, SM_METHOD, paramCount, SVT(x, nameIdx)->line);
         m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
+        m->fullType = fullType; m->typeParams = typeParams;
         svSetParams(x, m, parms, true);
         m->bodyStart = bodyClose >= 0 ? bodyOpen : -1;
         m->bodyEnd = bodyClose;
@@ -687,12 +775,12 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
     }
     if (afterName < bodyEnd && SVTY(x, afterName) == TT_LBrace) {
         m = svMemberNew(x, name, SM_PROPERTY, 0, SVT(x, nameIdx)->line);
-        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access; m->fullType = fullType;
         svAddMember(x, info, m);
         return svMatchBrace(x, afterName) + 1;
     }
     isArray = false;
-    while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket) {
+    while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket && !SVT(x, afterName)->newlineBefore) {   /* (on a line of its own: the attribute of the next member) */
         int close = afterName, depth = 0;
         isArray = true;
         for (; close < bodyEnd; close++) {
@@ -708,23 +796,25 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
         }
         afterName = svExpressionEnd(x, afterName + 1, bodyEnd);
     }
+    if (!fullType && typeName) fullType = typeName;   /* (`x = new T()`) */
+    if (fullType && isArray && nameAt >= 0) fullType = fcFmt(x->c, "%s[]", fullType);
     if (typeText && isArray) typeText = fcFmt(x->c, "%s[]", typeText);
     m = svMemberNew(x, name, SM_FIELD, 0, SVT(x, nameIdx)->line);
-    m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
+    m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access; m->fullType = fullType;
     svAddMember(x, info, m);
     while (afterName + 1 < bodyEnd && SVTY(x, afterName) == TT_Comma && SVTY(x, afterName + 1) == TT_Identifier) {
         int more = afterName + 1;
         m = svMemberNew(x, SVT(x, more)->lexeme, SM_FIELD, 0, SVT(x, more)->line);
-        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access; m->fullType = fullType;
         svAddMember(x, info, m);
         afterName = more + 1;
-        while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket) afterName = svSkipBrackets(x, afterName, bodyEnd);
+        while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket && !SVT(x, afterName)->newlineBefore) afterName = svSkipBrackets(x, afterName, bodyEnd);
         if (afterName < bodyEnd && SVTY(x, afterName) == TT_Assign) afterName = svExpressionEnd(x, afterName + 1, bodyEnd);
     }
     return afterName;
 }
 
-static int svHarvestOperatorMember(SvIndex* x, int i, int bodyEnd, SvClass* info) {
+static int svHarvestOperatorMember(SvIndex* x, int i, int bodyEnd, SvClass* info, const char* fullType) {
     int line = SVT(x, i)->line, paramCount, afterParams, bodyOpen, bodyClose;
     const char* symbol;
     FcList* parms;
@@ -743,6 +833,7 @@ static int svHarvestOperatorMember(SvIndex* x, int i, int bodyEnd, SvClass* info
     bodyOpen = svFindBodyBrace(x, afterParams);
     bodyClose = bodyOpen >= 0 && bodyOpen < bodyEnd ? svMatchBrace(x, bodyOpen) : -1;
     m = svMemberNew(x, fcFmt(x->c, "operator%s", symbol), SM_METHOD, paramCount, line);
+    m->fullType = fullType;
     svSetParams(x, m, parms, false);
     m->bodyStart = bodyClose >= 0 ? bodyOpen : -1;
     m->bodyEnd = bodyClose;
@@ -764,7 +855,7 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
     const char* className = info->simpleName;
     bool isStatic = false, explicitAccess = false;
     /* (SPEC 5.1 "Access": a member of a class without a modifier is private, a constructor public; the members of an interface are public) */
-    SvAccess defaultAccess = info->isInterface ? SA_PUBLIC : SA_PRIVATE;
+    SvAccess defaultAccess = info->isInterface || (info->isFrozen && !info->isExtended) ? SA_PUBLIC : SA_PRIVATE;
     SvAccess access = defaultAccess;
     rg->start = bodyStart; rg->end = bodyEnd;
     fcListAdd(x->c, info->bodyRanges, rg);
@@ -797,7 +888,13 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
         } else if (type == TT_Destruct) {
             i = svSkipToNextMemberAfterBody(x, i, bodyEnd);
         } else if (type == TT_Operator) {
-            i = svHarvestOperatorMember(x, i, bodyEnd, info);
+            {
+            /* (`List<T> operator[](int i)`: the type stands before it) */
+            int from = i;
+            while (from - 1 > bodyStart && !SVT(x, from)->newlineBefore && SVTY(x, from - 1) != TT_Semicolon && SVTY(x, from - 1) != TT_RBrace && SVTY(x, from - 1) != TT_LBrace
+                   && SVTY(x, from - 1) != TT_Public && SVTY(x, from - 1) != TT_Private && SVTY(x, from - 1) != TT_Protected && SVTY(x, from - 1) != TT_Override && SVTY(x, from - 1) != TT_Static) from--;
+            i = svHarvestOperatorMember(x, i, bodyEnd, info, from < i ? svTypeTextOf(x, from, i) : NULL);
+        }
         } else if (type == TT_Identifier || svIsTypeKeyword(type) || type == TT_Readonly) {
             i = svHarvestMember(x, i, bodyEnd, info, isStatic, access);
         } else {
@@ -846,6 +943,12 @@ static void svHarvest(SvIndex* x) {
             case TT_Class: case TT_Actor: i = svHarvestClass(x, i, false); break;
             case TT_Interface: i = svHarvestClass(x, i, true); break;
             case TT_Enum: i = svHarvestEnum(x, i); break;
+            case TT_Identifier:   /* (`frozen Point {`, `frozen Pair<A, B> {`) */
+                if (svLex(x, i, "frozen") && i + 2 < x->ntok && SVTY(x, i + 1) == TT_Identifier && !SVT(x, i + 1)->newlineBefore
+                    && (SVTY(x, i + 2) == TT_LBrace || SVTY(x, i + 2) == TT_Colon || (SVTY(x, i + 2) == TT_Lt && svTypeParamsAt(x, i + 2)
+                        && (SVTY(x, svSkipAngleBrackets(x, i + 2)) == TT_LBrace || SVTY(x, svSkipAngleBrackets(x, i + 2)) == TT_Colon)))) { i = svHarvestClass(x, i, false); break; }
+                i++;
+                break;
             default: i++; break;
         }
     }
@@ -861,7 +964,11 @@ static void svHarvest(SvIndex* x) {
         first = info->members->count;
         wasInterface = info->isInterface;
         info->isInterface = false;   /* (a method without a modifier is private there, as in a class) */
+        x->ownerParams = e->typeParams;
+        info->isExtended = true;
         svHarvestMembersBody(x, e->bodyStart, info);
+        x->ownerParams = NULL;
+        info->isExtended = false;
         info->isInterface = wasInterface;
         for (; first < info->members->count; first++) ((SvMember*)info->members->items[first])->extension = true;
     }
@@ -891,6 +998,13 @@ static void svFlushParam(SvIndex* x, FcToken** toks, int n, FcList* out) {
     for (k = 0; k < n; k++) if (toks[k]->type == TT_Identifier && strcmp(toks[k]->lexeme, "lambda") == 0) { lambdaAt = k; break; }
     p = (SvParam*)fcAlloc(x->c, sizeof *p);
     p->name = toks[nameIdx]->lexeme;
+    if (nameIdx > 0) {
+        FcBuf b = {0};
+        fcBufStr(&b, "");
+        for (k = 0; k < nameIdx; k++) svTypeToken(&b, toks[k]);
+        for (k = nameIdx + 1; k < n && toks[k]->type == TT_LBracket; k++) { while (k < n && toks[k]->type != TT_RBracket) k++; fcBufStr(&b, "[]"); }
+        p->full = fcBufDone(x->c, &b);
+    }
     if (lambdaAt >= 0 && lambdaAt < nameIdx) {
         FcBuf b = {0};
         fcBufStr(&b, "");
@@ -951,8 +1065,10 @@ static FcList* svReadParamList(SvIndex* x, int paren, int* afterParen) {
 }
 
 /* ---- prelude, imports and the other files of the project ---- */
-static SvIndex* svBuildPrelude(SvLang* S, const uint16_t* src, int len, const char* preludeName) {
+static void svDeclareNamespace(SvIndex* x, const char* ns);
+static SvIndex* svBuildPrelude(SvLang* S, const uint16_t* src, int len, const char* preludeName, const char* ns) {
     SvIndex* x = svIndexNew(S, src, len);
+    if (ns) { x->implicitNs = fcStr(x->c, ns); svDeclareNamespace(x, x->implicitNs); }
     x->preludeName = fcStr(x->c, preludeName);
     svHarvest(x);
     FC_DICT_EACH(&x->classes, e) ((SvClass*)e->value)->preludeName = x->preludeName;
@@ -963,16 +1079,18 @@ static SvIndex* svPreludeIndex(SvLang* S) {
     if (!S->prelude) {
         FcU16 text = {0};
         fcReadText(S->preludePath, &text);   /* (no prelude: an empty one) */
-        S->prelude = svBuildPrelude(S, text.p, text.len, "standard");
+        S->prelude = svBuildPrelude(S, text.p, text.len, "standard", NULL);
         fcU16Free(&text);
     }
     return S->prelude;
 }
 
 /* the prelude of an import key (`graphics`, `pkg:name`) - NULL: none */
-static bool svPreludeSourceOfImport(SvLang* S, const char* key, FcU16* out) {
+/* *ns: the namespace around what it declares (linker.c fcPreludeOf; NULL: a standard one) */
+static bool svPreludeSourceOfImport(SvLang* S, const char* key, FcU16* out, const char** ns) {
     FcPkgImport* pi = fcStartsWith(key, "pkg:") ? fcStoreFindKey(&S->pctx, &S->L->store, key) : fcStoreFindImport(&S->pctx, &S->L->store, key);
     if (!pi || !pi->prelude || !pi->prelude[0]) return false;
+    if (ns) *ns = pi->standard ? NULL : pi->name;
     return fcReadText(fcFmt(S->tmp, "%s/%s", pi->dir, pi->prelude), out);
 }
 
@@ -980,8 +1098,9 @@ static SvIndex* svImportedPreludeIndex(SvLang* S, const char* key) {
     void* known;
     FcU16 text = {0};
     SvIndex* x = NULL;
+    const char* ns = NULL;
     if (fcDictTry(&S->importedPreludes, key, &known)) return (SvIndex*)known;
-    if (svPreludeSourceOfImport(S, key, &text)) x = svBuildPrelude(S, text.p, text.len, svLowerAscii(S->tmp, key));
+    if (svPreludeSourceOfImport(S, key, &text, &ns)) x = svBuildPrelude(S, text.p, text.len, svLowerAscii(S->tmp, key), ns);
     fcU16Free(&text);
     fcDictPut(&S->importedPreludes, fcStr(&S->pctx, key), x);
     return x;
@@ -1039,7 +1158,9 @@ static void svMergeInPrelude(SvIndex* x, SvIndex* prelude, bool ownOnly) {
                 existing->declLine = pc->declLine;
                 existing->preludeName = pc->preludeName;
                 existing->isInterface = pc->isInterface;
-                if (existing->baseNames->count == 0) for (i = 0; i < pc->baseNames->count; i++) fcListAdd(x->c, existing->baseNames, pc->baseNames->items[i]);
+                if (existing->baseNames->count == 0) for (i = 0; i < pc->baseNames->count; i++) { fcListAdd(x->c, existing->baseNames, pc->baseNames->items[i]); fcListAdd(x->c, existing->baseTexts, pc->baseTexts->items[i]); }
+                existing->typeParams = pc->typeParams;
+                existing->isFrozen = pc->isFrozen;
             }
             for (i = 0; i < pc->members->count; i++) if (!svHasMember(existing, pc->members->items[i])) fcListAdd(x->c, existing->members, pc->members->items[i]);
         } else fcDictPut(&x->classes, e->key, pc);
@@ -1063,18 +1184,21 @@ static void svCloneClassIfShared(SvIndex* x, SvClass** slot) {
     copy = (SvClass*)fcAlloc(x->c, sizeof *copy);
     *copy = *k;
     copy->baseNames = fcListCopy(x->c, k->baseNames);
+    copy->baseTexts = fcListCopy(x->c, k->baseTexts);
     copy->members = fcListCopy(x->c, k->members);
     copy->bodyRanges = fcListCopy(x->c, k->bodyRanges);
     *slot = copy;
 }
 
-typedef struct SvFile { const char* path; const uint16_t* text; int len; } SvFile;
+/* `import`, `ns`: of the library the file belongs to (NULL: a file of the project; a library without a namespace) */
+typedef struct SvFile { const char* path; const uint16_t* text; int len; const char* import; const char* ns; } SvFile;
 
-static SvIndex* svBuild(SvLang* S, const uint16_t* src, int len, FcList* extraImports, const SvFile* files, int nfiles);
+static SvIndex* svBuildIn(SvLang* S, const uint16_t* src, int len, FcList* extraImports, const SvFile* files, int nfiles, const char* implicitNs);
+#define svBuild(S, src, len, extraImports, files, nfiles) svBuildIn(S, src, len, extraImports, files, nfiles, NULL)
 
 /* IndexOfProjectFile: kept while its text does not change */
-static SvProjFile* svIndexOfProjectFile(SvLang* S, const char* path, const uint16_t* text, int len) {
-    const char* key = svLowerAscii(S->tmp, path);
+static SvProjFile* svIndexOfProjectFile(SvLang* S, const char* path, const uint16_t* text, int len, const char* ns) {
+    const char* key = fcFmt(S->tmp, "%s\x01%s", svLowerAscii(S->tmp, path), ns ? ns : "");
     SvProjFile* pf = (SvProjFile*)fcDictGet(&S->projFiles, key);
     uint64_t h = svHash(text, len);
     if (pf && pf->hash == h && pf->len == len && (len == 0 || memcmp(pf->text, text, sizeof(uint16_t) * (size_t)len) == 0)) return pf;
@@ -1092,7 +1216,7 @@ static SvProjFile* svIndexOfProjectFile(SvLang* S, const char* path, const uint1
     pf->text = (uint16_t*)malloc(sizeof(uint16_t) * (size_t)(len + 1));
     if (!pf->text) fbOutOfMemory();
     if (len) memcpy(pf->text, text, sizeof(uint16_t) * (size_t)len);
-    pf->index = svBuild(S, text, len, NULL, NULL, 0);
+    pf->index = svBuildIn(S, text, len, NULL, NULL, 0, ns);
     pf->index->filePath = fcStr(pf->index->c, path);
     pf->imports = svFindImportNames(pf->index->c, text, len);
     return pf;
@@ -1107,20 +1231,51 @@ static bool svStartsWithAscii(const uint16_t* s, int n, const char* prefix) {
 }
 
 /* Build(source, extraImports, projectFiles) */
-static SvIndex* svBuild(SvLang* S, const uint16_t* src, int len, FcList* extraImports, const SvFile* files, int nfiles) {
+/* the namespace an `#import` of this name brings: of a library of the project, else of an installed package that is none of the standard ones (NULL: none) */
+static const char* svNamespaceOfImport(SvLang* S, const char* name) {
+    FcList* keys;
+    FcPkgImport* pi;
+    int i;
+    for (i = 0; i < S->naround; i++) if (S->around[i].import && svEqIC(S->around[i].import, name)) return S->around[i].ns;
+    keys = svImportKeys(S, name);
+    if (!keys || keys->count == 0) return NULL;
+    for (i = 0; i < keys->count; i++) {
+        const char* key = (const char*)keys->items[i];
+        if (!fcStartsWith(key, "pkg:") || !svEqIC(key + 4, name)) continue;
+        pi = fcStoreFindKey(&S->pctx, &S->L->store, key);
+        return pi && !pi->standard && pi->prelude && pi->prelude[0] ? pi->name : NULL;
+    }
+    return NULL;
+}
+static void svDeclareNamespace(SvIndex* x, const char* ns) {
+    for (;;) {
+        const char* dot = strrchr(ns, '.');
+        fcSetAdd(&x->namespaces, ns);
+        if (!dot) break;
+        ns = fcStrN(x->c, ns, (size_t)(dot - ns));
+    }
+}
+
+static SvIndex* svBuildIn(SvLang* S, const uint16_t* src, int len, FcList* extraImports, const SvFile* files, int nfiles, const char* implicitNs) {
     SvIndex* x = svIndexNew(S, src, len);
     FcList* importNames;
     FcDict merged;
     FcDict seenNames;
     int f, i, k;
+    if (nfiles > 0) { S->around = files; S->naround = nfiles; }
     svFindUsings(x);
+    importNames = svFindImportNames(x->c, src, len);
+    for (i = 0; i < importNames->count; i++) {
+        const char* ns = svNamespaceOfImport(S, (const char*)importNames->items[i]);
+        if (ns && !fcListHasStr(x->usings, ns)) fcListAdd(x->c, x->usings, (void*)fcStr(x->c, ns));
+    }
+    if (implicitNs && implicitNs[0]) { x->implicitNs = fcStr(x->c, implicitNs); svDeclareNamespace(x, x->implicitNs); }
     svHarvest(x);
     if (svStartsWithAscii(src, len, svGeneratedHeader)) FC_DICT_EACH(&x->classes, e) ((SvClass*)e->value)->isGenerated = true;
     svHarvestIncludes(x);
-    importNames = svFindImportNames(x->c, src, len);
     if (extraImports) for (i = 0; i < extraImports->count; i++) fcListAdd(x->c, importNames, extraImports->items[i]);
     for (f = 0; f < nfiles; f++) {
-        SvProjFile* pf = svIndexOfProjectFile(S, files[f].path, files[f].text, files[f].len);
+        SvProjFile* pf = svIndexOfProjectFile(S, files[f].path, files[f].text, files[f].len, files[f].ns);
         svMergeInPrelude(x, pf->index, true);
         pf->index->refs++;
         fcListAdd(x->c, x->uses, pf->index);
@@ -1142,6 +1297,7 @@ static SvIndex* svBuild(SvLang* S, const uint16_t* src, int len, FcList* extraIm
             if (imp) svMergeInPrelude(x, imp, false);
         }
     }
+    if (nfiles > 0) { S->around = NULL; S->naround = 0; }
     return x;
 }
 
@@ -1253,6 +1409,7 @@ static FcList* svContextAt(SvIndex* x, int offset) {
     const char* ns = svNamespaceAt(x, offset);
     FcList* r;
     int i;
+    if (!ns) ns = x->implicitNs;
     if (!ns) return x->usings;
     r = fcListNew(x->lang->tmp);
     fcListAdd(x->lang->tmp, r, (void*)ns);

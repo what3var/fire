@@ -58,6 +58,40 @@ namespace SparkApp {
             f(text)
         }
 
+        static List<UI.Code.SignatureItem> Items(List<Spark.Services.OverloadInfo> overloads) {
+            var items = new List<UI.Code.SignatureItem>()
+            foreach (o in overloads) {
+                string parameters[] = new string[o.Parameters.Count]
+                for (var i = 0; i < o.Parameters.Count; i = i + 1) { parameters[i] = o.Parameters[i] }
+                items.Add(new UI.Code.SignatureItem(o.Header, try take parameters, SparkApp.FireLanguage.DocText(o.Doc)))
+            }
+            return items
+        }
+
+        public undefined Hovers(Spark.Services.SymbolInfo h) {
+            this.Done = true
+            if (!Handler.Alive(this.Reply)) { return }
+            any f = this.Reply
+            var items = new List<UI.Code.SignatureItem>()
+            if (h.Ok && h.Found) {
+                items = Items(h.Overloads)
+                if (items.Count == 0) { items.Add(new UI.Code.SignatureItem(h.Header, undefined, SparkApp.FireLanguage.DocText(h.Doc))) }
+            }
+            f(items, h.Overload)
+        }
+
+        public undefined Signatures(Spark.Services.SignatureInfo s) {
+            this.Done = true
+            if (!Handler.Alive(this.Reply)) { return }
+            any f = this.Reply
+            var items = new List<UI.Code.SignatureItem>()
+            if (s.Ok && s.Found) {
+                items = Items(s.Overloads)
+                if (items.Count == 0) { items.Add(new UI.Code.SignatureItem(s.Symbol.Header, undefined, SparkApp.FireLanguage.DocText(s.Symbol.Doc))) }
+            }
+            f(items, s.Overload, s.Active)
+        }
+
         public undefined Signature(Spark.Services.SignatureInfo s) {
             this.Done = true
             // (the editor that asked may be gone - closed, or reopened - before serve answers: its reply is not called then)
@@ -174,7 +208,7 @@ namespace SparkApp {
     // The language fire of the code editor (spark.lang.fire): the colours from UI.Code.FireLexer, everything else from forge serve (ServeClient) - the
     // documents are opened there with the project of the plan they belong to, every change goes as one edit, the background check plans the analyses
     // (the newest wins, an outdated one is cancelled on the server) and its results go to the host (Publish: the Error List and the squiggles).
-    class FireLanguage : Spark.ILanguage {
+    class FireLanguage : Spark.ILanguage, Spark.ILanguageOverloads {
         Workbench bench
         List<ServedDocument> docs
         List<LanguageCall> calls
@@ -418,6 +452,20 @@ namespace SparkApp {
             if (s == undefined) { return }
             var c = this.Call(try take reply, s.Path, offset)
             this.Serve.Hover(s.Path, offset, func (Spark.Services.SymbolInfo r) on c => { this.Hover(r) })
+        }
+
+        public undefined Hovers(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.SignatureItem>, int> reply) {
+            var s = this.Current(doc)
+            if (s == undefined) { return }
+            var c = this.Call(try take reply, s.Path, offset)
+            this.Serve.Hover(s.Path, offset, func (Spark.Services.SymbolInfo r) on c => { this.Hovers(r) })
+        }
+
+        public undefined Signatures(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.SignatureItem>, int, int> reply) {
+            var s = this.Current(doc)
+            if (s == undefined) { return }
+            var c = this.Call(try take reply, s.Path, offset)
+            this.Serve.Signature(s.Path, offset, func (Spark.Services.SignatureInfo r) on c => { this.Signatures(r) })
         }
 
         public undefined Signature(Spark.IDocument doc, defined int offset, undefined lambda<string, generic List, int, string> reply) {

@@ -1,0 +1,87 @@
+typed (: 1/3 Draw(int x) [int x]
+down: 2/3 Draw(int x, int y) [int x]
+chosen, goes on: 2/3 Draw(int x, int y) [int y]
+around the end: 1/3 Draw(int x) []
+up: 3/3 Draw(string text, int x) [int x]
+wheel True
+wheel up: 2/3 Draw(int x, int y) [int y]
+click on the arrow up: 1/3 Draw(int x) []
+caret 13
+behind the call: closed
+one alone: ''
+one alone: Up moves the caret, line 0
+hover 2/3: Draw(int x, int y)/two/lines
+hover 3/3: Draw(string text, int x), open True
+another key: open False
+one text, Up: open False
+-- blocks
+class A {|
+    int F() {|
+        if (true) {|
+            return 1|
+        }|
+        return 2|
+    }|
+}|
+var x = 1|
+-- switch
+switch (x) {|
+    case 1:|
+        print(1)|
+    case 2:|
+        print(2)|
+    default:|
+        print(3)|
+}|
+-- brackets and =>
+    Call(|
+        1,|
+        2|
+    )|
+    var f = (int a) =>|
+        a + 1|
+-- between the brackets
+    F(|
+        |
+    )|
+-- behind a comment
+{ // a comment {|
+    x|
+-- a { in a text
+var s = "{"|
+x|
+-- a documentation comment
+    /// <summary>The text|
+    /// goes on|
+    int a|
+-- tabs
+a {|
+<tab>b {|
+<tab><tab>c|
+<tab>}|
+}|
+-- undo of a }
+    a {|
+        b|
+        |
+-- copied from the first character on
+class A {|
+    int F() {|
+        return 1|
+    }|
+}|
+-- whole lines, at the start of the line
+class A {|
+    int F() {|
+        return 1|
+|
+    }|
+|
+}|
+-- behind a text: as it is
+var x = [|
+  1,|
+  2]|
+-- no language: as it is
+    a|
+ b|

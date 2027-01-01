@@ -419,6 +419,10 @@ namespace SparkApp {
 
         public undefined SignatureAt(defined int offset) {
             if (this.Language == undefined) { return }
+            if (this.Language is of Spark.ILanguageOverloads all) {
+                all.Signatures(this.Document, offset, func (List<UI.Code.SignatureItem> items, int selected, int active) on this => { this.Code.ShowSignatures(items, selected ?? 0, active ?? 0) })
+                return
+            }
             this.Language.Signature(this.Document, offset, func (string label, generic List parameters, int active, string documentation) on this => {
                 string names[] = new string[parameters.Count]
                 for (var i = 0; i < parameters.Count; i = i + 1) { names[i] = parameters[i] }
@@ -538,13 +542,17 @@ namespace SparkApp {
             this.Language.Inactive(this.Document, func (any starts, any ends) on this => { this.Code.SetInactiveRegions(starts!int[], ends!int[]) })
         }
 
-        undefined HoverAt(defined int offset) {
+        public undefined HoverAt(defined int offset) {
             // paused in the debugger: the value of the name there (a path like p.x, this.count), evaluated by the program
             if (this.isScript && this.Host is of EditorHost) {
                 EditorHost h = this.Host!EditorHost
                 if (h.Bench.Debugger.Hover(this, SparkApp.TextEditor.ExpressionAt(this.Code.Text, offset), offset)) { return }
             }
             if (this.Language == undefined) { return }
+            if (this.Language is of Spark.ILanguageOverloads all) {
+                all.Hovers(this.Document, offset, func (List<UI.Code.SignatureItem> items, int selected) on this => { if (items.Count > 0) { this.Code.ShowHovers(items, selected ?? 0, offset) } })
+                return
+            }
             this.Language.Hover(this.Document, offset, func (string text) on this => {
                 if (text != undefined && text != "") { this.Code.ShowHover(text, offset) }
             })

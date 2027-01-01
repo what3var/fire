@@ -152,6 +152,22 @@ namespace Spark.Services {
         }
     }
 
+    /// <summary>One overload of a method (`overloads` of `hover` and `signature`): its header, its documentation, its parameters as they are written in the
+    /// header (`int x`).</summary>
+    class OverloadInfo {
+        public string Header = ""
+        public string Doc = undefined
+        public List<string> Parameters
+        construct(any r) {
+            this.Header = J.Str(r, "header", "")
+            this.Doc = J.Str(r, "doc")
+            this.Parameters = J.Strings(r, "parameters")
+        }
+        public static undefined ReadAll(any r, List<OverloadInfo> into) {
+            foreach (o in J.Arr(r, "overloads")) { into.Add(new OverloadInfo(o)) }
+        }
+    }
+
     /// <summary>The symbol under a place (`hover`) - also the symbol of a signature. Found false: nothing there (the server said null). `Path` is the
     /// file of the declaration, `Prelude` the prelude it is in instead ("standard" or an import; its text through ServeClient.PreludeSource).</summary>
     class SymbolInfo : ServeAnswer {
@@ -163,11 +179,16 @@ namespace Spark.Services {
         string Path = undefined
         string Prelude = undefined
         defined int Line = 0
-        construct() { }
+        /// The overloads of a method (empty: it has one) and which of them the place means.
+        public List<OverloadInfo> Overloads
+        public defined int Overload = 0
+        construct() { this.Overloads = new List<OverloadInfo>(Owns.Values) }
 
         public undefined Read(any r) {
             if (!J.IsObject(r)) { return }
             this.Found = true
+            this.Overload = J.Int(r, "overload")
+            OverloadInfo.ReadAll(r, this.Overloads)
             this.Header = J.Str(r, "header", "")
             this.Kind = J.Str(r, "kind", "")
             this.Doc = J.Str(r, "doc")
@@ -185,9 +206,13 @@ namespace Spark.Services {
         public defined int Active = 0
         public SymbolInfo Symbol
         public List<string> Parameters
+        /// Every overload of the method, and which of them fits what is typed.
+        public List<OverloadInfo> Overloads
+        public defined int Overload = 0
         construct() {
             this.Symbol = new SymbolInfo()
             this.Parameters = new List<string>()
+            this.Overloads = new List<OverloadInfo>(Owns.Values)
         }
 
         public undefined Read(any r) {
@@ -195,6 +220,8 @@ namespace Spark.Services {
             this.Found = true
             this.Paren = J.Int(r, "paren")
             this.Active = J.Int(r, "active")
+            this.Overload = J.Int(r, "overload")
+            OverloadInfo.ReadAll(r, this.Overloads)
             this.Symbol.Read(J.Get(r, "symbol"))
             this.Parameters = J.Strings(r, "parameters")
         }

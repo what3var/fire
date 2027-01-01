@@ -3683,3 +3683,11 @@ gefragt: ein Zielfeld mit Anfangswert darf ohne Quelle bleiben; ein Konstruktor 
 
 **Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Das Problem mit der unsichtbaren Load-Methode sollten wir vielleicht noch beheben"**
 Stand: umgesetzt (`linkage/imported-names`). Nach `#import "Base"` kannte die Typprüfung `Base.People.Load(p)`, aber nicht `People.Load(p)`: das Ergebnis wurde ohne Cast zu `any`. Statische Methoden, Felder und Properties importierter Klassen haben jetzt auch über den kurzen Namen ihren Typ.
+
+**Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Die vervollständigung und livefehler beim tippen waren teilweise sowieso noch überarbeitungswürdig. Das können wir gerne noch im anschluss angehen"**, dazu: **"Wichtig sind auch typen in paketen und anderen projekten der solution"**
+Stand: umgesetzt ([FORGE_SERVE](spec/FORGE_SERVE.md), `ide/serve-completion-types`, `ide/serve-live-errors`). Die Vervollständigung leitet Typen mit ihren Typargumenten her, auch über Lambdas, Ketten und Bibliotheken, und stellt voran, was an der Stelle erwartet wird. Ein Syntaxfehler
+oder ein unbekannter Name verdeckt die anderen Fehler nicht mehr; das gilt nur im Editor, der Build endet weiter beim ersten Syntaxfehler.
+
+**Besitzer, 01.01.2027** (wörtlich): **"Zwei Punkte noch, bei denen ich mir nicht sicher bin, ob wir die können, aber sehr begrüßen würde: * Automatische Einrückung * Anzeigen von Typ bzw Methodeninfos per MouseOver. Bei mehreren Überladungen muss man irgendwie dazwischen wechseln können. Diese Zuordnung ist vielleicht bei den aktuellen Schritten relevant"**
+Stand: umgesetzt ([Editor](ui/code.md), Fall 7010, `ide/serve-overloads`). Beides gab es in Grundzügen. Neu: Hover und Signaturhilfe zeigen `2/3` und wechseln mit Auf/Ab, Mausrad oder Klick auf einen Pfeil; eingerückt wird auch nach `(`, `[`, `=>` und `case`, bei schließenden
+Klammern, in `///`-Kommentaren und beim Einfügen mehrerer Zeilen. Bei offenem Fenster mit mehreren Überladungen bewegen Auf/Ab nicht den Cursor, Escape schließt es.

@@ -37,6 +37,8 @@ struct FcList { void** items; int count, cap; bool own; };   /* own: the namespa
 typedef enum FcErrKind { FC_ERR_NONE, FC_ERR_LEX, FC_ERR_PRE, FC_ERR_PARSE, FC_ERR_INTERNAL, FC_ERR_RESOLVE, FC_ERR_TYPECHECK, FC_ERR_LINKER, FC_ERR_COMPILE, FC_ERR_NOTSUPPORTED, FC_ERR_MARKUP, FC_ERR_NATIVE, FC_ERR_PROJECT, FC_ERR_PACKAGE } FcErrKind;   /* FC_ERR_NATIVE: NativeNotSupportedException of the generator (gen/) */
 typedef struct FcList FcList;
 typedef struct FcError { FcErrKind kind; const char* message; int line, column; const char* file; int source; FcList* list; } FcError;
+/* an error the parser went on behind: its source, the names whose declarations were left out with it (const char*), the lines of the member around it (0: none) */
+typedef struct FcRecovered { FcError error; int source; FcList* names; int memberFrom, memberTo; } FcRecovered;
 typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 
 /* ---- diagnostics ---- */
@@ -99,6 +101,11 @@ struct FcCtx {
      * fcSeen); NULL: nobody asks */
     void (*fileSeen)(struct FcCtx* c, const char* path);
     void* maps;              /* (mapping.c FcMaps) the `map!T x` of the program; NULL: none asked for */
+    /* (serve_diag.c) the analysis of a text that does not parse: the errors are noted here (FcRecovered*) and the parser goes on behind them (parser.c ParseRecovering);
+     * NULL: the first one ends it */
+    FcList* recovered;
+    FcList* resolveErrors;   /* `resolveAll`: the errors of the resolver (FcError*), which then does not end the analysis; NULL: none */
+    bool resolveAll;
     FcList* filesSeen;       /* (the list of `fileSeen`) */
     const void* modelRoot;   /* (model/modelconverter.c) the JSON of the model being converted: where a wrong value stands */
     void* modelResources;    /* (model/command.c) the model files of the model resources converted so far */

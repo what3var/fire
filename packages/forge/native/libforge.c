@@ -253,6 +253,8 @@ struct FcList { void** items; int count, cap; bool own; };   /* own: the namespa
 typedef enum FcErrKind { FC_ERR_NONE, FC_ERR_LEX, FC_ERR_PRE, FC_ERR_PARSE, FC_ERR_INTERNAL, FC_ERR_RESOLVE, FC_ERR_TYPECHECK, FC_ERR_LINKER, FC_ERR_COMPILE, FC_ERR_NOTSUPPORTED, FC_ERR_MARKUP, FC_ERR_NATIVE, FC_ERR_PROJECT, FC_ERR_PACKAGE } FcErrKind;   /* FC_ERR_NATIVE: NativeNotSupportedException of the generator (gen/) */
 typedef struct FcList FcList;
 typedef struct FcError { FcErrKind kind; const char* message; int line, column; const char* file; int source; FcList* list; } FcError;
+/* an error the parser went on behind: its source, the names whose declarations were left out with it (const char*), the lines of the member around it (0: none) */
+typedef struct FcRecovered { FcError error; int source; FcList* names; int memberFrom, memberTo; } FcRecovered;
 typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 
 /* ---- diagnostics ---- */
@@ -315,6 +317,11 @@ struct FcCtx {
      * fcSeen); NULL: nobody asks */
     void (*fileSeen)(struct FcCtx* c, const char* path);
     void* maps;              /* (mapping.c FcMaps) the `map!T x` of the program; NULL: none asked for */
+    /* (serve_diag.c) the analysis of a text that does not parse: the errors are noted here (FcRecovered*) and the parser goes on behind them (parser.c ParseRecovering);
+     * NULL: the first one ends it */
+    FcList* recovered;
+    FcList* resolveErrors;   /* `resolveAll`: the errors of the resolver (FcError*), which then does not end the analysis; NULL: none */
+    bool resolveAll;
     FcList* filesSeen;       /* (the list of `fileSeen`) */
     const void* modelRoot;   /* (model/modelconverter.c) the JSON of the model being converted: where a wrong value stands */
     void* modelResources;    /* (model/command.c) the model files of the model resources converted so far */
@@ -1934,6 +1941,7 @@ FIRE_ERROR(E3223, PARSER, "'frozen' stands in front of an array type - '{*}*' is
 FIRE_ERROR(E3224, PARSER, "'frozen' stands in front of an array type: 'frozen {*} xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }'")
 FIRE_ERROR(E3225, PARSER, "A frozen array gets its elements when it is made, not its length: 'frozen {*} {*}[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen {*}[] x')")
 FIRE_ERROR(E3226, PARSER, "A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]')")
+FIRE_ERROR(E3227, PARSER, "Something is missing at the end of the line{*}")
 FIRE_ERROR(E3219, PARSER, "A declaration cannot stand behind 'catch': write 'var x = catch F()'")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
@@ -5649,6 +5657,8 @@ typedef struct FcParser {
     bool untilSingle;
     bool suppressShortLambda;
     bool inDoBody;
+    int begun;                   /* (recover) the first token of the innermost statement or member being parsed */
+    bool endNoted;               /* (recover) the end of the program inside a block is noted */
     FcList* braceArrayTokens;    /* token positions (intptr_t) */
     FcCleanup* cleanups;
     int cleanupCount, cleanupCap;
@@ -5659,6 +5669,7 @@ typedef struct FcParser {
     const FcToken* stmtListStart;
     FcList* pendingStmts;
     int patternTemps;
+    bool recover;                /* an error ends the statement or the member it is in, not the program (FcCtx.recovered; the parser of a source, not that of a format string) */
     int mapSource;               /* the source for the keys of `map!T x`: sourceIndex, also in a format string */
 } FcParser;
 typedef struct FcPattern { FcIsOfExpr* e; const FcToken* tok; bool done; } FcPattern;
@@ -6903,13 +6914,46 @@ static void FlattenInto(FcCtx* c, FcList* program, FcList* result) {
 static FcList* FlattenNamespaceWrappers(FcCtx* c, FcList* program) { FcList* r = fcListNew(c); FlattenInto(c, program, r); return r; }
 
 /* ParseMultiple: a ParseException of a source without a file of its own gets the name of the source */
-typedef struct FcMultiState { FcProcessed** sources; int count; FcTokens* tokenLists; FcList* unitDecls; FcList* combined; } FcMultiState;
+typedef struct FcMultiState { FcProcessed** sources; int count; FcTokens* tokenLists; FcList* unitDecls; FcList* combined; FcList* parsed; } FcMultiState;
 
+/* (FcCtx.recovered) the tokens of a source with an error in a token - a string still open - : the rest of its line is left out, then the whole line */
+static FcTokens LexRecovering(FcCtx* c, FcMultiState* m, int i) {
+    FcProcessed* src = m->sources[i];
+    uint16_t* text = (uint16_t*)fcAlloc(c, ((size_t)src->length + 1) * sizeof *text);
+    FcTokens volatile tokens;
+    volatile bool done = false;
+    volatile int round, lastLine = 0;
+    if (src->length) memcpy(text, src->source, (size_t)src->length * sizeof *text);
+    memset((void*)&tokens, 0, sizeof tokens);
+    for (round = 0; round < 100 && !done; round++) {
+        FC_TRY(c) {
+            *(FcTokens*)&tokens = fcTokenizeHeap(c, text, src->length);
+            done = true;
+        } FC_CATCH(c) {
+            int line = 1, at = 0, k;
+            FcError e = c->err;
+            if (e.kind != FC_ERR_LEX || round == 99) fcRethrow(c);
+            while (at < src->length && line < e.line) if (text[at++] == '\n') line++;
+            k = at;
+            if (e.line != lastLine) {
+                FcRecovered* r = (FcRecovered*)fcAlloc(c, sizeof *r);
+                r->error = e; r->error.source = r->source = i;
+                r->names = fcListNew(c); r->memberFrom = r->memberTo = 0;
+                fcListAdd(c, c->recovered, r);
+                if (e.column > 1) k += e.column - 1;
+                while (k > at && (k >= src->length || (k < src->length && text[k] == '\n'))) k--;
+            }
+            lastLine = e.line;
+            for (; k < src->length && text[k] != '\n'; k++) text[k] = ' ';
+        } FC_END_TRY;
+    }
+    return *(FcTokens*)&tokens;
+}
 static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
     FC_TRY(c) {
         FcList* decls;
         int k;
-        m->tokenLists[i] = fcTokenizeHeap(c, m->sources[i]->source, m->sources[i]->length);   /* (freed when the source is parsed) */
+        m->tokenLists[i] = c->recovered && i > 0 ? LexRecovering(c, m, i) : fcTokenizeHeap(c, m->sources[i]->source, m->sources[i]->length);   /* (freed when the source is parsed) */
         decls = FindUnitDecls(c, m->tokenLists[i], i);
         for (k = 0; k < decls->count; k++) {
             FcUnitDeclAt* at = (FcUnitDeclAt*)fcAlloc(c, sizeof *at);
@@ -6924,10 +6968,31 @@ static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
         fcRethrow(c);
     } FC_END_TRY;
 }
+/* Does the source parse as it stands? (FcCtx.recovered: only one that does not is read going on behind its errors.) What the attempt noted on the way is taken back. */
+static bool ParsesAsItStands(FcCtx* c, FcMultiState* m, int i) {
+    volatile bool ok = true;
+    int diags = c->diags ? c->diags->count : 0, declared = c->declared ? c->declared->count : 0;
+    FC_TRY(c) {
+        m->parsed = ParseProgram(ForSource(c, m->tokenLists[i], m->sources[i], i));
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PARSE) fcRethrow(c);
+        ok = false;
+    } FC_END_TRY;
+    if (ok) return true;
+    if (c->diags) c->diags->count = diags;
+    if (c->declared) c->declared->count = declared;
+    return false;
+}
 static void fcMultiParse(FcCtx* c, FcMultiState* m, int i) {
     FC_TRY(c) {
-        FcList* stmts = ParseProgram(ForSource(c, m->tokenLists[i], m->sources[i], i));
+        FcList* stmts;
         int k;
+        if (c->recovered != NULL && i > 0 && ParsesAsItStands(c, m, i)) stmts = m->parsed;
+        else {
+            FcParser* p = ForSource(c, m->tokenLists[i], m->sources[i], i);
+            p->recover = c->recovered != NULL && i > 0;
+            stmts = ParseProgram(p);
+        }
         for (k = 0; k < stmts->count; k++) if (((FcStmt*)stmts->items[k])->kind != SK_UnitDeclStmt) fcListAdd(c, m->combined, stmts->items[k]);
         ParseMapClasses(c, m->combined, i, m->sources[i]->name);
     } FC_CATCH(c) {
@@ -7030,15 +7095,146 @@ static bool NextLooksLikeGlobalHandler(FcParser* p) {
     return PeekAt(p, 1)->type == TT_Terminate || (PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "threads") && BlockAfterParens(p, 2));
 }
 
+/* ---- going on after an error (the editor: FcCtx.recovered) ----
+ * `forge serve` reads a text while it is typed: what is wrong in one statement must not hide what is wrong in the others. Only a source that did not parse
+ * is read this way, once more (ParsesAsItStands); a build stops at the first error. What is left out is a whole statement or a whole member; where a `}` is missing, the
+ * columns say it - a member, a class or a `}` that stands further left than the block began. */
+static int LineStartColumn(FcParser* p, int at) { while (at > 0 && !p->tokens[at].newlineBefore) at--; return p->tokens[at].column; }
+static FcRecovered* RecoverNote(FcParser* p, const FcError* e, int from, int to) {
+    FcCtx* c = p->ctx;
+    FcRecovered* r = (FcRecovered*)fcAlloc(c, sizeof *r);
+    int k;
+    r->error = *e;
+    r->error.source = p->sourceIndex;
+    if (p->fileName && !r->error.file) r->error.file = p->fileName;
+    r->source = p->sourceIndex;
+    r->names = fcListNew(c);
+    r->memberFrom = r->memberTo = 0;
+    for (k = from; k < to; k++) {   /* (what was declared there: the program goes without it) */
+        const FcToken* t = &p->tokens[k];
+        const FcToken* b = k > from ? &p->tokens[k - 1] : NULL;
+        if (t->type != TT_Identifier) continue;
+        if (b == NULL || t->newlineBefore) { if (p->tokens[k + 1].type == TT_Assign || (p->tokens[k + 1].type == TT_LParen && p->bracketDepth == 0)) fcListAdd(c, r->names, (void*)t->lexeme); continue; }
+        if (b->type == TT_Identifier || IsTypeKeyword(b->type) || b->type == TT_Gt || b->type == TT_RBracket || b->type == TT_Var || b->type == TT_Comma || b->type == TT_LParen || b->type == TT_Interface || b->type == TT_Enum || b->type == TT_Func || b->type == TT_Actor)
+            fcListAdd(c, r->names, (void*)t->lexeme);
+    }
+    fcListAdd(c, c->recovered, r);
+    return r;
+}
+static bool StartsMember(FcTokenType t) {
+    return t == TT_Public || t == TT_Private || t == TT_Protected || t == TT_Static || t == TT_Override || t == TT_Class || t == TT_Interface || t == TT_Enum || t == TT_Namespace || t == TT_Construct
+        || t == TT_Destruct || t == TT_Actor;
+}
+/* The end of the program inside a block, or a token that lies outside of it by its column: the `}` of the block that began at the token `open` is missing. It is
+ * noted (once for the end of the program) and the block ends here. */
+static bool BraceMissing(FcParser* p, int open, int begun, const char* message) {
+    const FcToken* t = Peek(p);
+    FcError e;
+    int column;
+    if (!p->recover) return false;
+    if (t->type != TT_Eof) {
+        if (!t->newlineBefore) return false;
+        column = LineStartColumn(p, open);   /* (the `{` may stand on a continuation line, further right than the statement) */
+        if (begun < open && LineStartColumn(p, begun) < column) column = LineStartColumn(p, begun);
+        if (t->column > column || (t->column == column && (t->type == TT_RBrace || !StartsMember(t->type)))) return false;
+        if (t->type != TT_RBrace && !StartsMember(t->type)) return false;
+    }
+    memset(&e, 0, sizeof e);
+    e.kind = FC_ERR_PARSE; e.message = message; e.line = p->tokens[open].line; e.column = p->tokens[open].column;
+    if (t->type != TT_Eof || !p->endNoted) RecoverNote(p, &e, open, open);
+    if (t->type == TT_Eof) p->endNoted = true;
+    return true;
+}
+/* past what began at `start` and went wrong at `at`: to the next line that is no continuation (not further right than the first), a `;` or the `}` around it */
+static void RecoverSkip(FcParser* p, int start, int at) {
+    int k, level = 0, column = LineStartColumn(p, start);
+    for (k = start; k < p->count - 1; k++) {
+        const FcToken* t = &p->tokens[k];
+        if (k > start && level == 0) {
+            if (t->type == TT_RBrace) break;
+            if (k >= at && t->newlineBefore && (t->column <= column || StartsMember(t->type))) break;
+        }
+        if (level > 0 && k > at && t->newlineBefore && t->column <= column && (t->column < column || StartsMember(t->type)) && t->type != TT_RBrace) break;   /* (a `}` is missing in it) */
+        if (t->type == TT_LBrace) level++;
+        else if (t->type == TT_RBrace && level > 0) level--;
+        else if (t->type == TT_Semicolon && level == 0 && k >= at) { k++; break; }
+    }
+    p->pos = k;
+}
+/* What is missing at the end of a line is found at the first token of the next one (`int y = 3 +`, `var x = `): it is said where it is missing. */
+static void RecoverPlace(FcParser* p, FcError* e, int start, int at) {
+    const FcToken* t = &p->tokens[at];
+    const FcToken* before = at > start ? &p->tokens[at - 1] : NULL;
+    if (before == NULL || (!t->newlineBefore && t->type != TT_Eof) || before->line >= t->line || e->line != t->line || e->column != t->column) return;
+    e->line = before->line; e->column = before->column + before->length;
+    {   /* (the hint about a keyword speaks of the token of the next line) */
+        const char* hint = KeywordHint(p, e->message, t);
+        size_t n = strlen(hint), all = strlen(e->message);
+        if (n > 0 && n < all && streq(e->message + all - n, hint)) e->message = fcStrN(p->ctx, e->message, all - n);
+    }
+    if (fcStartsWith(e->message, "Unexpected token '"))
+        e->message = t->type == TT_Eof ? "Something is missing at the end of the line" : S(p, "Something is missing at the end of the line: the next one begins with '%s'", t->lexeme);
+}
+/* ParseStatement (or `member`: ParseClassMember), going on after an error; NULL: there was one and nothing is left */
+static void* ParseRecovering(FcParser* p, void* (*parse)(FcParser*)) {
+    FcCtx* c = p->ctx;
+    FcParser* saved;
+    void* volatile result = NULL;
+    int lists[5];
+    if (!p->recover) return parse(p);
+    saved = (FcParser*)fcAlloc(c, sizeof *saved);
+    *saved = *p;
+    p->begun = p->pos;
+    lists[0] = p->withVarStack->count; lists[1] = p->captureUses->count; lists[2] = p->pendingStmts->count; lists[3] = p->patterns->count; lists[4] = p->usingNamespaces->count;
+    FC_TRY(c) {
+        result = parse(p);
+        p->begun = saved->begun;
+    } FC_CATCH(c) {
+        FcError e = c->err;
+        int at = p->pos, patternTemps = p->patternTemps, withCounter = p->withCounter, switchCounter = p->switchCounter;
+        bool endNoted = p->endNoted;
+        if (e.kind != FC_ERR_PARSE) fcRethrow(c);
+        pRunCleanupsTo(p, saved->cleanupCount);
+        *p = *saved;
+        p->endNoted = endNoted; p->patternTemps = patternTemps; p->withCounter = withCounter; p->switchCounter = switchCounter;
+        p->withVarStack->count = lists[0]; p->captureUses->count = lists[1]; p->pendingStmts->count = lists[2]; p->patterns->count = lists[3]; p->usingNamespaces->count = lists[4];
+        RecoverSkip(p, saved->pos, at);
+        if (p->pos == saved->pos && !Check(p, TT_Eof)) Advance(p);
+        p->bracketDepth = saved->bracketDepth;
+        RecoverPlace(p, &e, saved->pos, at);
+        RecoverNote(p, &e, saved->pos, p->pos);
+        result = NULL;
+    } FC_END_TRY;
+    return result;
+}
+static void* StatementToParse(FcParser* p) { return ParseStatement(p); }
+static void* MemberToParse(FcParser* p) { return ParseClassMember(p); }
+/* ParseClassMember with its errors noted, and where the member lies noted with them */
+static FcList* ParseMemberRecovering(FcParser* p) {
+    int before, line, i;
+    FcList* m;
+    if (!p->recover) return ParseClassMember(p);
+    before = p->ctx->recovered->count; line = Peek(p)->line;
+    m = (FcList*)ParseRecovering(p, MemberToParse);
+    for (i = before; i < p->ctx->recovered->count; i++) {
+        FcRecovered* r = (FcRecovered*)p->ctx->recovered->items[i];
+        if (r->memberFrom == 0) { r->memberFrom = line; r->memberTo = p->pos > 0 ? Previous(p)->line : line; }
+    }
+    return m ? m : L(p);
+}
+/* the `}` of a body whose `{` is the token `open` */
+static void ExpectClosing(FcParser* p, int open, int begun, const char* message) { if (BraceMissing(p, open, begun, message)) return; Expect(p, TT_RBrace, message); }
+
 static FcList* ParseProgram(FcParser* p) {
     FcList* statements = L(p);
+    FcStmt* one;
     int i, k;
     while (!Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
         if (TryParseWarn(p)) continue;
         if (Check(p, TT_Catch) && NextLooksLikeGlobalHandler(p)) LA(p, statements, ParseGlobalHandlerDecl(p));
         else if (IsUnitDeclStart(p)) LA(p, statements, ParseUnitDecl(p));
-        else LA(p, statements, ParseStatement(p));
+        else if ((one = (FcStmt*)ParseRecovering(p, StatementToParse)) != NULL) LA(p, statements, one);
     }
     for (i = 0; i < p->enumDecls->count; i++) {
         FcList* helper = EnumHelperClass(p, (FcEnumDecl*)p->enumDecls->items[i]);
@@ -7422,23 +7618,24 @@ static FcStmt* ParseCatchStmt(FcParser* p) {
 }
 
 static FcBlockStmt* ParseBlock(FcParser* p) {
-    int line = Peek(p)->line;
+    int line = Peek(p)->line, open = p->pos, begun = p->begun;
     FcList* statements = L(p);
     Expect(p, TT_LBrace, "Expected '{'");
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
+        if (BraceMissing(p, open, begun, "Expected '}' at the end of the block")) return mkBlock(p, line, statements);
         if (CatchBlockAhead(p)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
         if (TryParseWarn(p)) continue;
         p->stmtListStart = Peek(p);
         {
-            FcStmt* s = ParseStatement(p);
+            FcStmt* s = (FcStmt*)ParseRecovering(p, StatementToParse);
             int k;
             for (k = 0; k < p->pendingStmts->count; k++) LA(p, statements, p->pendingStmts->items[k]);
             p->pendingStmts->count = 0;
-            LA(p, statements, s);
+            if (s) LA(p, statements, s);
         }
     }
-    Expect(p, TT_RBrace, "Expected '}' at the end of the block");
+    ExpectClosing(p, open, begun, "Expected '}' at the end of the block");
     return mkBlock(p, line, statements);
 }
 
@@ -9368,6 +9565,8 @@ static void SpecializationAccess(FcList* members) {
 }
 
 static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen) {
+    int open, begun = p->begun;
+    bool unclosed = false;
     int line = Peek(p)->line;
     const char* name;
     FcList* typeParamNames;
@@ -9393,6 +9592,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen) {
     }
     typeParams = ParseWhereClauses(p, typeParamNames, line);
     Expect(p, TT_LBrace, "Expected '{' after the class head");
+    open = p->pos - 1;
     savedClassName = p->currentClassName;
     savedClassIsGeneric = p->currentClassIsGeneric;
     p->currentClassName = QualifyDeclName(p, name);
@@ -9403,14 +9603,15 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen) {
         FcList* m;
         int i;
         if (TryParseWarn(p)) continue;
-        m = ParseClassMember(p);
+        if (BraceMissing(p, open, begun, "Expected '}' at the end of the class")) { unclosed = true; break; }
+        m = ParseMemberRecovering(p);
         for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
     }
     pPopCleanup(p);
     p->currentClassName = savedClassName;
     p->currentClassIsGeneric = savedClassIsGeneric;
     p->ownerTypeParams = NULL;
-    Expect(p, TT_RBrace, "Expected '}' at the end of the class");
+    if (!unclosed) ExpectClosing(p, open, begun, "Expected '}' at the end of the class");
     SpecializationAccess(members);
     return (FcStmt*)FC_NEW(C_, FcClassDecl, .h = {SK_ClassDecl, p->sourceIndex, line}, .name = QualifyDeclName(p, name), .baseRefs = baseRefs, .members = members,
         .typeParams = typeParams, .isActor = isActor, .isFrozen = isFrozen);
@@ -9534,7 +9735,7 @@ static void ParseExtensionMembers(FcParser* p, FcList* members) {
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         FcList* m;
         if (TryParseWarn(p)) continue;
-        m = ParseClassMember(p);
+        m = ParseMemberRecovering(p);
         for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
     }
 }
@@ -9626,17 +9827,20 @@ static FcStmt* ParseNamespaceDecl(FcParser* p) {
     const char* name;
     const char* savedNamespace;
     FcList* members = L(p);
+    FcStmt* one;
+    int open, begun = p->begun;
     Expect(p, TT_Namespace, "Expected 'namespace'");
     name = ParseDottedName(p, "Namespace-Namen");
     Expect(p, TT_LBrace, "Expected '{' after the namespace name");
+    open = p->pos - 1;
     savedNamespace = p->currentNamespace;
     p->currentNamespace = p->currentNamespace == NULL || (p->namespaceDepth == 0 && p->implicitNamespace != NULL) ? name : S(p, "%s.%s", p->currentNamespace, name);
     p->namespaceDepth++;
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (TryParseWarn(p)) continue;
-        LA(p, members, ParseStatement(p));
+        if ((one = (FcStmt*)ParseRecovering(p, StatementToParse)) != NULL) LA(p, members, one);
     }
-    Expect(p, TT_RBrace, "Expected '}' at the end of the namespace");
+    ExpectClosing(p, open, begun, "Expected '}' at the end of the namespace");
     p->namespaceDepth--;
     p->currentNamespace = savedNamespace;
     return (FcStmt*)FC_NEW(C_, FcNamespaceDecl, .h = {SK_NamespaceDecl, p->sourceIndex, line}, .name = name, .members = members);
@@ -14376,10 +14580,12 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     OrderStaticInits(r);
     if (r->errors->count > 0) {
         FcError* first = (FcError*)r->errors->items[0];
+        if (c->resolveAll) { c->resolveErrors = r->errors; goto all; }
         c->err = *first;
         c->err.list = r->errors;
         fcRethrow(c);
     }
+all:
     res = (FcResolveResult*)fcAlloc(c, sizeof *res);
     res->references = fcDictCopy(c, &r->refs);
     res->classes = fcDictCopy(c, &r->classes);
@@ -108937,6 +109143,7 @@ FIRE_ERROR(E3223, PARSER, "'frozen' stands in front of an array type - '{*}*' is
 FIRE_ERROR(E3224, PARSER, "'frozen' stands in front of an array type: 'frozen {*} xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }'")
 FIRE_ERROR(E3225, PARSER, "A frozen array gets its elements when it is made, not its length: 'frozen {*} {*}[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen {*}[] x')")
 FIRE_ERROR(E3226, PARSER, "A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]')")
+FIRE_ERROR(E3227, PARSER, "Something is missing at the end of the line{*}")
 FIRE_ERROR(E3219, PARSER, "A declaration cannot stand behind 'catch': write 'var x = catch F()'")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
@@ -120828,12 +121035,12 @@ static void svThreadStart(SvThread* t, void* (*fn)(void*), void* arg) { pthread_
 typedef enum SvMemberKind { SM_FIELD, SM_METHOD, SM_PROPERTY, SM_CONSTRUCTOR } SvMemberKind;
 typedef enum SvAccess { SA_PUBLIC, SA_PROTECTED, SA_PRIVATE } SvAccess;
 typedef enum SvNsKind { SN_NAMESPACE, SN_CLASS, SN_INTERFACE, SN_ENUM } SvNsKind;
-typedef enum SvTypeKind { TK_UNKNOWN, TK_INSTANCE, TK_STATIC, TK_ENUM, TK_PRIMITIVE, TK_ARRAY, TK_NAMESPACE } SvTypeKind;
+typedef enum SvTypeKind { TK_UNKNOWN, TK_INSTANCE, TK_STATIC, TK_ENUM, TK_PRIMITIVE, TK_ARRAY, TK_NAMESPACE, TK_LAMBDA, TK_OPEN } SvTypeKind;
 
 typedef struct SvIndex SvIndex;
 typedef struct SvLang SvLang;
 
-typedef struct SvParam { const char* name; const char* type; const char* text; /* the type as written, for a signature: `ref int`, `List<int>` (NULL: `type`) */ } SvParam;
+typedef struct SvParam { const char* name; const char* type; const char* text; /* the type as written, for a signature: `ref int`, `List<int>` (NULL: `type`) */ const char* full; /* the whole type, with the brackets behind the name: `List<int>[]` (NULL: none) */ } SvParam;
 /* a type as it is written: `Dictionary<string, List<defined int[]>>`, `undefined lambda<ref int>` - a blank only between two words and behind a comma */
 static void svTypeToken(FcBuf* b, const FcToken* t) {
     char last = b->len > 0 ? b->p[b->len - 1] : 0;
@@ -120852,11 +121059,15 @@ typedef struct SvMember {
     const char* typeName;      /* NULL: none */
     bool typeIsArray;
     const char* typeText;      /* a lambda type as it is written, `undefined lambda<int>` (typeName: "lambda"); NULL: another type */
+    const char* fullType;      /* the whole type as it is written, with its arguments and the brackets behind the name (NULL: none) */
+    FcList* ownerParams;       /* const char*: the type parameters of the class as its declaration names them around this member (NULL: none) */
+    FcList* typeParams;        /* const char*: those of the method itself (NULL: none) */
     bool isStatic;
     SvAccess access;
     const char* signature;     /* NULL: none */
     FcList* paramNames;        /* const char* */
     FcList* paramTypes;        /* const char* or NULL */
+    FcList* paramFulls;        /* const char* or NULL: the whole types */
     const char* owner;
     SvIndex* source;
     int bodyStart, bodyEnd;
@@ -120872,22 +121083,28 @@ typedef struct SvClass {
     FcList* context;           /* const char* */
     SvIndex* source;
     FcList* baseNames;         /* const char* */
+    FcList* baseTexts;         /* const char*: the bases with their type arguments, as they are written */
+    FcList* typeParams;        /* const char* (NULL: none) */
     FcList* members;           /* SvMember* */
     FcList* bodyRanges;        /* SvRange* (token indexes in source) */
     int declLine;
     const char* preludeName;   /* NULL: in the document */
     bool isInterface;
+    bool isFrozen;
+    bool isExtended;           /* (while the body of a `class extends` is harvested) */
     bool isGenerated;
 } SvClass;
 
 typedef struct SvNsRange { const char* name; int start, end; } SvNsRange;
-typedef struct SvPending { const char* target; FcList* context; int bodyStart; } SvPending;
+typedef struct SvPending { const char* target; FcList* context; int bodyStart; FcList* typeParams; } SvPending;
 typedef struct SvFunc { int bodyStartTok, bodyStartOff, bodyEndOff, bodyEndTok; FcList* params; /* SvParam* */ int paramTok; /* the ( of the parameters, or the one parameter of `x => {` */ } SvFunc;
-typedef struct SvType { SvTypeKind kind; const char* name; bool viaThis; } SvType;
+/* `args`: SvType* - the type arguments of a class (NULL: not known), the parameters of a lambda; `of`: the element of an array, the result of a lambda.
+ * TK_OPEN: a type parameter (its name) while its argument is looked for. They live in the scratch of the request. */
+typedef struct SvType { SvTypeKind kind; const char* name; bool viaThis; FcList* args; const struct SvType* of; } SvType;
 typedef struct SvInclude { const char* path; int line; } SvInclude;
 
-static const SvType svUnknown = { TK_UNKNOWN, NULL, false };
-static SvType svT(SvTypeKind k, const char* name) { SvType t; t.kind = k; t.name = name; t.viaThis = false; return t; }
+static const SvType svUnknown = { TK_UNKNOWN, NULL, false, NULL, NULL };
+static SvType svT(SvTypeKind k, const char* name) { SvType t; t.kind = k; t.name = name; t.viaThis = false; t.args = NULL; t.of = NULL; return t; }
 
 struct SvIndex {
     FcCtx* c;                  /* own arena (malloc'd context) */
@@ -120907,7 +121124,9 @@ struct SvIndex {
     int* lineStarts;
     int nLines;
     FcDict namespaces;         /* set */
-    FcList* usings;            /* const char* */
+    FcList* usings;            /* const char*; the `#using`s and the namespaces of the imported libraries and packages */
+    const char* implicitNs;    /* the namespace of a library or a package around what its source declares outside every `namespace` (NULL: none) */
+    FcList* ownerParams;       /* (while a body is harvested) the type parameters of its declaration */
     FcList* nsRanges;          /* SvNsRange* */
     FcList* classSpans;        /* SvNsRange* (key, start, end offsets) */
     FcList* nsStack;           /* SvNsRange* (name, endIdx) */
@@ -120933,6 +121152,8 @@ struct SvLang {
     FcDict importedPreludes;   /* key -> SvIndex* (NULL value: none) */
     FcDict importKeys;         /* lower-case name -> FcList* (NULL: no extension) */
     FcDict projFiles;          /* lower-case path -> SvProjFile* */
+    const struct SvFile* around;   /* (while an index is built) the files around it: the namespaces of their libraries */
+    int naround;
     FcList* retired;           /* SvIndex* of files of the project replaced while documents still use them */
 };
 
@@ -121013,7 +121234,9 @@ static SvIndex* svIndexNew(SvLang* S, const uint16_t* src, int len) {
     FcCtx* c = svNewCtx();
     SvIndex* x = (SvIndex*)fcAlloc(c, sizeof *x);
     uint16_t* copy = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(len + 1));
+    uint16_t* volatile lexed = copy;
     volatile bool ok = false;
+    volatile int at, lastLine = 0;
     x->c = c;
     x->lang = S;
     if (len) memcpy(copy, src, sizeof(uint16_t) * (size_t)len);
@@ -121033,15 +121256,31 @@ static SvIndex* svIndexNew(SvLang* S, const uint16_t* src, int len) {
     x->pending = fcListNew(c);
     x->uses = fcListNew(c);
     svComputeLineStarts(x);
-    /* new Lexer(source).Tokenize(); a LexException: no tokens */
-    FC_TRY(c) {
-        FcTokens ts = fcTokenize(c, copy, len);
-        x->tok = ts.items;
-        x->ntok = ts.count;
-        ok = true;
-    } FC_CATCH(c) {
-        ok = false;
-    } FC_END_TRY;
+    /* A text the lexer refuses - a quote that is still open while it is typed - keeps its index: the line of the error is read up to the place, then without it */
+    for (at = 0; at < 24 && !ok; at++) {
+        volatile int line = 0, column = 0;
+        FC_TRY(c) {
+            FcTokens ts = fcTokenize(c, lexed, len);
+            x->tok = ts.items;
+            x->ntok = ts.count;
+            ok = true;
+        } FC_CATCH(c) {
+            line = c->err.line; column = c->err.column;
+        } FC_END_TRY;
+        if (!ok) {
+            int from, k;
+            if (line < 1 || line > x->nLines) break;
+            from = x->lineStarts[line - 1];
+            if (lexed == copy) {
+                uint16_t* other = (uint16_t*)fcAlloc(c, sizeof(uint16_t) * (size_t)(len + 1));
+                memcpy(other, copy, sizeof(uint16_t) * (size_t)(len + 1));
+                lexed = other;
+            }
+            if (line != lastLine && column > 1) from += column - 1;
+            lastLine = line;
+            for (k = from; k < len && lexed[k] != '\n' && lexed[k] != '\r'; k++) lexed[k] = ' ';
+        }
+    }
     if (!ok) { x->tok = NULL; x->ntok = 0; }
     return x;
 }
@@ -121189,7 +121428,7 @@ static FcList* svFindImportNames(FcCtx* c, const uint16_t* s, int n) {
 }
 
 /* ---- harvest ---- */
-static const char* svCurrentNamespace(SvIndex* x) { return x->nsStack->count > 0 ? ((SvNsRange*)x->nsStack->items[x->nsStack->count - 1])->name : ""; }
+static const char* svCurrentNamespace(SvIndex* x) { return x->nsStack->count > 0 ? ((SvNsRange*)x->nsStack->items[x->nsStack->count - 1])->name : x->implicitNs ? x->implicitNs : ""; }
 static const char* svQualify(SvIndex* x, const char* simple) { const char* ns = svCurrentNamespace(x); return ns[0] ? fcFmt(x->c, "%s.%s", ns, simple) : simple; }
 static FcList* svCurrentContext(SvIndex* x) {
     const char* ns = svCurrentNamespace(x);
@@ -121220,7 +121459,7 @@ static int svHarvestNamespace(SvIndex* x, int i) {
     j++;
     while (j + 1 < x->ntok && SVTY(x, j) == TT_Dot && SVTY(x, j + 1) == TT_Identifier) { name = fcFmt(x->c, "%s.%s", name, SVT(x, j + 1)->lexeme); j += 2; }
     if (j >= x->ntok || SVTY(x, j) != TT_LBrace) return i + 1;
-    full = svQualify(x, name);
+    full = x->nsStack->count > 0 ? svQualify(x, name) : name;   /* (a `namespace` a library writes is not inside its implicit one) */
     end = svMatchBrace(x, j);
     r = (SvNsRange*)fcAlloc(x->c, sizeof *r); r->name = full; r->start = 0; r->end = end;
     fcListAdd(x->c, x->nsStack, r);
@@ -121245,6 +121484,7 @@ static SvClass* svClassNew(SvIndex* x, const char* name, int declLine) {
     k->simpleName = dot ? dot + 1 : name;
     k->context = fcListNew(x->c);
     k->baseNames = fcListNew(x->c);
+    k->baseTexts = fcListNew(x->c);
     k->members = fcListNew(x->c);
     k->bodyRanges = fcListNew(x->c);
     k->source = x;
@@ -121259,11 +121499,12 @@ static SvMember* svMemberNew(SvIndex* x, const char* name, SvMemberKind kind, in
     m->access = SA_PUBLIC;
     m->paramNames = fcListNew(x->c);
     m->paramTypes = fcListNew(x->c);
+    m->paramFulls = fcListNew(x->c);
     m->bodyStart = m->bodyEnd = -1;
     m->owner = "";
     return m;
 }
-static void svAddMember(SvIndex* x, SvClass* info, SvMember* m) { m->owner = info->name; m->source = x; fcListAdd(x->c, info->members, m); }
+static void svAddMember(SvIndex* x, SvClass* info, SvMember* m) { m->owner = info->name; m->source = x; m->ownerParams = x->ownerParams; fcListAdd(x->c, info->members, m); }
 
 static int svSkipAngleBrackets(SvIndex* x, int lt) {
     int depth = 0, j;
@@ -121276,6 +121517,33 @@ static int svSkipAngleBrackets(SvIndex* x, int lt) {
     return lt + 1;
 }
 
+/* the tokens [from, to) as the text of a type */
+static const char* svTypeTextOf(SvIndex* x, int from, int to) {
+    FcBuf b = {0};
+    int k;
+    fcBufStr(&b, "");
+    for (k = from; k < to; k++) svTypeToken(&b, SVT(x, k));
+    return fcBufDone(x->c, &b);
+}
+/* the names in `<T, out U>` at `lt` (NULL: no angle brackets there) */
+static FcList* svTypeParamsAt(SvIndex* x, int lt) {
+    FcList* r;
+    const char* name = NULL;
+    int level = 0, k;
+    if (lt >= x->ntok || SVTY(x, lt) != TT_Lt) return NULL;
+    r = fcListNew(x->c);
+    for (k = lt; k < x->ntok; k++) {
+        FcTokenType t = SVTY(x, k);
+        if (t == TT_Lt) level++;
+        else if (t == TT_Gt) { if (--level == 0) break; }
+        else if (t == TT_Comma && level == 1) { fcListAdd(x->c, r, (void*)(name ? name : "")); name = NULL; }
+        else if (t == TT_LBrace || t == TT_LParen || t == TT_Eof) return NULL;
+        else if (level == 1 && (t == TT_Identifier || svIsTypeKeyword(t))) name = SVT(x, k)->lexeme;
+    }
+    fcListAdd(x->c, r, (void*)(name ? name : ""));
+    return r;
+}
+
 static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info);
 static FcList* svReadParamList(SvIndex* x, int paren, int* afterParen);
 static int svCountParams(SvIndex* x, int paren);
@@ -121284,12 +121552,13 @@ static int svFindBodyBrace(SvIndex* x, int afterParen);
 static int svHarvestClassExtension(SvIndex* x, int i) {
     const char* target;
     SvPending* p;
+    FcList* typeParams = NULL;
     if (i >= x->ntok) return i;
     if (SVTY(x, i) == TT_KwString || SVTY(x, i) == TT_KwChar || SVTY(x, i) == TT_KwInt || SVTY(x, i) == TT_KwFloat || SVTY(x, i) == TT_KwBool) {
         const char* cls = fcFmt(x->c, "$%s", SVT(x, i)->lexeme);
         i++;
         if (i >= x->ntok || SVTY(x, i) != TT_LBrace) return i;
-        p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = cls; p->context = svCurrentContext(x); p->bodyStart = i;
+        p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = cls; p->context = svCurrentContext(x); p->bodyStart = i; p->typeParams = NULL;
         fcListAdd(x->c, x->pending, p);
         return svMatchBrace(x, i) + 1;
     }
@@ -121297,10 +121566,15 @@ static int svHarvestClassExtension(SvIndex* x, int i) {
     target = SVT(x, i)->lexeme;
     i++;
     while (i + 1 < x->ntok && SVTY(x, i) == TT_Dot && SVTY(x, i + 1) == TT_Identifier) { target = fcFmt(x->c, "%s.%s", target, SVT(x, i + 1)->lexeme); i += 2; }
-    if (i + 2 < x->ntok && SVTY(x, i) == TT_LBracket && SVTY(x, i + 1) == TT_RBracket) { target = "$array"; i += 2; }   /* (`class extends T[]`) */
-    else if (i < x->ntok && SVTY(x, i) == TT_Lt) i = svSkipAngleBrackets(x, i);                                         /* (`class extends List<T>`, `IEnumerable<T>`) */
+    if (i + 2 < x->ntok && SVTY(x, i) == TT_LBracket && SVTY(x, i + 1) == TT_RBracket) {
+        typeParams = fcListNew(x->c);
+        fcListAdd(x->c, typeParams, (void*)target);
+        target = "$array";
+        i += 2;
+    }   /* (`class extends T[]`) */
+    else if (i < x->ntok && SVTY(x, i) == TT_Lt) { typeParams = svTypeParamsAt(x, i); i = svSkipAngleBrackets(x, i); }   /* (`class extends List<T>`, `IEnumerable<T>`) */
     if (i >= x->ntok || SVTY(x, i) != TT_LBrace) return i;
-    p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = target; p->context = svCurrentContext(x); p->bodyStart = i;
+    p = (SvPending*)fcAlloc(x->c, sizeof *p); p->target = target; p->context = svCurrentContext(x); p->bodyStart = i; p->typeParams = typeParams;
     fcListAdd(x->c, x->pending, p);
     return svMatchBrace(x, i) + 1;
 }
@@ -121308,6 +121582,8 @@ static int svHarvestClassExtension(SvIndex* x, int i) {
 static int svHarvestClass(SvIndex* x, int i, bool isInterface) {
     const char* className;
     SvClass* info;
+    FcList* typeParams;
+    int after;
     i++;
     if (!isInterface && i < x->ntok && SVTY(x, i) == TT_Extends) return svHarvestClassExtension(x, i + 1);
     if (i >= x->ntok || SVTY(x, i) != TT_Identifier) return i;
@@ -121317,15 +121593,25 @@ static int svHarvestClass(SvIndex* x, int i, bool isInterface) {
     if (!info) { info = svClassNew(x, className, SVT(x, i)->line); info->context = svCurrentContext(x); }
     info->declLine = SVT(x, i)->line;
     info->isInterface = isInterface;
+    info->isFrozen = SVTY(x, i - 1) == TT_Identifier;
     i++;
+    typeParams = svTypeParamsAt(x, i);
+    if (typeParams || !info->typeParams) info->typeParams = typeParams;
     if (i < x->ntok && SVTY(x, i) == TT_Lt) i = svSkipAngleBrackets(x, i);
     if (i < x->ntok && SVTY(x, i) == TT_Colon) {
         i++;
         while (i < x->ntok && SVTY(x, i) != TT_LBrace && !(SVTY(x, i) == TT_Identifier && streq(SVT(x, i)->lexeme, "where")) && SVTY(x, i) != TT_Eof) {
+            if (SVTY(x, i) == TT_Lt) { i = svSkipAngleBrackets(x, i); continue; }   /* (`List<Dog>`: `Dog` is no base) */
             if (SVTY(x, i) == TT_Identifier) {
                 const char* baseName = SVT(x, i)->lexeme;
+                int textStart = i;
                 while (i + 2 < x->ntok && SVTY(x, i + 1) == TT_Dot && SVTY(x, i + 2) == TT_Identifier) { baseName = fcFmt(x->c, "%s.%s", baseName, SVT(x, i + 2)->lexeme); i += 2; }
-                if (!fcListHasStr(info->baseNames, baseName)) fcListAdd(x->c, info->baseNames, (void*)baseName);
+                if (!fcListHasStr(info->baseNames, baseName)) {
+                    int end = i + 1;
+                    if (end < x->ntok && SVTY(x, end) == TT_Lt) end = svSkipAngleBrackets(x, end);
+                    fcListAdd(x->c, info->baseNames, (void*)baseName);
+                    fcListAdd(x->c, info->baseTexts, (void*)svTypeTextOf(x, textStart, end));
+                }
             }
             i++;
         }
@@ -121333,7 +121619,10 @@ static int svHarvestClass(SvIndex* x, int i, bool isInterface) {
     while (i < x->ntok && SVTY(x, i) != TT_LBrace && SVTY(x, i) != TT_Eof) i++;
     fcDictPut(&x->classes, className, info);
     if (i >= x->ntok || SVTY(x, i) != TT_LBrace) return i;
-    return svHarvestMembersBody(x, i, info);
+    x->ownerParams = typeParams;
+    after = svHarvestMembersBody(x, i, info);
+    x->ownerParams = NULL;
+    return after;
 }
 
 static int svSkipBrackets(SvIndex* x, int open, int end) {
@@ -121446,6 +121735,7 @@ static void svSetParams(SvIndex* x, SvMember* m, FcList* parms, bool names) {
     for (i = 0; i < parms->count; i++) {
         SvParam* p = (SvParam*)parms->items[i];
         fcListAdd(x->c, m->paramTypes, (void*)p->type);
+        fcListAdd(x->c, m->paramFulls, (void*)p->full);
         if (names) fcListAdd(x->c, m->paramNames, (void*)p->name);
     }
 }
@@ -121467,12 +121757,15 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
     int start = i, nameAt, nameIdx, afterName;
     const char* typeName;
     const char* typeText = NULL;
+    const char* fullType;
+    FcList* typeParams;
     const char* name;
     bool returnsArray, isArray;
     SvMember* m;
     if (SVTY(x, i) == TT_Readonly) i++;
     if (i >= bodyEnd) return bodyEnd;
     nameAt = svReadTypeThenName(x, i, bodyEnd, &typeName, &returnsArray);
+    fullType = nameAt >= 0 ? svTypeTextOf(x, i > 0 && SVTY(x, i - 1) == TT_Undefined && strcmp(SVT(x, i)->lexeme, "lambda") == 0 ? i - 1 : i, nameAt) : NULL;   /* (`undefined lambda<int>`: it gives nothing) */
     if (nameAt >= 0 && typeName && !strcmp(typeName, "lambda")) {
         FcBuf b = {0};
         int k;
@@ -121486,6 +121779,7 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
     name = SVT(x, i)->lexeme;
     nameIdx = i;
     afterName = i + 1;
+    typeParams = svTypeParamsAt(x, afterName);
     if (afterName < bodyEnd && SVTY(x, afterName) == TT_Lt) afterName = svSkipAngleBrackets(x, afterName);
     if (afterName < bodyEnd && SVTY(x, afterName) == TT_LParen) {
         int paramCount = svCountParams(x, afterName), afterParams, bodyOpen, bodyClose;
@@ -121494,6 +121788,7 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
         bodyClose = bodyOpen >= 0 && bodyOpen < bodyEnd ? svMatchBrace(x, bodyOpen) : -1;
         m = svMemberNew(x, name, SM_METHOD, paramCount, SVT(x, nameIdx)->line);
         m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
+        m->fullType = fullType; m->typeParams = typeParams;
         svSetParams(x, m, parms, true);
         m->bodyStart = bodyClose >= 0 ? bodyOpen : -1;
         m->bodyEnd = bodyClose;
@@ -121507,12 +121802,12 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
     }
     if (afterName < bodyEnd && SVTY(x, afterName) == TT_LBrace) {
         m = svMemberNew(x, name, SM_PROPERTY, 0, SVT(x, nameIdx)->line);
-        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = returnsArray; m->isStatic = isStatic; m->access = access; m->fullType = fullType;
         svAddMember(x, info, m);
         return svMatchBrace(x, afterName) + 1;
     }
     isArray = false;
-    while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket) {
+    while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket && !SVT(x, afterName)->newlineBefore) {   /* (on a line of its own: the attribute of the next member) */
         int close = afterName, depth = 0;
         isArray = true;
         for (; close < bodyEnd; close++) {
@@ -121528,23 +121823,25 @@ static int svHarvestMember(SvIndex* x, int i, int bodyEnd, SvClass* info, bool i
         }
         afterName = svExpressionEnd(x, afterName + 1, bodyEnd);
     }
+    if (!fullType && typeName) fullType = typeName;   /* (`x = new T()`) */
+    if (fullType && isArray && nameAt >= 0) fullType = fcFmt(x->c, "%s[]", fullType);
     if (typeText && isArray) typeText = fcFmt(x->c, "%s[]", typeText);
     m = svMemberNew(x, name, SM_FIELD, 0, SVT(x, nameIdx)->line);
-    m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
+    m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access; m->fullType = fullType;
     svAddMember(x, info, m);
     while (afterName + 1 < bodyEnd && SVTY(x, afterName) == TT_Comma && SVTY(x, afterName + 1) == TT_Identifier) {
         int more = afterName + 1;
         m = svMemberNew(x, SVT(x, more)->lexeme, SM_FIELD, 0, SVT(x, more)->line);
-        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access;
+        m->typeName = typeName; m->typeText = typeText; m->typeIsArray = isArray; m->isStatic = isStatic; m->access = access; m->fullType = fullType;
         svAddMember(x, info, m);
         afterName = more + 1;
-        while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket) afterName = svSkipBrackets(x, afterName, bodyEnd);
+        while (afterName < bodyEnd && SVTY(x, afterName) == TT_LBracket && !SVT(x, afterName)->newlineBefore) afterName = svSkipBrackets(x, afterName, bodyEnd);
         if (afterName < bodyEnd && SVTY(x, afterName) == TT_Assign) afterName = svExpressionEnd(x, afterName + 1, bodyEnd);
     }
     return afterName;
 }
 
-static int svHarvestOperatorMember(SvIndex* x, int i, int bodyEnd, SvClass* info) {
+static int svHarvestOperatorMember(SvIndex* x, int i, int bodyEnd, SvClass* info, const char* fullType) {
     int line = SVT(x, i)->line, paramCount, afterParams, bodyOpen, bodyClose;
     const char* symbol;
     FcList* parms;
@@ -121563,6 +121860,7 @@ static int svHarvestOperatorMember(SvIndex* x, int i, int bodyEnd, SvClass* info
     bodyOpen = svFindBodyBrace(x, afterParams);
     bodyClose = bodyOpen >= 0 && bodyOpen < bodyEnd ? svMatchBrace(x, bodyOpen) : -1;
     m = svMemberNew(x, fcFmt(x->c, "operator%s", symbol), SM_METHOD, paramCount, line);
+    m->fullType = fullType;
     svSetParams(x, m, parms, false);
     m->bodyStart = bodyClose >= 0 ? bodyOpen : -1;
     m->bodyEnd = bodyClose;
@@ -121584,7 +121882,7 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
     const char* className = info->simpleName;
     bool isStatic = false, explicitAccess = false;
     /* (SPEC 5.1 "Access": a member of a class without a modifier is private, a constructor public; the members of an interface are public) */
-    SvAccess defaultAccess = info->isInterface ? SA_PUBLIC : SA_PRIVATE;
+    SvAccess defaultAccess = info->isInterface || (info->isFrozen && !info->isExtended) ? SA_PUBLIC : SA_PRIVATE;
     SvAccess access = defaultAccess;
     rg->start = bodyStart; rg->end = bodyEnd;
     fcListAdd(x->c, info->bodyRanges, rg);
@@ -121617,7 +121915,13 @@ static int svHarvestMembersBody(SvIndex* x, int bodyStart, SvClass* info) {
         } else if (type == TT_Destruct) {
             i = svSkipToNextMemberAfterBody(x, i, bodyEnd);
         } else if (type == TT_Operator) {
-            i = svHarvestOperatorMember(x, i, bodyEnd, info);
+            {
+            /* (`List<T> operator[](int i)`: the type stands before it) */
+            int from = i;
+            while (from - 1 > bodyStart && !SVT(x, from)->newlineBefore && SVTY(x, from - 1) != TT_Semicolon && SVTY(x, from - 1) != TT_RBrace && SVTY(x, from - 1) != TT_LBrace
+                   && SVTY(x, from - 1) != TT_Public && SVTY(x, from - 1) != TT_Private && SVTY(x, from - 1) != TT_Protected && SVTY(x, from - 1) != TT_Override && SVTY(x, from - 1) != TT_Static) from--;
+            i = svHarvestOperatorMember(x, i, bodyEnd, info, from < i ? svTypeTextOf(x, from, i) : NULL);
+        }
         } else if (type == TT_Identifier || svIsTypeKeyword(type) || type == TT_Readonly) {
             i = svHarvestMember(x, i, bodyEnd, info, isStatic, access);
         } else {
@@ -121666,6 +121970,12 @@ static void svHarvest(SvIndex* x) {
             case TT_Class: case TT_Actor: i = svHarvestClass(x, i, false); break;
             case TT_Interface: i = svHarvestClass(x, i, true); break;
             case TT_Enum: i = svHarvestEnum(x, i); break;
+            case TT_Identifier:   /* (`frozen Point {`, `frozen Pair<A, B> {`) */
+                if (svLex(x, i, "frozen") && i + 2 < x->ntok && SVTY(x, i + 1) == TT_Identifier && !SVT(x, i + 1)->newlineBefore
+                    && (SVTY(x, i + 2) == TT_LBrace || SVTY(x, i + 2) == TT_Colon || (SVTY(x, i + 2) == TT_Lt && svTypeParamsAt(x, i + 2)
+                        && (SVTY(x, svSkipAngleBrackets(x, i + 2)) == TT_LBrace || SVTY(x, svSkipAngleBrackets(x, i + 2)) == TT_Colon)))) { i = svHarvestClass(x, i, false); break; }
+                i++;
+                break;
             default: i++; break;
         }
     }
@@ -121681,7 +121991,11 @@ static void svHarvest(SvIndex* x) {
         first = info->members->count;
         wasInterface = info->isInterface;
         info->isInterface = false;   /* (a method without a modifier is private there, as in a class) */
+        x->ownerParams = e->typeParams;
+        info->isExtended = true;
         svHarvestMembersBody(x, e->bodyStart, info);
+        x->ownerParams = NULL;
+        info->isExtended = false;
         info->isInterface = wasInterface;
         for (; first < info->members->count; first++) ((SvMember*)info->members->items[first])->extension = true;
     }
@@ -121711,6 +122025,13 @@ static void svFlushParam(SvIndex* x, FcToken** toks, int n, FcList* out) {
     for (k = 0; k < n; k++) if (toks[k]->type == TT_Identifier && strcmp(toks[k]->lexeme, "lambda") == 0) { lambdaAt = k; break; }
     p = (SvParam*)fcAlloc(x->c, sizeof *p);
     p->name = toks[nameIdx]->lexeme;
+    if (nameIdx > 0) {
+        FcBuf b = {0};
+        fcBufStr(&b, "");
+        for (k = 0; k < nameIdx; k++) svTypeToken(&b, toks[k]);
+        for (k = nameIdx + 1; k < n && toks[k]->type == TT_LBracket; k++) { while (k < n && toks[k]->type != TT_RBracket) k++; fcBufStr(&b, "[]"); }
+        p->full = fcBufDone(x->c, &b);
+    }
     if (lambdaAt >= 0 && lambdaAt < nameIdx) {
         FcBuf b = {0};
         fcBufStr(&b, "");
@@ -121771,8 +122092,10 @@ static FcList* svReadParamList(SvIndex* x, int paren, int* afterParen) {
 }
 
 /* ---- prelude, imports and the other files of the project ---- */
-static SvIndex* svBuildPrelude(SvLang* S, const uint16_t* src, int len, const char* preludeName) {
+static void svDeclareNamespace(SvIndex* x, const char* ns);
+static SvIndex* svBuildPrelude(SvLang* S, const uint16_t* src, int len, const char* preludeName, const char* ns) {
     SvIndex* x = svIndexNew(S, src, len);
+    if (ns) { x->implicitNs = fcStr(x->c, ns); svDeclareNamespace(x, x->implicitNs); }
     x->preludeName = fcStr(x->c, preludeName);
     svHarvest(x);
     FC_DICT_EACH(&x->classes, e) ((SvClass*)e->value)->preludeName = x->preludeName;
@@ -121783,16 +122106,18 @@ static SvIndex* svPreludeIndex(SvLang* S) {
     if (!S->prelude) {
         FcU16 text = {0};
         fcReadText(S->preludePath, &text);   /* (no prelude: an empty one) */
-        S->prelude = svBuildPrelude(S, text.p, text.len, "standard");
+        S->prelude = svBuildPrelude(S, text.p, text.len, "standard", NULL);
         fcU16Free(&text);
     }
     return S->prelude;
 }
 
 /* the prelude of an import key (`graphics`, `pkg:name`) - NULL: none */
-static bool svPreludeSourceOfImport(SvLang* S, const char* key, FcU16* out) {
+/* *ns: the namespace around what it declares (linker.c fcPreludeOf; NULL: a standard one) */
+static bool svPreludeSourceOfImport(SvLang* S, const char* key, FcU16* out, const char** ns) {
     FcPkgImport* pi = fcStartsWith(key, "pkg:") ? fcStoreFindKey(&S->pctx, &S->L->store, key) : fcStoreFindImport(&S->pctx, &S->L->store, key);
     if (!pi || !pi->prelude || !pi->prelude[0]) return false;
+    if (ns) *ns = pi->standard ? NULL : pi->name;
     return fcReadText(fcFmt(S->tmp, "%s/%s", pi->dir, pi->prelude), out);
 }
 
@@ -121800,8 +122125,9 @@ static SvIndex* svImportedPreludeIndex(SvLang* S, const char* key) {
     void* known;
     FcU16 text = {0};
     SvIndex* x = NULL;
+    const char* ns = NULL;
     if (fcDictTry(&S->importedPreludes, key, &known)) return (SvIndex*)known;
-    if (svPreludeSourceOfImport(S, key, &text)) x = svBuildPrelude(S, text.p, text.len, svLowerAscii(S->tmp, key));
+    if (svPreludeSourceOfImport(S, key, &text, &ns)) x = svBuildPrelude(S, text.p, text.len, svLowerAscii(S->tmp, key), ns);
     fcU16Free(&text);
     fcDictPut(&S->importedPreludes, fcStr(&S->pctx, key), x);
     return x;
@@ -121859,7 +122185,9 @@ static void svMergeInPrelude(SvIndex* x, SvIndex* prelude, bool ownOnly) {
                 existing->declLine = pc->declLine;
                 existing->preludeName = pc->preludeName;
                 existing->isInterface = pc->isInterface;
-                if (existing->baseNames->count == 0) for (i = 0; i < pc->baseNames->count; i++) fcListAdd(x->c, existing->baseNames, pc->baseNames->items[i]);
+                if (existing->baseNames->count == 0) for (i = 0; i < pc->baseNames->count; i++) { fcListAdd(x->c, existing->baseNames, pc->baseNames->items[i]); fcListAdd(x->c, existing->baseTexts, pc->baseTexts->items[i]); }
+                existing->typeParams = pc->typeParams;
+                existing->isFrozen = pc->isFrozen;
             }
             for (i = 0; i < pc->members->count; i++) if (!svHasMember(existing, pc->members->items[i])) fcListAdd(x->c, existing->members, pc->members->items[i]);
         } else fcDictPut(&x->classes, e->key, pc);
@@ -121883,18 +122211,21 @@ static void svCloneClassIfShared(SvIndex* x, SvClass** slot) {
     copy = (SvClass*)fcAlloc(x->c, sizeof *copy);
     *copy = *k;
     copy->baseNames = fcListCopy(x->c, k->baseNames);
+    copy->baseTexts = fcListCopy(x->c, k->baseTexts);
     copy->members = fcListCopy(x->c, k->members);
     copy->bodyRanges = fcListCopy(x->c, k->bodyRanges);
     *slot = copy;
 }
 
-typedef struct SvFile { const char* path; const uint16_t* text; int len; } SvFile;
+/* `import`, `ns`: of the library the file belongs to (NULL: a file of the project; a library without a namespace) */
+typedef struct SvFile { const char* path; const uint16_t* text; int len; const char* import; const char* ns; } SvFile;
 
-static SvIndex* svBuild(SvLang* S, const uint16_t* src, int len, FcList* extraImports, const SvFile* files, int nfiles);
+static SvIndex* svBuildIn(SvLang* S, const uint16_t* src, int len, FcList* extraImports, const SvFile* files, int nfiles, const char* implicitNs);
+#define svBuild(S, src, len, extraImports, files, nfiles) svBuildIn(S, src, len, extraImports, files, nfiles, NULL)
 
 /* IndexOfProjectFile: kept while its text does not change */
-static SvProjFile* svIndexOfProjectFile(SvLang* S, const char* path, const uint16_t* text, int len) {
-    const char* key = svLowerAscii(S->tmp, path);
+static SvProjFile* svIndexOfProjectFile(SvLang* S, const char* path, const uint16_t* text, int len, const char* ns) {
+    const char* key = fcFmt(S->tmp, "%s\x01%s", svLowerAscii(S->tmp, path), ns ? ns : "");
     SvProjFile* pf = (SvProjFile*)fcDictGet(&S->projFiles, key);
     uint64_t h = svHash(text, len);
     if (pf && pf->hash == h && pf->len == len && (len == 0 || memcmp(pf->text, text, sizeof(uint16_t) * (size_t)len) == 0)) return pf;
@@ -121912,7 +122243,7 @@ static SvProjFile* svIndexOfProjectFile(SvLang* S, const char* path, const uint1
     pf->text = (uint16_t*)malloc(sizeof(uint16_t) * (size_t)(len + 1));
     if (!pf->text) fbOutOfMemory();
     if (len) memcpy(pf->text, text, sizeof(uint16_t) * (size_t)len);
-    pf->index = svBuild(S, text, len, NULL, NULL, 0);
+    pf->index = svBuildIn(S, text, len, NULL, NULL, 0, ns);
     pf->index->filePath = fcStr(pf->index->c, path);
     pf->imports = svFindImportNames(pf->index->c, text, len);
     return pf;
@@ -121927,20 +122258,51 @@ static bool svStartsWithAscii(const uint16_t* s, int n, const char* prefix) {
 }
 
 /* Build(source, extraImports, projectFiles) */
-static SvIndex* svBuild(SvLang* S, const uint16_t* src, int len, FcList* extraImports, const SvFile* files, int nfiles) {
+/* the namespace an `#import` of this name brings: of a library of the project, else of an installed package that is none of the standard ones (NULL: none) */
+static const char* svNamespaceOfImport(SvLang* S, const char* name) {
+    FcList* keys;
+    FcPkgImport* pi;
+    int i;
+    for (i = 0; i < S->naround; i++) if (S->around[i].import && svEqIC(S->around[i].import, name)) return S->around[i].ns;
+    keys = svImportKeys(S, name);
+    if (!keys || keys->count == 0) return NULL;
+    for (i = 0; i < keys->count; i++) {
+        const char* key = (const char*)keys->items[i];
+        if (!fcStartsWith(key, "pkg:") || !svEqIC(key + 4, name)) continue;
+        pi = fcStoreFindKey(&S->pctx, &S->L->store, key);
+        return pi && !pi->standard && pi->prelude && pi->prelude[0] ? pi->name : NULL;
+    }
+    return NULL;
+}
+static void svDeclareNamespace(SvIndex* x, const char* ns) {
+    for (;;) {
+        const char* dot = strrchr(ns, '.');
+        fcSetAdd(&x->namespaces, ns);
+        if (!dot) break;
+        ns = fcStrN(x->c, ns, (size_t)(dot - ns));
+    }
+}
+
+static SvIndex* svBuildIn(SvLang* S, const uint16_t* src, int len, FcList* extraImports, const SvFile* files, int nfiles, const char* implicitNs) {
     SvIndex* x = svIndexNew(S, src, len);
     FcList* importNames;
     FcDict merged;
     FcDict seenNames;
     int f, i, k;
+    if (nfiles > 0) { S->around = files; S->naround = nfiles; }
     svFindUsings(x);
+    importNames = svFindImportNames(x->c, src, len);
+    for (i = 0; i < importNames->count; i++) {
+        const char* ns = svNamespaceOfImport(S, (const char*)importNames->items[i]);
+        if (ns && !fcListHasStr(x->usings, ns)) fcListAdd(x->c, x->usings, (void*)fcStr(x->c, ns));
+    }
+    if (implicitNs && implicitNs[0]) { x->implicitNs = fcStr(x->c, implicitNs); svDeclareNamespace(x, x->implicitNs); }
     svHarvest(x);
     if (svStartsWithAscii(src, len, svGeneratedHeader)) FC_DICT_EACH(&x->classes, e) ((SvClass*)e->value)->isGenerated = true;
     svHarvestIncludes(x);
-    importNames = svFindImportNames(x->c, src, len);
     if (extraImports) for (i = 0; i < extraImports->count; i++) fcListAdd(x->c, importNames, extraImports->items[i]);
     for (f = 0; f < nfiles; f++) {
-        SvProjFile* pf = svIndexOfProjectFile(S, files[f].path, files[f].text, files[f].len);
+        SvProjFile* pf = svIndexOfProjectFile(S, files[f].path, files[f].text, files[f].len, files[f].ns);
         svMergeInPrelude(x, pf->index, true);
         pf->index->refs++;
         fcListAdd(x->c, x->uses, pf->index);
@@ -121962,6 +122324,7 @@ static SvIndex* svBuild(SvLang* S, const uint16_t* src, int len, FcList* extraIm
             if (imp) svMergeInPrelude(x, imp, false);
         }
     }
+    if (nfiles > 0) { S->around = NULL; S->naround = 0; }
     return x;
 }
 
@@ -122073,6 +122436,7 @@ static FcList* svContextAt(SvIndex* x, int offset) {
     const char* ns = svNamespaceAt(x, offset);
     FcList* r;
     int i;
+    if (!ns) ns = x->implicitNs;
     if (!ns) return x->usings;
     r = fcListNew(x->lang->tmp);
     fcListAdd(x->lang->tmp, r, (void*)ns);
@@ -122443,144 +122807,339 @@ static int svFindTokenIndex(SvIndex* x, int offset) {
     return -1;
 }
 
-/* ---- chains `a.b(...).c[...]` ---- */
-typedef enum SvSegKind { SG_NAME, SG_CALL, SG_INDEX, SG_NEW } SvSegKind;
-typedef struct SvSeg { SvSegKind kind; const char* text; } SvSeg;
+/* ---- types ---- */
+static SvType* svBox(SvIndex* x, SvType t) { SvType* r = (SvType*)fcAlloc(x->lang->tmp, sizeof *r); *r = t; r->viaThis = false; return r; }
+static SvType svArrayOf(SvIndex* x, SvType e) { SvType t = svT(TK_ARRAY, e.name); t.of = svBox(x, e); return t; }
+static SvType svEvalExprRange(SvIndex* x, int startIdx, int endIdx, int depth, bool keepViaThis);
+static SvType svEval(SvIndex* x, int s, int e, int depth);
+static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth);
 
-static SvSeg* svSeg(FcCtx* t, SvSegKind k, const char* text) { SvSeg* s = (SvSeg*)fcAlloc(t, sizeof *s); s->kind = k; s->text = text; return s; }
+/* what stands for the type parameters: names (const char*) and types (SvType*) by place; `open`: the names whose argument is looked for (TK_OPEN) */
+typedef struct SvSub { FcList* names; FcList* types; FcList* open; } SvSub;
+static SvSub svNoSub(void) { SvSub s; s.names = s.types = s.open = NULL; return s; }
 
-static void svMergeQualifiedNew(SvIndex* x, FcList* segs, int* startIdx) {
-    FcCtx* t = x->lang->tmp;
-    int core, q;
-    bool hasIndex;
-    SvSeg* last;
-    FcBuf b = {0};
-    SvSeg* idx;
-    if (*startIdx <= 0 || SVTY(x, *startIdx - 1) != TT_New) return;
-    core = segs->count > 0 && ((SvSeg*)segs->items[segs->count - 1])->kind == SG_INDEX ? segs->count - 1 : segs->count;
-    if (core < 2) return;
-    for (q = 0; q < core - 1; q++) {
-        SvSeg* s = (SvSeg*)segs->items[q];
-        if (s->kind != SG_NAME || strcmp(s->text, "this") == 0 || strcmp(s->text, "base") == 0) return;
-    }
-    last = (SvSeg*)segs->items[core - 1];
-    hasIndex = core < segs->count;
-    if (last->kind != (hasIndex ? SG_NAME : SG_CALL)) return;
-    fcBufStr(&b, "");
-    for (q = 0; q < core; q++) { if (q) fcBufChar(&b, '.'); fcBufStr(&b, ((SvSeg*)segs->items[q])->text); }
-    idx = hasIndex ? (SvSeg*)segs->items[segs->count - 1] : NULL;
-    segs->count = 0;
-    fcListAdd(t, segs, svSeg(t, SG_NEW, fcBufDone(t, &b)));
-    if (idx) fcListAdd(t, segs, idx);
-    (*startIdx)--;
+typedef struct SvTypeText { SvIndex* x; const char* p; FcList* context; const SvSub* sub; int depth; } SvTypeText;
+static bool svTextWordChar(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || (unsigned char)c >= 0x80; }
+static const char* svTextWord(SvTypeText* r, bool take) {
+    const char* p = r->p;
+    const char* a;
+    while (*p == ' ') p++;
+    a = p;
+    while (svTextWordChar(*p)) p++;
+    if (take) r->p = p;
+    return p == a ? NULL : fcStrN(r->x->lang->tmp, a, (size_t)(p - a));
 }
+static bool svTextIs(SvTypeText* r, char c) { while (*r->p == ' ') r->p++; if (*r->p != c) return false; r->p++; return true; }
 
-static bool svTryParseChainBackward(SvIndex* x, int endIdx, FcList** segsOut, int* startIdx) {
-    FcCtx* t = x->lang->tmp;
-    FcList* rev = fcListNew(t);
-    int j = endIdx, i;
-    *segsOut = rev;
-    *startIdx = endIdx;
+static SvType svNamedType(SvIndex* x, const char* name, FcList* context) {
+    const char* key;
+    if (svIsPrimitiveName(name)) return svT(TK_PRIMITIVE, name);
+    if ((key = svResolveClassKey(x, name, context, true)) != NULL) return svT(TK_INSTANCE, key);
+    if ((key = svResolveEnumKey(x, name, context)) != NULL) return svT(TK_PRIMITIVE, key);
+    return svUnknown;
+}
+static SvType svReadType(SvTypeText* r);
+static FcList* svReadTypeArgs(SvTypeText* r) {
+    FcList* args = fcListNew(r->x->lang->tmp);
     for (;;) {
-        const FcToken* tk;
-        SvSeg* seg;
-        int segStart;
-        if (j < 0) return false;
-        tk = SVT(x, j);
-        if (tk->type == TT_RBracket) {
-            int open = svMatchBackward(x, j, TT_LBracket, TT_RBracket);
-            if (open < 0) return false;
-            fcListAdd(t, rev, svSeg(t, SG_INDEX, ""));
-            j = open - 1;
+        const char* before;
+        while (*r->p == ' ') r->p++;
+        if (*r->p == '>' || !*r->p) break;
+        before = r->p;
+        fcListAdd(r->x->lang->tmp, args, svBox(r->x, svReadType(r)));
+        if (svTextIs(r, ',')) continue;
+        if (r->p == before) r->p++;
+        while (*r->p && *r->p != ',' && *r->p != '>') r->p++;
+        if (!svTextIs(r, ',')) break;
+    }
+    svTextIs(r, '>');
+    return args;
+}
+/* a type as it is written (`defined List<Dog>`, `int[8][]`, `float:m`, `T lambda<int, T>`), the names looked up in `context` */
+static SvType svReadType(SvTypeText* r) {
+    static const char* const before[] = { "defined", "frozen", "generic", "ref", "out", "in", "take", "readonly", "params", "class" };
+    SvIndex* x = r->x;
+    SvType t = svUnknown;
+    const char* word;
+    bool none;   /* (`undefined lambda<...>`) */
+    int i;
+    if (++r->depth > 12) return svUnknown;
+    for (;;) {
+        SvTypeText ahead;
+        bool modifier = false;
+        word = svTextWord(r, false);
+        if (!word) break;
+        ahead = *r;
+        svTextWord(&ahead, true);
+        for (i = 0; i < (int)(sizeof before / sizeof before[0]); i++) if (strcmp(word, before[i]) == 0) modifier = true;
+        if (strcmp(word, "undefined") == 0) { const char* next = svTextWord(&ahead, false); modifier = next && strcmp(next, "lambda") != 0; }
+        else if (modifier) modifier = svTextWord(&ahead, false) != NULL;
+        if (!modifier) break;
+        svTextWord(r, true);
+    }
+    word = svTextWord(r, true);
+    none = word && strcmp(word, "undefined") == 0;
+    if (word) {
+        while (r->p[0] == '.' && svTextWordChar(r->p[1])) { r->p++; word = fcFmt(x->lang->tmp, "%s.%s", word, svTextWord(r, true)); }
+        if (r->sub && r->sub->names) for (i = 0; i < r->sub->names->count && i < r->sub->types->count; i++) if (strcmp((const char*)r->sub->names->items[i], word) == 0) { t = *(const SvType*)r->sub->types->items[i]; goto named; }
+        if (r->sub && r->sub->open && fcListHasStr(r->sub->open, word)) { t = svT(TK_OPEN, word); goto named; }
+        t = svNamedType(x, word, r->context);
+    named:
+        if (svTextIs(r, '<')) { FcList* args = svReadTypeArgs(r); if (t.kind == TK_INSTANCE) t.args = args; }
+    }
+    for (;;) {
+        while (*r->p == ' ') r->p++;
+        if (*r->p == '[') {
+            const char* q = r->p + 1;
+            bool digits = *q >= '0' && *q <= '9';
+            while (*q >= '0' && *q <= '9') q++;
+            if (*q != ']') break;
+            r->p = q + 1;
+            if (!digits) t = svArrayOf(x, t);
             continue;
         }
-        if (tk->type == TT_RParen) {
-            int open = svMatchBackward(x, j, TT_LParen, TT_RParen), k;
-            bool isNew;
-            if (open < 0) return false;
-            k = open - 1;
-            if (k >= 0 && SVTY(x, k) == TT_Gt) {
-                int lt = k, depth = 0;
-                for (; lt >= 0; lt--) {
-                    if (SVTY(x, lt) == TT_Gt) depth++;
-                    else if (SVTY(x, lt) == TT_Lt && --depth == 0) break;
-                    else if (SVTY(x, lt) == TT_LParen || SVTY(x, lt) == TT_RParen) return false;
-                }
-                if (lt < 0) return false;
-                k = lt - 1;
+        if (*r->p == '*') { r->p++; t = svUnknown; continue; }
+        if (*r->p == ':') {   /* a unit */
+            r->p++;
+            for (;;) {
+                const char* unit = svTextWord(r, false);
+                if (unit && strcmp(unit, "lambda") == 0) break;
+                if (unit) { svTextWord(r, true); continue; }
+                if (*r->p == '/' || *r->p == '*' || *r->p == '^' || *r->p == '-') { r->p++; continue; }
+                break;
             }
-            if (k < 0 || SVTY(x, k) != TT_Identifier) return false;
-            isNew = k > 0 && SVTY(x, k - 1) == TT_New;
-            seg = svSeg(t, isNew ? SG_NEW : SG_CALL, SVT(x, k)->lexeme);
-            segStart = isNew ? k - 1 : k;
-        } else if (tk->type == TT_Identifier || tk->type == TT_This || tk->type == TT_Base
-                   || ((tk->type == TT_KwInt || tk->type == TT_KwFloat) && j + 1 < x->ntok && SVTY(x, j + 1) == TT_Dot)) {   /* (`int.Parse`) */
-            bool isNew = tk->type == TT_Identifier && j > 0 && SVTY(x, j - 1) == TT_New && !(j + 1 < x->ntok && SVTY(x, j + 1) == TT_Dot);
-            seg = svSeg(t, isNew ? SG_NEW : SG_NAME, tk->lexeme);
-            segStart = isNew ? j - 1 : j;
-        } else return false;
-        fcListAdd(t, rev, seg);
-        *startIdx = segStart;
-        if (seg->kind == SG_NEW) break;
-        if (segStart - 1 >= 0 && SVTY(x, segStart - 1) == TT_Dot) { j = segStart - 2; continue; }
+            continue;
+        }
+        word = svTextWord(r, false);
+        if (word && strcmp(word, "lambda") == 0) {
+            SvType l = svT(TK_LAMBDA, NULL);
+            svTextWord(r, true);
+            word = svTextWord(r, false);
+            if (word && strcmp(word, "lambda") != 0) svTextWord(r, true);   /* (`lambda expression<T>`, `lambda field<T>`) */
+            l.of = svBox(x, t);
+            if (none) { l.name = "undefined"; none = false; }
+            if (svTextIs(r, '<')) l.args = svReadTypeArgs(r);
+            t = l;
+            continue;
+        }
         break;
     }
-    for (i = 0; i < rev->count / 2; i++) { void* a = rev->items[i]; rev->items[i] = rev->items[rev->count - 1 - i]; rev->items[rev->count - 1 - i] = a; }
-    svMergeQualifiedNew(x, rev, startIdx);
-    return true;
+    r->depth--;
+    return t;
 }
-
-static int svFirstTokenOfChainEndingAt(SvIndex* x, int endIdx) {
-    FcList* segs;
-    int start;
-    return svTryParseChainBackward(x, endIdx, &segs, &start) ? start : endIdx;
+static SvType svTypeOfText(SvIndex* x, const char* text, FcList* context, const SvSub* sub) {
+    SvTypeText r;
+    if (!text) return svUnknown;
+    r.x = x; r.p = text; r.context = context; r.sub = sub; r.depth = 0;
+    return svReadType(&r);
 }
-
-static SvType svEvalExprRange(SvIndex* x, int startIdx, int endIdx, int depth, bool keepViaThis);
-static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth);
-static SvType svTypeOfMember(SvIndex* x, SvMember* m, int depth);
-static SvType svFromTypeName(SvIndex* x, const char* name, bool isArray, FcList* context);
-
 static SvType svFromTypeName(SvIndex* x, const char* name, bool isArray, FcList* context) {
-    const char* key;
-    if (!name) return svUnknown;
-    if (svIsPrimitiveName(name)) return svT(isArray ? TK_ARRAY : TK_PRIMITIVE, name);
-    if ((key = svResolveClassKey(x, name, context, true)) != NULL) return svT(isArray ? TK_ARRAY : TK_INSTANCE, key);
-    if ((key = svResolveEnumKey(x, name, context)) != NULL) return svT(isArray ? TK_ARRAY : TK_PRIMITIVE, key);
-    return svUnknown;
+    SvType t = svTypeOfText(x, name, context, NULL);
+    return isArray && t.kind != TK_UNKNOWN ? svArrayOf(x, t) : t;
+}
+/* the type as it is written in a program: `List<Person>`, `int[]` (for hover and the details of the completion) */
+static void svWriteType(FcBuf* b, SvType t, int depth) {
+    int i;
+    if (depth > 6) { fcBufStr(b, "any"); return; }
+    switch (t.kind) {
+        case TK_ARRAY: if (t.of) svWriteType(b, *t.of, depth + 1); else fcBufStr(b, t.name ? t.name : "any"); fcBufStr(b, "[]"); break;
+        case TK_LAMBDA:
+            if (t.of && t.of->kind != TK_UNKNOWN) svWriteType(b, *t.of, depth + 1); else fcBufStr(b, t.name ? t.name : "any");
+            fcBufStr(b, " lambda");
+            break;
+        case TK_UNKNOWN: fcBufStr(b, "any"); return;
+        default: fcBufStr(b, t.name ? t.name : "any"); break;
+    }
+    if (t.kind != TK_ARRAY && t.args && t.args->count > 0) {
+        fcBufChar(b, '<');
+        for (i = 0; i < t.args->count; i++) { if (i) fcBufStr(b, ", "); svWriteType(b, *(const SvType*)t.args->items[i], depth + 1); }
+        fcBufChar(b, '>');
+    }
+}
+static const char* svWrittenType(SvIndex* x, SvType t) { FcBuf b = {0}; fcBufStr(&b, ""); svWriteType(&b, t, 0); return fcBufDone(x->lang->tmp, &b); }
+
+/* the type arguments `t` has as its base (or itself) `owner`: `List<Dog>` as IEnumerable<T> -> `Dog`; NULL: not known */
+static FcList* svArgsAs(SvIndex* x, SvType t, const char* owner, int depth) {
+    SvClass* k;
+    SvSub sub;
+    int i;
+    if (!owner || depth > SV_MAX_DEPTH) return NULL;
+    if (t.kind == TK_ARRAY || (t.kind == TK_PRIMITIVE && t.name && strcmp(t.name, "string") == 0)) {   /* (an IReadOnlyList of its elements) */
+        FcList* one = fcListNew(x->lang->tmp);
+        fcListAdd(x->lang->tmp, one, t.kind == TK_ARRAY ? (t.of ? (void*)t.of : svBox(x, svUnknown)) : svBox(x, svT(TK_PRIMITIVE, "char")));
+        return one;
+    }
+    if ((t.kind != TK_INSTANCE && t.kind != TK_STATIC) || !t.name) return NULL;
+    if (strcmp(t.name, owner) == 0) return t.args;
+    k = svClassGet(x, t.name);
+    if (!k) return NULL;
+    sub = svNoSub();
+    if (k->typeParams && t.args) { sub.names = k->typeParams; sub.types = t.args; }
+    for (i = 0; i < k->baseTexts->count; i++) {
+        SvType base = svTypeOfText(x, (const char*)k->baseTexts->items[i], k->context, &sub);
+        FcList* r = base.kind == TK_INSTANCE ? svArgsAs(x, base, owner, depth + 1) : NULL;
+        if (r) return r;
+    }
+    return NULL;
 }
 
 /* predicates for svFirstMember */
-typedef struct SvNameKind { const char* name; int which; } SvNameKind;   /* which: 0 method, 1 field/property, 2 any of the name, 3 method with a lambda parameter at `arg` */
+typedef struct SvNameKind { const char* name; int which; int args; } SvNameKind;   /* which: 0 method, 1 field/property, 2 any of the name; args: a method that takes so many (-1: any) */
 static bool svPredName(const SvMember* m, const void* a) {
     const SvNameKind* nk = (const SvNameKind*)a;
     if (strcmp(m->name, nk->name) != 0) return false;
+    if (nk->args >= 0 && m->paramCount != nk->args) return false;
     if (nk->which == 0) return m->kind == SM_METHOD;
     if (nk->which == 1) return m->kind == SM_FIELD || m->kind == SM_PROPERTY;
     return true;
 }
 static SvMember* svFindMember(SvIndex* x, const char* cls, const char* name, int which) {
     SvNameKind nk;
-    nk.name = name; nk.which = which;
+    nk.name = name; nk.which = which; nk.args = -1;
     return svFirstMember(x, cls, svPredName, &nk);
 }
 
-static SvType svMemberType(SvIndex* x, SvType receiver, const char* name, bool isCall, int depth) {
+/* ---- calls: the arguments and what they say about the type parameters of the method ---- */
+typedef struct SvCall { int paren; int close; const char* typeArgs; } SvCall;   /* the tokens of `(` and `)`; `<A, B>` in front of it as written (NULL: none) */
+static int svCallArg(SvIndex* x, const SvCall* call, int index, int* end) {
+    int k = call->paren + 1, level = 0, at = 0, start = k;
+    for (; k <= call->close; k++) {
+        FcTokenType t = SVTY(x, k);
+        if (k == call->close || (t == TT_Comma && level == 0)) {
+            if (at == index) { *end = k - 1; return k > start ? start : -1; }
+            at++; start = k + 1;
+            continue;
+        }
+        if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) level++;
+        else if (t == TT_RParen || t == TT_RBracket || t == TT_RBrace) level--;
+        else if (t == TT_Lt && k > 0 && SVTY(x, k - 1) == TT_Identifier) { int after = svSkipAngleBrackets(x, k); if (after > k + 1 && after < call->close && SVTY(x, after) == TT_LParen) k = after - 1; }
+    }
+    return -1;
+}
+static int svCallArgCount(SvIndex* x, const SvCall* call) { int n = 0, e; while (n < 64 && svCallArg(x, call, n, &e) >= 0) n++; return n; }
+
+static void svUnify(SvIndex* x, SvType open, SvType with, FcDict* found, int depth) {
+    int i;
+    if (depth > SV_MAX_DEPTH || with.kind == TK_UNKNOWN) return;
+    switch (open.kind) {
+        case TK_OPEN: if (!fcDictHas(found, open.name)) fcDictAdd(found, open.name, svBox(x, with)); return;
+        case TK_ARRAY: if (with.kind == TK_ARRAY && open.of && with.of) svUnify(x, *open.of, *with.of, found, depth + 1); return;
+        case TK_LAMBDA:
+            if (with.kind != TK_LAMBDA) return;
+            if (open.of && with.of) svUnify(x, *open.of, *with.of, found, depth + 1);
+            if (open.args && with.args) for (i = 0; i < open.args->count && i < with.args->count; i++) svUnify(x, *(SvType*)open.args->items[i], *(SvType*)with.args->items[i], found, depth + 1);
+            return;
+        case TK_INSTANCE: {
+            FcList* given = open.args ? svArgsAs(x, with, open.name, 0) : NULL;
+            if (given) for (i = 0; i < open.args->count && i < given->count; i++) svUnify(x, *(SvType*)open.args->items[i], *(SvType*)given->items[i], found, depth + 1);
+            return;
+        }
+        default: return;
+    }
+}
+
+static SvType svInferReturnType(SvIndex* x, SvMember* m, int depth);
+static SvType svInferFieldType(SvIndex* x, SvMember* m, int depth);
+
+/* what the type parameters of the class around `m` stand for when it is reached through `receiver` */
+static SvSub svSubOf(SvIndex* x, SvType receiver, SvMember* m) {
+    SvSub sub = svNoSub();
+    FcList* given;
+    if (!m->ownerParams) return sub;
+    given = svArgsAs(x, receiver, m->owner && m->owner[0] == '$' ? "IReadOnlyList" : m->owner, 0);
+    if (given) { sub.names = m->ownerParams; sub.types = given; }
+    return sub;
+}
+/* the same with the type parameters of the method: what `<A, B>` or the arguments of the `call` in `x` say about them (NULL: none or not known) */
+static SvSub svSubOfCall(SvIndex* x, SvType receiver, SvMember* m, const SvCall* call, int depth) {
+    SvClass* owner = svClassGet(x, m->owner);
+    FcList* context = owner ? owner->context : NULL;
+    SvSub sub = svSubOf(x, receiver, m);
+    if (m->typeParams && m->typeParams->count > 0 && m->fullType) {
+        FcDict found;
+        SvSub all = sub;
+        int i, e;
+        fcDictInit(x->lang->tmp, &found, FC_KEY_STR);
+        all.names = sub.names ? fcListCopy(x->lang->tmp, sub.names) : fcListNew(x->lang->tmp);
+        all.types = sub.types ? fcListCopy(x->lang->tmp, sub.types) : fcListNew(x->lang->tmp);
+        while (all.types->count < all.names->count) fcListAdd(x->lang->tmp, all.types, svBox(x, svUnknown));
+        all.types->count = all.names->count;
+        if (call && call->typeArgs) {
+            SvTypeText r;
+            FcList* written;
+            r.x = x; r.p = call->typeArgs + 1; r.context = svContextAt(x, svTokenOffset(x, call->paren)); r.sub = NULL; r.depth = 0;
+            written = svReadTypeArgs(&r);
+            for (i = 0; i < written->count && i < m->typeParams->count; i++) fcDictPut(&found, m->typeParams->items[i], written->items[i]);
+        } else if (call) {
+            all.open = m->typeParams;
+            for (i = 0; i < m->paramFulls->count; i++) {
+                int s = svCallArg(x, call, i, &e);
+                if (s < 0) break;
+                if (m->paramFulls->items[i]) svUnify(x, svTypeOfText(x, (const char*)m->paramFulls->items[i], context, &all), svEval(x, s, e, depth + 1), &found, 0);
+            }
+            all.open = NULL;
+        }
+        for (i = 0; i < m->typeParams->count; i++) {
+            void* t = fcDictGet(&found, m->typeParams->items[i]);
+            fcListAdd(x->lang->tmp, all.names, m->typeParams->items[i]);
+            fcListAdd(x->lang->tmp, all.types, t ? t : svBox(x, svUnknown));
+        }
+        sub = all;
+    }
+    return sub;
+}
+/* the type of a member reached through `receiver`; `call`: the call of a method in `x`, NULL: none or not known */
+static SvType svTypeOfMemberIn(SvIndex* x, SvType receiver, SvMember* m, const SvCall* call, int depth) {
+    SvClass* owner;
+    SvType declared;
+    SvIndex* source;
+    SvSub sub;
+    FcList* context;
+    if (depth > SV_MAX_DEPTH) return svUnknown;
+    owner = svClassGet(x, m->owner);
+    context = owner ? owner->context : NULL;
+    sub = svSubOfCall(x, receiver, m, call, depth);
+    declared = svTypeOfText(x, m->fullType, context, &sub);
+    if (declared.kind != TK_UNKNOWN || m->fullType) return declared;
+    source = m->source ? m->source : x;
+    if (m->kind == SM_METHOD) return svInferReturnType(source, m, depth + 1);
+    if (m->kind == SM_FIELD) return svInferFieldType(source, m, depth + 1);
+    return svUnknown;
+}
+static SvType svTypeOfMember(SvIndex* x, SvMember* m, int depth) { return svTypeOfMemberIn(x, svUnknown, m, NULL, depth); }
+
+/* the method of a call: of the overloads the one with as many parameters as it has arguments goes first */
+static SvMember* svMethodOfCall(SvIndex* x, const char* cls, const char* name, const SvCall* call) {
+    SvMember* m;
+    if (call) {
+        SvNameKind nk;
+        nk.name = name; nk.which = 0; nk.args = svCallArgCount(x, call);
+        if ((m = svFirstMember(x, cls, svPredName, &nk)) != NULL) return m;
+    }
+    return svFindMember(x, cls, name, 0);
+}
+
+static SvType svMemberType(SvIndex* x, SvType receiver, const char* name, const SvCall* call, int depth) {
+    bool isCall = call != NULL;
     switch (receiver.kind) {
         case TK_INSTANCE: case TK_STATIC: {
             SvMember* m;
             /* (a class and a namespace of the same name - `class I18n` beside `namespace I18n { class CultureInfo }`: `I18n.CultureInfo` is the class
              * of the namespace, as the compiler reads such a chain (TryResolveStaticMemberAccess) and the type checker (InferMember)) */
             if (receiver.kind == TK_STATIC && !isCall && svDictKey(&x->namespaces, receiver.name) != NULL) {
-                SvType inNamespace = svMemberType(x, svT(TK_NAMESPACE, svDictKey(&x->namespaces, receiver.name)), name, false, depth);
+                SvType inNamespace = svMemberType(x, svT(TK_NAMESPACE, svDictKey(&x->namespaces, receiver.name)), name, NULL, depth);
                 if (inNamespace.kind != TK_UNKNOWN) return inNamespace;
             }
-            m = svFindMember(x, receiver.name, name, isCall ? 0 : 1);
-            return m ? svTypeOfMember(x, m, depth) : svUnknown;
+            m = isCall ? svMethodOfCall(x, receiver.name, name, call) : svFindMember(x, receiver.name, name, 1);
+            if (!m && isCall && (m = svFindMember(x, receiver.name, name, 1)) != NULL) {   /* (a field that holds a lambda) */
+                SvType held = svTypeOfMemberIn(x, receiver, m, NULL, depth);
+                return held.kind == TK_LAMBDA && held.of ? *held.of : svUnknown;
+            }
+            return m ? svTypeOfMemberIn(x, receiver, m, call, depth) : svUnknown;
         }
         case TK_ENUM: {
             FcList* members = (FcList*)fcDictGet(&x->enumMembers, receiver.name);
-            return members && fcListHasStr(members, name) ? svT(TK_PRIMITIVE, "int") : svUnknown;
+            return members && fcListHasStr(members, name) ? svT(TK_PRIMITIVE, receiver.name) : svUnknown;
         }
         case TK_NAMESPACE: {
             const char* full = fcFmt(x->lang->tmp, "%s.%s", receiver.name, name);
@@ -122594,142 +123153,406 @@ static SvType svMemberType(SvIndex* x, SvType receiver, const char* name, bool i
         case TK_PRIMITIVE: case TK_ARRAY: {
             int n, i;
             const SvBuiltin* b = svBuiltinsFor(receiver, &n);
+            if (strcmp(name, "length") == 0) name = "Length";   /* (both spellings are in use) */
             const char* ext;
-            for (i = 0; i < n; i++) if (strcmp(b[i].name, name) == 0 && b[i].isProperty == !isCall) return svBuiltinToType(x->lang->tmp, b[i].returnType);
+            for (i = 0; i < n; i++) if (strcmp(b[i].name, name) == 0 && b[i].isProperty == !isCall) {
+                SvType t = svBuiltinToType(x->lang->tmp, b[i].returnType);
+                return t.kind == TK_ARRAY ? svArrayOf(x, svT(TK_PRIMITIVE, t.name)) : t;
+            }
             for (i = 0; isCall && i < 2; i++) {
-                SvMember* m = (ext = svExtensionClassAt(receiver, i)) != NULL && fcDictHas(&x->classes, ext) ? svFindMember(x, ext, name, 0) : NULL;
-                if (m && (i == 0 || m->extension)) return svTypeOfMember(x, m, depth);
+                SvMember* m = (ext = svExtensionClassAt(receiver, i)) != NULL && fcDictHas(&x->classes, ext) ? svMethodOfCall(x, ext, name, call) : NULL;
+                if (m && (i == 0 || m->extension)) return svTypeOfMemberIn(x, receiver, m, call, depth);
             }
             return svUnknown;
         }
+        case TK_LAMBDA: return svUnknown;
         default: return svUnknown;
     }
 }
 
+/* what `container[i]` is */
 static SvType svElementType(SvIndex* x, SvType container, int depth) {
     switch (container.kind) {
-        case TK_ARRAY: return svFromTypeName(x, container.name, false, NULL);
+        case TK_ARRAY: return container.of ? *container.of : svFromTypeName(x, container.name, false, NULL);
         case TK_PRIMITIVE: if (container.name && strcmp(container.name, "string") == 0) return svT(TK_PRIMITIVE, "char"); return svUnknown;
         case TK_INSTANCE: {
             SvMember* m = svFindMember(x, container.name, "operator[]", 2);
-            return m ? svTypeOfMember(x, m, depth) : svUnknown;
+            FcList* args = svArgsAs(x, container, "Dictionary", 0);
+            if (args && args->count == 2) return *(const SvType*)args->items[1];
+            return m ? svTypeOfMemberIn(x, container, m, NULL, depth) : svUnknown;
         }
         default: return svUnknown;
     }
 }
+/* what a `foreach` over it gives */
+static SvType svIteratedType(SvIndex* x, SvType container, int depth) {
+    FcList* args;
+    if (container.kind == TK_ARRAY || container.kind == TK_PRIMITIVE) return svElementType(x, container, depth);
+    if (container.kind != TK_INSTANCE) return svUnknown;
+    args = svArgsAs(x, container, "IEnumerable", 0);
+    if (!args) args = svArgsAs(x, container, "IEnumerator", 0);
+    return args && args->count > 0 ? *(const SvType*)args->items[args->count - 1] : svUnknown;
+}
 
-static SvType svEvalChain(SvIndex* x, FcList* segs, int scopeOffset, int depth) {
-    SvType cur;
-    int next = 1, i;
-    SvSeg* root;
-    if (segs->count == 0 || depth > SV_MAX_DEPTH) return svUnknown;
-    root = (SvSeg*)segs->items[0];
-    switch (root->kind) {
-        case SG_NEW: {
-            FcList* context = svContextAt(x, scopeOffset);
-            cur = svFromTypeName(x, root->text, false, context);
-            if (segs->count > 1 && ((SvSeg*)segs->items[1])->kind == SG_INDEX) { cur = svFromTypeName(x, root->text, true, context); next = 2; }
+/* ---- expressions ---- */
+/* the end (exclusive) of the type that begins at the token i, -1: none begins there */
+static int svTypeEnd(SvIndex* x, int i, int limit) {
+    int j = i;
+    while (j + 1 < limit && !SVT(x, j + 1)->newlineBefore && (SVTY(x, j + 1) == TT_Identifier || svIsTypeKeyword(SVTY(x, j + 1))) && !svLex(x, j + 1, "lambda")
+           && (SVTY(x, j) == TT_Undefined || (SVTY(x, j) == TT_Identifier && (svLex(x, j, "defined") || svLex(x, j, "frozen") || svLex(x, j, "generic") || svLex(x, j, "ref"))))) j++;
+    if (j >= limit) return -1;
+    if (svIsTypeKeyword(SVTY(x, j)) || SVTY(x, j) == TT_Undefined) j++;
+    else if (SVTY(x, j) == TT_Identifier) {
+        j++;
+        while (j + 1 < limit && SVTY(x, j) == TT_Dot && SVTY(x, j + 1) == TT_Identifier) j += 2;
+    } else return -1;
+    if (j < limit && SVTY(x, j) == TT_Lt) { int after = svSkipAngleBrackets(x, j); if (after == j + 1) return -1; j = after; }
+    for (;;) {
+        if (j + 1 < limit && SVTY(x, j) == TT_LBracket && SVTY(x, j + 1) == TT_RBracket) { j += 2; continue; }
+        if (j + 2 < limit && SVTY(x, j) == TT_LBracket && SVTY(x, j + 1) == TT_IntLiteral && SVTY(x, j + 2) == TT_RBracket && svIsTypeKeyword(SVTY(x, j - 1))) { j += 3; continue; }
+        if (j + 1 < limit && SVTY(x, j) == TT_Colon && svIsTypeKeyword(SVTY(x, i)) && SVTY(x, j + 1) == TT_Identifier) { j = svSkipUnit(x, j + 1, limit); continue; }
+        if (j < limit && SVTY(x, j) == TT_Identifier && svLex(x, j, "lambda") && !SVT(x, j)->newlineBefore) {
+            j++;
+            if (j + 1 < limit && SVTY(x, j) == TT_Identifier && SVTY(x, j + 1) == TT_Lt) j++;
+            if (j < limit && SVTY(x, j) == TT_Lt) j = svSkipAngleBrackets(x, j);
+            continue;
+        }
+        break;
+    }
+    return j;
+}
+static SvType svTypeAtTokens(SvIndex* x, int from, int to) { return svTypeOfText(x, svTypeTextOf(x, from, to), svContextAt(x, svTokenOffset(x, from)), NULL); }
+
+/* `<` at k opens type arguments (`new Box<Dog>()`, `Parse<int>(s)`): the token behind the `>`; -1: a comparison */
+static int svTypeArgsEnd(SvIndex* x, int k, int limit) {
+    int after, q;
+    FcTokenType t;
+    if (k < 1 || SVTY(x, k) != TT_Lt || SVTY(x, k - 1) != TT_Identifier) return -1;
+    after = svSkipAngleBrackets(x, k);
+    if (after == k + 1 || after > limit) return -1;
+    for (q = k + 1; q < after - 1; q++) { t = SVTY(x, q); if (t == TT_And || t == TT_Or || t == TT_StringLiteral || t == TT_Assign || t == TT_Semicolon) return -1; }
+    if (after == limit) return after;
+    t = SVTY(x, after);
+    return t == TT_LParen || t == TT_LBracket || t == TT_Dot || t == TT_RParen || t == TT_Comma ? after : -1;
+}
+
+static SvType svLambdaType(SvIndex* x, int arrow, int e, int depth) {
+    SvType l = svT(TK_LAMBDA, NULL), body = svUnknown;
+    int start, i;
+    FcList* ps = svLambdaParamsBefore(x, arrow, &start);
+    if (arrow + 1 <= e) {
+        if (SVTY(x, arrow + 1) == TT_LBrace) {
+            SvMember m;
+            memset(&m, 0, sizeof m);
+            m.bodyStart = arrow + 1; m.bodyEnd = svMatchBrace(x, arrow + 1);
+            body = svInferReturnType(x, &m, depth + 1);
+        } else body = svEval(x, arrow + 1, e, depth + 1);
+    }
+    l.of = svBox(x, body);
+    if (ps) {
+        l.args = fcListNew(x->lang->tmp);
+        for (i = 0; i < ps->count; i++) fcListAdd(x->lang->tmp, l.args, svBox(x, svFromTypeName(x, ((SvParam*)ps->items[i])->full, false, svContextAt(x, svTokenOffset(x, arrow)))));
+    }
+    return l;
+}
+
+static bool svIsNumber(SvType t) { return t.kind == TK_PRIMITIVE && t.name && (strcmp(t.name, "int") == 0 || strcmp(t.name, "float") == 0 || strcmp(t.name, "byte") == 0 || strcmp(t.name, "word") == 0); }
+static SvType svBoolType(void) { return svT(TK_PRIMITIVE, "bool"); }
+
+/* a value and what follows it: `a.b(...).c[...]!T`; *next: the token behind it */
+static SvType svEvalPostfix(SvIndex* x, int s, int e, int depth, int* next) {
+    SvType cur = svUnknown;
+    int i = s, offset = svTokenOffset(x, s), close, after;
+    SvCall call;
+    *next = s;
+    if (s > e || depth > SV_MAX_DEPTH) return svUnknown;
+    switch (SVTY(x, s)) {
+        case TT_StringLiteral: case TT_InterpolatedStringLiteral: cur = svT(TK_PRIMITIVE, "string"); i = s + 1; break;
+        case TT_IntLiteral: cur = svT(TK_PRIMITIVE, "int"); i = s + 1; break;
+        case TT_FloatLiteral: cur = svT(TK_PRIMITIVE, "float"); i = s + 1; break;
+        case TT_CharLiteral: cur = svT(TK_PRIMITIVE, "char"); i = s + 1; break;
+        case TT_True: case TT_False: cur = svBoolType(); i = s + 1; break;
+        case TT_LParen:
+            close = svMatchForward(x, s, TT_LParen, TT_RParen);
+            if (close < 0 || close > e) return svUnknown;
+            cur = svEval(x, s + 1, close - 1, depth + 1);
+            i = close + 1;
+            break;
+        case TT_LBracket: {
+            SvCall list;
+            int es, ee, n;
+            close = svMatchForward(x, s, TT_LBracket, TT_RBracket);
+            if (close < 0 || close > e) return svUnknown;
+            list.paren = s; list.close = close; list.typeArgs = NULL;
+            for (n = 0; n < 8 && cur.kind == TK_UNKNOWN && (es = svCallArg(x, &list, n, &ee)) >= 0; n++) cur = svEval(x, es, ee, depth + 1);
+            cur = svArrayOf(x, cur);
+            i = close + 1;
             break;
         }
-        case SG_NAME:
-            if (strcmp(root->text, "this") == 0) {
-                const char* cls = svEnclosingClassAt(x, scopeOffset);
-                cur = cls ? svT(TK_INSTANCE, cls) : svUnknown;
-                cur.viaThis = cls != NULL;
-            } else if (strcmp(root->text, "base") == 0) {
-                const char* cls = svEnclosingClassAt(x, scopeOffset);
-                SvClass* info = svClassGet(x, cls);
-                const char* baseName = NULL;
-                if (info) {
-                    FcList* bases = svResolvedBases(x, info);
-                    int b;
-                    for (b = 0; b < bases->count; b++) if (!svClassGet(x, (const char*)bases->items[b])->isInterface) { baseName = (const char*)bases->items[b]; break; }
-                }
-                cur = baseName ? svT(TK_INSTANCE, baseName) : svUnknown;
-                cur.viaThis = baseName != NULL;
-            } else cur = svResolveName(x, root->text, scopeOffset, depth);
+        case TT_New:
+            after = svTypeEnd(x, s + 1, e + 1);
+            if (after < 0) return svUnknown;
+            /* (`new int[8]`: the brackets are the length) */
+            if (after > s + 4 && SVTY(x, after - 1) == TT_RBracket && SVTY(x, after - 2) == TT_IntLiteral && !(after <= e && SVTY(x, after) == TT_LBracket)) after -= 3;
+            cur = svTypeAtTokens(x, s + 1, after);
+            i = after;
+            if (i <= e && SVTY(x, i) == TT_LBracket) {
+                close = svMatchForward(x, i, TT_LBracket, TT_RBracket);
+                if (close < 0 || close > e) return svUnknown;
+                cur = svArrayOf(x, cur);
+                i = close + 1;
+            } else if (i <= e && SVTY(x, i) == TT_LParen) {
+                close = svMatchForward(x, i, TT_LParen, TT_RParen);
+                if (close < 0 || close > e) return svUnknown;
+                i = close + 1;
+            }
             break;
-        case SG_CALL: {
-            const char* cls = svEnclosingClassAt(x, scopeOffset);
-            SvMember* m = cls ? svFindMember(x, cls, root->text, 0) : NULL;
-            cur = m ? svTypeOfMember(x, m, depth) : svUnknown;
+        case TT_This: {
+            const char* cls = svEnclosingClassAt(x, offset);
+            SvClass* info = svClassGet(x, cls);
+            cur = cls ? svT(TK_INSTANCE, cls) : svUnknown;
+            cur.viaThis = cls != NULL;
+            (void)info;
+            i = s + 1;
+            break;
+        }
+        case TT_Base: {
+            SvClass* info = svClassGet(x, svEnclosingClassAt(x, offset));
+            int b;
+            for (b = 0; info && b < info->baseTexts->count && cur.kind == TK_UNKNOWN; b++) {
+                SvType base = svTypeOfText(x, (const char*)info->baseTexts->items[b], info->context, NULL);
+                SvClass* k = base.kind == TK_INSTANCE ? svClassGet(x, base.name) : NULL;
+                if (k && !k->isInterface) { cur = base; cur.viaThis = true; }
+            }
+            i = s + 1;
+            break;
+        }
+        case TT_KwInt: case TT_KwFloat: case TT_KwWord:   /* (`int.Parse`) */
+            cur = svResolveName(x, SVT(x, s)->lexeme, offset, depth + 1);
+            i = s + 1;
+            break;
+        case TT_Identifier: {
+            const char* name = SVT(x, s)->lexeme;
+            after = s + 1;
+            call.typeArgs = NULL;
+            if (after <= e && SVTY(x, after) == TT_Lt && (after = svTypeArgsEnd(x, s + 1, e + 1)) < 0) after = s + 1;
+            if (after > s + 1) call.typeArgs = svTypeTextOf(x, s + 1, after);
+            if (after <= e && SVTY(x, after) == TT_LParen && !SVT(x, after)->newlineBefore) {
+                const char* cls = svEnclosingClassAt(x, offset);
+                close = svMatchForward(x, after, TT_LParen, TT_RParen);
+                if (close < 0 || close > e) return svUnknown;
+                call.paren = after; call.close = close;
+                if (cls && svFindMember(x, cls, name, 0)) cur = svMemberType(x, svT(TK_INSTANCE, cls), name, &call, depth + 1);
+                else {
+                    SvType held = svResolveName(x, name, offset, depth + 1);
+                    cur = held.kind == TK_LAMBDA && held.of ? *held.of : svUnknown;
+                }
+                i = close + 1;
+            } else {
+                cur = svResolveName(x, name, offset, depth + 1);
+                if (call.typeArgs && cur.kind == TK_STATIC) {   /* (`Box<int>.Size`) */
+                    SvTypeText r;
+                    r.x = x; r.p = call.typeArgs + 1; r.context = svContextAt(x, offset); r.sub = NULL; r.depth = 0;
+                    cur.args = svReadTypeArgs(&r);
+                }
+                i = after;
+            }
             break;
         }
         default: return svUnknown;
     }
-    for (i = next; i < segs->count && cur.kind != TK_UNKNOWN; i++) {
-        SvSeg* s = (SvSeg*)segs->items[i];
-        switch (s->kind) {
-            case SG_NAME: cur = svMemberType(x, cur, s->text, false, depth); break;
-            case SG_CALL: cur = svMemberType(x, cur, s->text, true, depth); break;
-            case SG_INDEX: cur = svElementType(x, cur, depth); break;
-            default: cur = svUnknown; break;
+    while (i <= e) {
+        FcTokenType t = SVTY(x, i);
+        if ((t == TT_Dot || t == TT_QuestionDot || t == TT_QuestionQuestionDot) && i + 1 <= e && SVTY(x, i + 1) != TT_Eof && SVT(x, i + 1)->lexeme[0] && svTextWordChar(SVT(x, i + 1)->lexeme[0])) {
+            const char* name = SVT(x, i + 1)->lexeme;
+            after = i + 2;
+            call.typeArgs = NULL;
+            if (after <= e && SVTY(x, after) == TT_Lt) { int a = svTypeArgsEnd(x, after, e + 1); if (a > 0) { call.typeArgs = svTypeTextOf(x, after, a); after = a; } }
+            if (after <= e && SVTY(x, after) == TT_LParen && !SVT(x, after)->newlineBefore) {
+                close = svMatchForward(x, after, TT_LParen, TT_RParen);
+                if (close < 0 || close > e) return svUnknown;
+                call.paren = after; call.close = close;
+                cur = svMemberType(x, cur, name, &call, depth + 1);
+                i = close + 1;
+            } else { cur = svMemberType(x, cur, name, NULL, depth + 1); i = after; }
+            continue;
         }
+        if (t == TT_LBracket && !SVT(x, i)->newlineBefore) {
+            close = svMatchForward(x, i, TT_LBracket, TT_RBracket);
+            if (close < 0 || close > e) return svUnknown;
+            cur = svElementType(x, cur, depth + 1);
+            i = close + 1;
+            continue;
+        }
+        if (t == TT_LParen && !SVT(x, i)->newlineBefore) {
+            close = svMatchForward(x, i, TT_LParen, TT_RParen);
+            if (close < 0 || close > e) return svUnknown;
+            cur = cur.kind == TK_LAMBDA && cur.of ? *cur.of : svUnknown;
+            i = close + 1;
+            continue;
+        }
+        if ((t == TT_Bang || t == TT_Dollar) && i + 1 <= e) {
+            after = svTypeEnd(x, i + 1, e + 1);
+            if (after < 0) break;
+            cur = svTypeAtTokens(x, i + 1, after);
+            i = after;
+            continue;
+        }
+        if (t == TT_PlusPlus || t == TT_MinusMinus) { i++; continue; }
+        break;
     }
+    *next = i;
     return cur;
 }
 
-/* `catch expr`, `catch IOException expr` (SPEC 7.7): the type of expr, up to a `??` behind it. `at`: the token behind the `catch` */
-static SvType svEvalExprRangeCore(SvIndex* x, int startIdx, int endIdx, int depth);
-static SvType svEvalCatch(SvIndex* x, int at, int endIdx, int depth) {
-    int last = at, level = 0, k;
-    if (SVTY(x, at) == TT_Identifier) {
-        FcTokenType next;
-        while (last + 2 <= endIdx && SVTY(x, last + 1) == TT_Dot && SVTY(x, last + 2) == TT_Identifier) last += 2;
-        next = last < endIdx ? SVTY(x, last + 1) : TT_Eof;
-        if (next == TT_Identifier || next == TT_New || next == TT_This || next == TT_Base || next == TT_Catch || next == TT_Take || next == TT_Copy || next == TT_Flat || next == TT_IntLiteral
-            || next == TT_FloatLiteral || next == TT_StringLiteral || next == TT_InterpolatedStringLiteral || next == TT_CharLiteral || next == TT_True || next == TT_False
-            || ((next == TT_LParen || next == TT_LBracket) && svDerivesFrom(x, SVT(x, last)->lexeme, "Exception"))) at = last + 1;
-    }
-    for (k = at; k <= endIdx; k++) {
-        FcTokenType t = SVTY(x, k);
-        if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) level++;
-        else if (t == TT_RParen || t == TT_RBracket || t == TT_RBrace) level--;
-        else if (t == TT_QuestionQuestion && level == 0) { endIdx = k - 1; break; }
-    }
-    return svEvalExprRangeCore(x, at, endIdx, depth);
+/* `catch expr`, `catch IOException expr` (SPEC 7.7): the place of expr. `at`: the token behind the `catch` */
+static int svCatchValue(SvIndex* x, int at, int endIdx) {
+    int last = at;
+    FcTokenType next;
+    if (SVTY(x, at) != TT_Identifier) return at;
+    while (last + 2 <= endIdx && SVTY(x, last + 1) == TT_Dot && SVTY(x, last + 2) == TT_Identifier) last += 2;
+    next = last < endIdx ? SVTY(x, last + 1) : TT_Eof;
+    if (next == TT_Identifier || next == TT_New || next == TT_This || next == TT_Base || next == TT_Catch || next == TT_Take || next == TT_Copy || next == TT_Flat || next == TT_IntLiteral
+        || next == TT_FloatLiteral || next == TT_StringLiteral || next == TT_InterpolatedStringLiteral || next == TT_CharLiteral || next == TT_True || next == TT_False
+        || ((next == TT_LParen || next == TT_LBracket) && svDerivesFrom(x, SVT(x, last)->lexeme, "Exception"))) return last + 1;
+    return at;
 }
-static SvType svEvalExprRangeCore(SvIndex* x, int startIdx, int endIdx, int depth) {
-    FcList* segs;
-    int start;
-    if (depth > SV_MAX_DEPTH || startIdx < 0 || startIdx > endIdx || endIdx >= x->ntok) return svUnknown;
-    if (startIdx < endIdx && (SVTY(x, startIdx) == TT_Flat || SVTY(x, startIdx) == TT_Copy || SVTY(x, startIdx) == TT_Take)) return svEvalExprRangeCore(x, startIdx + 1, endIdx, depth + 1);
-    if (startIdx < endIdx && SVTY(x, startIdx) == TT_Catch) return svEvalCatch(x, startIdx + 1, endIdx, depth + 1);
-    /* (`try delete x`, `try take x`: whether it went) */
-    if (startIdx + 1 < endIdx && SVTY(x, startIdx) == TT_Try && (svLex(x, startIdx + 1, "delete") || SVTY(x, startIdx + 1) == TT_Take)) return svT(TK_PRIMITIVE, "bool");
-    if (startIdx == endIdx)
-        switch (SVTY(x, startIdx)) {
-            case TT_StringLiteral: case TT_InterpolatedStringLiteral: return svT(TK_PRIMITIVE, "string");
-            case TT_IntLiteral: return svT(TK_PRIMITIVE, "int");
-            case TT_FloatLiteral: return svT(TK_PRIMITIVE, "float");
-            case TT_CharLiteral: return svT(TK_PRIMITIVE, "char");
-            case TT_True: case TT_False: return svT(TK_PRIMITIVE, "bool");
-            default: break;
+
+/* how tightly the operator at k binds, 0: none (the lower, the later) */
+static int svOperatorLevel(SvIndex* x, int k) {
+    switch (SVTY(x, k)) {
+        case TT_Assign: case TT_PlusAssign: case TT_MinusAssign: case TT_StarAssign: case TT_SlashAssign: return 1;
+        case TT_With: return 2;
+        case TT_Question: return 3;
+        case TT_QuestionQuestion: return 4;
+        case TT_Or: return 5;
+        case TT_And: return 6;
+        case TT_Pipe: return 7;
+        case TT_Amp: return 8;
+        case TT_Eq: case TT_NotEq: return 9;
+        case TT_Lt: case TT_Gt: case TT_LtEq: case TT_GtEq: case TT_In: return 10;
+        case TT_Identifier: return svLex(x, k, "is") ? 10 : 0;
+        case TT_DotDot: return 11;
+        case TT_Plus: case TT_Minus: return 12;
+        case TT_Star: case TT_Slash: case TT_Percent: case TT_Hash: return 13;
+        case TT_Caret: return 14;
+        default: return 0;
+    }
+}
+static bool svEndsValue(FcTokenType t) {
+    return t == TT_Identifier || t == TT_RParen || t == TT_RBracket || t == TT_RBrace || t == TT_This || t == TT_Undefined || t == TT_True || t == TT_False || t == TT_IntLiteral
+        || t == TT_FloatLiteral || t == TT_CharLiteral || t == TT_StringLiteral || t == TT_InterpolatedStringLiteral || t == TT_Gt || svIsTypeKeyword(t);
+}
+
+static SvType svEval(SvIndex* x, int s, int e, int depth) {
+    int k, level = 0, op = -1, best = 99, next, arrow = -1;
+    SvType left, right;
+    if (depth > SV_MAX_DEPTH || s < 0 || s > e || e >= x->ntok) return svUnknown;
+    switch (SVTY(x, s)) {
+        case TT_Flat: case TT_Copy: case TT_Take: case TT_Identifier: {
+            bool map = SVTY(x, s) == TT_Identifier && svLex(x, s, "map"), copy = SVTY(x, s) == TT_Flat || SVTY(x, s) == TT_Copy;
+            if ((map || copy) && s + 2 <= e && (SVTY(x, s + 1) == TT_Bang || SVTY(x, s + 1) == TT_Dollar)) {   /* (`copy!List<Dog> x`, `map!Dto x`) */
+                int after = svTypeEnd(x, s + 2, e + 1);
+                if (after > 0 && (after <= e || !map)) return svTypeAtTokens(x, s + 2, after);
+            }
+            if (SVTY(x, s) != TT_Identifier) return s < e ? svEval(x, s + 1, e, depth + 1) : svUnknown;
+            if (s < e && (svLex(x, s, "await") || svLex(x, s, "trust")) && !SVT(x, s + 1)->newlineBefore && SVTY(x, s + 1) != TT_Dot && SVTY(x, s + 1) != TT_LParen) return svEval(x, s + 1, e, depth + 1);
+            break;
         }
-    if (!svTryParseChainBackward(x, endIdx, &segs, &start) || start != startIdx) return svUnknown;
-    return svEvalChain(x, segs, svTokenOffset(x, startIdx), depth);
+        case TT_Catch: {
+            int at = svCatchValue(x, s + 1, e);
+            return svEval(x, at, e, depth + 1);
+        }
+        case TT_Try: if (s < e && (svLex(x, s + 1, "delete") || SVTY(x, s + 1) == TT_Take)) return svBoolType(); break;   /* (whether it went) */
+        default: break;
+    }
+    for (k = s; k <= e; k++) {
+        FcTokenType t = SVTY(x, k);
+        int l;
+        if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) { level++; continue; }
+        if (t == TT_RParen || t == TT_RBracket || t == TT_RBrace) { level--; continue; }
+        if (level != 0) continue;
+        if (t == TT_Arrow) { arrow = k; break; }
+        if (t == TT_Lt && (next = svTypeArgsEnd(x, k, e + 1)) > 0) { k = next - 1; continue; }
+        if (t == TT_New || ((t == TT_Bang || t == TT_Dollar) && k > s && svEndsValue(SVTY(x, k - 1)))) { next = svTypeEnd(x, k + 1, e + 1); if (next > k + 1) k = next - 1; continue; }
+        l = svOperatorLevel(x, k);
+        if (l == 0 || k == s || !svEndsValue(SVTY(x, k - 1))) continue;
+        if (l < best || (l == best && l >= 5)) { best = l; op = k; }
+    }
+    if (arrow >= 0) return svLambdaType(x, arrow, e, depth);
+    if (op < 0) {
+        if (SVTY(x, s) == TT_Bang) return svBoolType();
+        if (SVTY(x, s) == TT_Minus || SVTY(x, s) == TT_Tilde || SVTY(x, s) == TT_PlusPlus || SVTY(x, s) == TT_MinusMinus) return svEval(x, s + 1, e, depth + 1);
+        left = svEvalPostfix(x, s, e, depth, &next);
+        return next == e + 1 ? left : svUnknown;
+    }
+    switch (best) {
+        case 1: return svEval(x, op + 1, e, depth + 1);
+        case 2: return svEval(x, s, op - 1, depth + 1);
+        case 3: {
+            int colon = -1, q = 0;
+            for (k = op + 1, level = 0; k <= e; k++) {
+                FcTokenType t = SVTY(x, k);
+                if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) level++;
+                else if (t == TT_RParen || t == TT_RBracket || t == TT_RBrace) level--;
+                else if (level == 0 && t == TT_Question) q++;
+                else if (level == 0 && t == TT_Colon) { if (q == 0) { colon = k; break; } q--; }
+            }
+            if (colon < 0) return svUnknown;
+            left = svEval(x, op + 1, colon - 1, depth + 1);
+            right = svEval(x, colon + 1, e, depth + 1);
+            if (left.kind == TK_UNKNOWN) return right;
+            if (left.kind == TK_INSTANCE && right.kind == TK_INSTANCE && left.name != right.name && svDerivesFrom(x, left.name, right.name)) return right;   /* (the base of the two) */
+            return left;
+        }
+        case 4:
+            left = svEval(x, s, op - 1, depth + 1);
+            return left.kind != TK_UNKNOWN ? left : svEval(x, op + 1, e, depth + 1);
+        case 5: case 6: case 9: case 10: return svBoolType();
+        case 11: return svUnknown;
+        default: {
+            const char* name = NULL;
+            left = svEval(x, s, op - 1, depth + 1);
+            if (left.kind == TK_INSTANCE) {
+                SvMember* m;
+                name = fcFmt(x->lang->tmp, "operator%s", SVT(x, op)->lexeme);
+                m = svFindMember(x, left.name, name, 0);
+                if (m) return svTypeOfMemberIn(x, left, m, NULL, depth + 1);
+            }
+            right = svEval(x, op + 1, e, depth + 1);
+            if (SVTY(x, op) == TT_Plus && ((left.kind == TK_PRIMITIVE && left.name && strcmp(left.name, "string") == 0) || (right.kind == TK_PRIMITIVE && right.name && strcmp(right.name, "string") == 0))) return svT(TK_PRIMITIVE, "string");
+            if (right.kind == TK_INSTANCE) return right;
+            if (svIsNumber(left) && svIsNumber(right) && strcmp(right.name, "float") == 0) return right;
+            return svIsNumber(left) ? left : svUnknown;
+        }
+    }
 }
 static SvType svEvalExprRange(SvIndex* x, int startIdx, int endIdx, int depth, bool keepViaThis) {
-    SvType t = svEvalExprRangeCore(x, startIdx, endIdx, depth);
+    SvType t = svEval(x, startIdx, endIdx, depth);
     if (t.viaThis && !keepViaThis) t.viaThis = false;
     return t;
 }
 
-static SvType svInferReturnType(SvIndex* x, SvMember* m, int depth);
-static SvType svInferFieldType(SvIndex* x, SvMember* m, int depth);
-
-static SvType svTypeOfMember(SvIndex* x, SvMember* m, int depth) {
-    SvClass* owner;
-    SvType declared;
-    SvIndex* source;
-    if (depth > SV_MAX_DEPTH) return svUnknown;
-    owner = svClassGet(x, m->owner);
-    declared = svFromTypeName(x, m->typeName, m->typeIsArray, owner ? owner->context : NULL);
-    if (declared.kind != TK_UNKNOWN) return declared;
-    source = m->source ? m->source : x;
-    if (m->kind == SM_METHOD) return svInferReturnType(source, m, depth + 1);
-    if (m->kind == SM_FIELD) return svInferFieldType(source, m, depth + 1);
-    return svUnknown;
+/* where the value that ends at the token `endIdx` begins: `a.b(...)[i]` -> `a`, `(x!Dog)` -> `(`, `new Box<int>()` -> `new` */
+static int svFirstTokenOfChainEndingAt(SvIndex* x, int endIdx) {
+    int j = endIdx;
+    while (j >= 0) {
+        FcTokenType t = SVTY(x, j);
+        if (t == TT_RParen || t == TT_RBracket || t == TT_Gt) {
+            FcTokenType before;
+            int open = t == TT_RParen ? svMatchBackward(x, j, TT_LParen, TT_RParen) : t == TT_RBracket ? svMatchBackward(x, j, TT_LBracket, TT_RBracket) : svMatchBackward(x, j, TT_Lt, TT_Gt);
+            if (open <= 0) return open == 0 ? 0 : endIdx;
+            before = SVTY(x, open - 1);
+            if (t == TT_Gt) { if (before != TT_Identifier) return endIdx; j = open - 1; continue; }
+            if (!SVT(x, open)->newlineBefore && (before == TT_Identifier || before == TT_RParen || before == TT_RBracket || before == TT_This || before == TT_Base || before == TT_Gt || svIsTypeKeyword(before))
+                && !(before == TT_Identifier && t == TT_RBracket && (svLex(x, open - 1, "in") || svLex(x, open - 1, "is")))) { j = open - 1; continue; }
+            return open;
+        }
+        if (j > 0 && (SVTY(x, j - 1) == TT_Dot || SVTY(x, j - 1) == TT_QuestionDot || SVTY(x, j - 1) == TT_QuestionQuestionDot)) { if (j < 2) return j; j -= 2; continue; }
+        if (j > 0 && SVTY(x, j - 1) == TT_New) return j - 1;
+        return j;
+    }
+    return endIdx;
 }
 
 static SvType svInferReturnType(SvIndex* x, SvMember* m, int depth) {
@@ -122738,6 +123561,7 @@ static SvType svInferReturnType(SvIndex* x, SvMember* m, int depth) {
     for (k = m->bodyStart + 1; k < m->bodyEnd; k++) {
         int start, end;
         SvType t;
+        if (SVTY(x, k) == TT_LBrace && SVTY(x, k - 1) == TT_Arrow) { k = svMatchBrace(x, k); continue; }   /* (the `return`s of a lambda inside are its own) */
         if (SVTY(x, k) != TT_Return) continue;
         start = k + 1;
         if (start >= m->bodyEnd || SVT(x, start)->newlineBefore) continue;
@@ -122770,49 +123594,6 @@ static SvType svInferFieldType(SvIndex* x, SvMember* field, int depth) {
 /* ---- lambda parameters ---- */
 typedef struct SvLambdaParam { const char* name; SvType type; const char* typeName; bool isTree; const char* target; const char* method; } SvLambdaParam;
 
-static FcList* svAngleArgs(SvIndex* x, int lt) {
-    FcList* r = fcListNew(x->lang->tmp);
-    int level = 0, k;
-    bool expectName = true;
-    for (k = lt; k < x->ntok; k++) {
-        const FcToken* t = SVT(x, k);
-        if (t->type == TT_Lt) { level++; continue; }
-        if (t->type == TT_Gt) { if (--level == 0) break; continue; }
-        if (level == 1 && t->type == TT_Comma) { expectName = true; continue; }
-        if (level == 1 && expectName && (t->type == TT_Identifier || svIsTypeKeyword(t->type))) { fcListAdd(x->lang->tmp, r, (void*)t->lexeme); expectName = false; }
-    }
-    return r;
-}
-
-static FcList* svClassTypeParams(SvIndex* x, const char* classKey) {
-    SvClass* info = svClassGet(x, classKey);
-    const char* simple = info ? info->simpleName : classKey;
-    int k;
-    for (k = 0; k + 2 < x->ntok; k++) {
-        if (SVTY(x, k) != TT_Class || !svLex(x, k + 1, simple) || SVTY(x, k + 2) != TT_Lt) continue;
-        return svAngleArgs(x, k + 2);
-    }
-    return NULL;
-}
-
-static FcList* svReceiverTypeArgs(SvIndex* x, int start, int end, int offset) {
-    const char* variable;
-    FcList* found = NULL;
-    int k;
-    if (SVTY(x, start) == TT_New && start + 2 <= end && SVTY(x, start + 2) == TT_Lt) return svAngleArgs(x, start + 2);
-    if (start != end || SVTY(x, start) != TT_Identifier) return NULL;
-    variable = SVT(x, start)->lexeme;
-    for (k = 0; k + 3 < x->ntok && svTokenOffset(x, k) < offset; k++) {
-        if (svLex(x, k, variable) && SVTY(x, k) == TT_Identifier && SVTY(x, k + 1) == TT_Assign && SVTY(x, k + 2) == TT_New && k + 4 < x->ntok && SVTY(x, k + 4) == TT_Lt)
-            found = svAngleArgs(x, k + 4);
-        else if (SVTY(x, k) == TT_Identifier && SVTY(x, k + 1) == TT_Lt) {
-            int close = svSkipAngleBrackets(x, k + 1);
-            if (close < x->ntok && SVTY(x, close) == TT_Identifier && svLex(x, close, variable)) found = svAngleArgs(x, k + 1);
-        }
-    }
-    return found;
-}
-
 /* `\blambda\s+expression\b` */
 static bool svIsTreeTarget(const char* s) {
     const char* p;
@@ -122826,82 +123607,121 @@ static bool svIsTreeTarget(const char* s) {
     return false;
 }
 
-typedef struct SvLambdaPred { const char* name; int argIndex; } SvLambdaPred;
-static bool svPredLambdaMethod(const SvMember* m, const void* a) {
-    const SvLambdaPred* p = (const SvLambdaPred*)a;
-    const char* pt;
-    if (m->kind != SM_METHOD || strcmp(m->name, p->name) != 0 || m->paramTypes->count <= p->argIndex) return false;
-    pt = (const char*)m->paramTypes->items[p->argIndex];
-    return pt && strstr(pt, "lambda") != NULL;
+/* the lambda parameter type of the method (or constructor) `name` of `cls` at `argIndex` for a lambda with `params` parameters; NULL: none takes a lambda there */
+static void svAddOverloads(SvIndex* x, const char* cls, const char* name, bool onlyExtensions, FcList* out, int depth);
+static SvMember* svLambdaMethod(SvIndex* x, const char* cls, const char* name, bool isNew, int argIndex, int params, int args) {
+    FcList* all = fcListNew(x->lang->tmp);
+    SvMember* best = NULL;
+    int i, bestFit = -1;
+    svAddOverloads(x, cls, isNew ? NULL : name, false, all, 0);
+    for (i = 0; i < all->count; i++) {
+        SvMember* m = (SvMember*)all->items[i];
+        const char* text;
+        SvType t;
+        int fit;
+        if (m->paramFulls->count <= argIndex || !(text = (const char*)m->paramFulls->items[argIndex]) || !strstr(text, "lambda")) continue;
+        t = svTypeOfText(x, text, NULL, NULL);
+        fit = (t.args ? t.args->count : 0) == params ? 2 : 0;
+        if (m->paramCount == args) fit++;
+        if (fit > bestFit) { bestFit = fit; best = m; }
+    }
+    return best;
 }
 
-static SvLambdaParam* svDescribeLambdaParam(SvIndex* x, const char* name, int index, const char* writtenType, int lambdaStart, int offset, int depth) {
+static SvLambdaParam* svDescribeLambdaParam(SvIndex* x, const char* name, int index, const char* writtenType, int nparams, int lambdaStart, int offset, int depth) {
     FcCtx* t = x->lang->tmp;
     FcList* context = svContextAt(x, offset);
-    int argIndex = 0, level = 0, open = -1, k, receiverEnd = -1;
+    int argIndex = 0, level = 0, open = -1, k;
     SvMember* method = NULL;
-    SvType receiver = svUnknown;
-    const char* target;
-    const char* typeName;
+    SvType receiver = svUnknown, want = svUnknown, type = svUnknown;
+    const char* target = NULL;
     SvLambdaParam* r;
+    if (writtenType) type = svTypeOfText(x, writtenType, context, NULL);
     for (k = lambdaStart - 1; k >= 0; k--) {
         FcTokenType ty = SVTY(x, k);
-        if (ty == TT_RParen || ty == TT_RBracket) level++;
+        if (ty == TT_RParen || ty == TT_RBracket || ty == TT_RBrace) level++;
         else if (ty == TT_LParen || ty == TT_LBracket) { if (level == 0) { open = ty == TT_LParen ? k : -1; break; } level--; }
+        else if (ty == TT_LBrace) { if (level == 0) break; level--; }
         else if (ty == TT_Comma && level == 0) argIndex++;
-        else if ((ty == TT_Semicolon || ty == TT_LBrace || ty == TT_RBrace) && level == 0) break;
-    }
-    if (open > 0 && SVTY(x, open - 1) == TT_Identifier) {
-        const char* methodName = SVT(x, open - 1)->lexeme;
-        const char* own;
-        if (open >= 2 && SVTY(x, open - 2) == TT_Dot) {
-            receiverEnd = open - 3;
-            receiver = receiverEnd >= 0 ? svEvalExprRange(x, svFirstTokenOfChainEndingAt(x, receiverEnd), receiverEnd, depth + 1, false) : svUnknown;
-        } else if ((own = svEnclosingClassAt(x, offset)) != NULL) receiver = svT(TK_INSTANCE, own);
-        if ((receiver.kind == TK_INSTANCE || receiver.kind == TK_STATIC) && receiver.name) {
-            SvLambdaPred p;
-            p.name = methodName; p.argIndex = argIndex;
-            method = svFirstMember(x, receiver.name, svPredLambdaMethod, &p);
+        else if (ty == TT_Semicolon && level == 0) break;
+        else if (ty == TT_Assign && level == 0 && argIndex == 0 && k == lambdaStart - 1 && k > 0) {   /* (`int lambda<Dog> f = d => `, `button.Click = e => `) */
+            int s = svFirstTokenOfChainEndingAt(x, k - 1);
+            want = svEval(x, s, k - 1, depth + 1);
+            break;
         }
+        else if (level == 0 && ty == TT_Return) break;
     }
-    target = method ? (const char*)method->paramTypes->items[argIndex] : NULL;
-    typeName = writtenType;
-    if (!typeName && target) {
-        const char* lt = strchr(target, '<');
-        size_t tl = strlen(target);
-        if (lt && tl > 0 && target[tl - 1] == '>') {
-            /* the arguments between the first '<' and the last '>', split at ',' (Split(',').Trim()) */
-            FcList* args = fcListNew(t);
-            const char* p = lt + 1;
-            const char* endp = target + tl - 1;
-            while (p <= endp) {
-                const char* comma = p;
-                const char* a;
-                const char* b;
-                while (comma < endp && *comma != ',') comma++;
-                a = p; b = comma;
-                while (a < b && isspace((unsigned char)*a)) a++;
-                while (b > a && isspace((unsigned char)b[-1])) b--;
-                fcListAdd(t, args, (void*)fcStrN(t, a, (size_t)(b - a)));
-                if (comma >= endp) break;
-                p = comma + 1;
+    if (open > 0) {
+        int callee = open - 1, args = 1, q, lv = 0;
+        const char* typeArgs = NULL;
+        bool isNew;
+        for (q = open + 1; q < x->ntok && lv >= 0; q++) {
+            FcTokenType ty = SVTY(x, q);
+            if (ty == TT_LParen || ty == TT_LBracket || ty == TT_LBrace) lv++;
+            else if (ty == TT_RParen || ty == TT_RBracket || ty == TT_RBrace) lv--;
+            else if (ty == TT_Comma && lv == 0) args++;
+        }
+        if (SVTY(x, callee) == TT_Gt) { int lt = svMatchBackward(x, callee, TT_Lt, TT_Gt); if (lt > 0) { typeArgs = svTypeTextOf(x, lt, callee + 1); callee = lt - 1; } }
+        if (callee >= 0 && SVTY(x, callee) == TT_Identifier) {
+            const char* methodName = SVT(x, callee)->lexeme;
+            int chain = svFirstTokenOfChainEndingAt(x, callee);
+            const char* own;
+            isNew = SVTY(x, chain) == TT_New && svTypeEnd(x, chain + 1, x->ntok) >= callee + 1 && svTypeEnd(x, chain + 1, x->ntok) <= open;
+            if (isNew) receiver = svTypeAtTokens(x, chain + 1, open);
+            else if (callee >= 2 && (SVTY(x, callee - 1) == TT_Dot || SVTY(x, callee - 1) == TT_QuestionDot)) receiver = svEval(x, chain, callee - 2, depth + 1);
+            else if ((own = svEnclosingClassAt(x, offset)) != NULL) receiver = svT(TK_INSTANCE, own);
+            for (q = 0; q < 2 && !method; q++) {
+                const char* cls = receiver.kind == TK_INSTANCE || receiver.kind == TK_STATIC ? (q == 0 ? receiver.name : NULL) : svExtensionClassAt(receiver, q);
+                if (cls && fcDictHas(&x->classes, cls)) method = svLambdaMethod(x, cls, methodName, isNew, argIndex, nparams, args);
             }
-            if (index < args->count) typeName = (const char*)args->items[index];
-            if (typeName && receiver.name && !svResolveClassKey(x, typeName, context, true)) {
-                FcList* typeParams = svClassTypeParams(x, receiver.name);
-                int tp = -1, q;
-                if (typeParams) for (q = 0; q < typeParams->count; q++) if (strcmp((const char*)typeParams->items[q], typeName) == 0) { tp = q; break; }
-                if (tp >= 0 && receiverEnd >= 0) {
-                    FcList* given = svReceiverTypeArgs(x, svFirstTokenOfChainEndingAt(x, receiverEnd), receiverEnd, offset);
-                    if (given && tp < given->count) typeName = (const char*)given->items[tp];
+            if (method) {
+                SvClass* owner = svClassGet(x, method->owner);
+                SvSub sub = svSubOf(x, receiver, method);
+                target = (const char*)method->paramFulls->items[argIndex];
+                if (method->typeParams && method->typeParams->count > 0) {   /* (what the other arguments or `<A>` say about the type parameters of the method) */
+                    FcDict found;
+                    SvSub all = sub;
+                    SvCall call;
+                    int e, a;
+                    fcDictInit(t, &found, FC_KEY_STR);
+                    all.names = sub.names ? fcListCopy(t, sub.names) : fcListNew(t);
+                    all.types = sub.types ? fcListCopy(t, sub.types) : fcListNew(t);
+                    while (all.types->count < all.names->count) fcListAdd(t, all.types, svBox(x, svUnknown));
+                    all.types->count = all.names->count;
+                    call.paren = open; call.close = svMatchForward(x, open, TT_LParen, TT_RParen); call.typeArgs = typeArgs;
+                    if (call.close < 0) call.close = lambdaStart;
+                    if (typeArgs) {
+                        SvTypeText tt;
+                        FcList* written;
+                        tt.x = x; tt.p = typeArgs + 1; tt.context = context; tt.sub = NULL; tt.depth = 0;
+                        written = svReadTypeArgs(&tt);
+                        for (a = 0; a < written->count && a < method->typeParams->count; a++) fcDictPut(&found, method->typeParams->items[a], written->items[a]);
+                    }
+                    all.open = method->typeParams;
+                    for (a = 0; a < argIndex; a++) {
+                        int s = svCallArg(x, &call, a, &e);
+                        if (s >= 0 && method->paramFulls->items[a]) svUnify(x, svTypeOfText(x, (const char*)method->paramFulls->items[a], owner ? owner->context : NULL, &all), svEval(x, s, e, depth + 1), &found, 0);
+                    }
+                    all.open = NULL;
+                    for (a = 0; a < method->typeParams->count; a++) {
+                        void* f = fcDictGet(&found, method->typeParams->items[a]);
+                        fcListAdd(t, all.names, method->typeParams->items[a]);
+                        fcListAdd(t, all.types, f ? f : svBox(x, svUnknown));
+                    }
+                    sub = all;
                 }
+                want = svTypeOfText(x, target, owner ? owner->context : NULL, &sub);
+            } else if (!isNew && callee == chain) {   /* (a lambda in a variable) */
+                SvType held = svResolveName(x, methodName, offset, depth + 1);
+                if (held.kind == TK_LAMBDA && held.args && argIndex < held.args->count) want = *(const SvType*)held.args->items[argIndex];
             }
         }
     }
+    if (type.kind == TK_UNKNOWN && want.kind == TK_LAMBDA && want.args && index < want.args->count) type = *(const SvType*)want.args->items[index];
     r = (SvLambdaParam*)fcAlloc(t, sizeof *r);
     r->name = name;
-    r->type = svFromTypeName(x, typeName, false, context);
-    r->typeName = typeName;
+    r->type = type;
+    r->typeName = writtenType ? writtenType : type.kind != TK_UNKNOWN ? svWrittenType(x, type) : NULL;
     r->isTree = target && svIsTreeTarget(target);
     r->target = target;
     r->method = method ? fcFmt(t, "%s.%s", method->owner, method->name) : NULL;
@@ -122938,7 +123758,7 @@ static SvLambdaParam* svLambdaParameterAt(SvIndex* x, const char* name, int offs
                     if (ps)
                         for (at = 0; at < ps->count; at++)
                             if (strcmp(((SvParam*)ps->items[at])->name, name) == 0)
-                                return svDescribeLambdaParam(x, name, at, ((SvParam*)ps->items[at])->type, lambdaStart, offset, depth);
+                                return svDescribeLambdaParam(x, name, at, ((SvParam*)ps->items[at])->full, ps->count, lambdaStart, offset, depth);
                 }
                 continue;
             default: continue;
@@ -122968,10 +123788,18 @@ static bool svIsInStaticMethod(SvIndex* x, int offset) {
 /* ---- public entry points ---- */
 static SvType svResolveReceiver(SvIndex* x, int dotOffset) {
     int dotIdx = svFindTokenIndex(x, dotOffset);
-    if (dotIdx <= 0 || SVTY(x, dotIdx) != TT_Dot) return svUnknown;
+    if (dotIdx < 0) dotIdx = svFindTokenIndex(x, dotOffset - 1);   /* (`a?.b`: the token begins with the `?`) */
+    if (dotIdx <= 0 || (SVTY(x, dotIdx) != TT_Dot && SVTY(x, dotIdx) != TT_QuestionDot && SVTY(x, dotIdx) != TT_QuestionQuestionDot)) return svUnknown;
     return svEvalExprRange(x, svFirstTokenOfChainEndingAt(x, dotIdx - 1), dotIdx - 1, 0, true);
 }
 
+/* `is of T p` at `k`: the token of the name `p` (`name`: only that one); -1: no pattern with a name there */
+static int svPatternName(SvIndex* x, int k, const char* name) {
+    int end;
+    if (k + 3 >= x->ntok || SVTY(x, k) != TT_Identifier || !svLex(x, k, "is") || SVTY(x, k + 1) != TT_Identifier || !svLex(x, k + 1, "of")) return -1;
+    end = svTypeEnd(x, k + 2, x->ntok);
+    return end >= 0 && end < x->ntok && SVTY(x, end) == TT_Identifier && !SVT(x, end)->newlineBefore && (name == NULL || svLex(x, end, name)) ? end : -1;
+}
 static void svCollectDeclaredNames(SvIndex* x, int from, int until, int offset, FcList* result, bool topLevelOnly) {
     int n = x->ntok, k;
     for (k = from; k < n - 1; k++) {
@@ -122984,6 +123812,7 @@ static void svCollectDeclaredNames(SvIndex* x, int from, int until, int offset, 
         t = SVT(x, k);
         if (t->type == TT_Var && SVTY(x, k + 1) == TT_Identifier) declared = SVT(x, k + 1)->lexeme;
         else if (t->type == TT_Foreach && k + 3 < n && SVTY(x, k + 1) == TT_LParen && SVTY(x, k + 2) == TT_Identifier && SVTY(x, k + 3) == TT_In) declared = SVT(x, k + 2)->lexeme;
+        else if (svPatternName(x, k, NULL) >= 0) declared = SVT(x, svPatternName(x, k, NULL))->lexeme;
         else if ((t->type == TT_Identifier || svIsTypeKeyword(t->type)) && SVTY(x, k + 1) == TT_Identifier && (k == 0 || (SVTY(x, k - 1) != TT_Dot && SVTY(x, k - 1) != TT_New))
                  && !SVT(x, k + 1)->newlineBefore
                  && (svIsPrimitiveName(t->lexeme) || svResolveClassKey(x, t->lexeme, svContextAt(x, offset), true) || svResolveEnumKey(x, t->lexeme, svContextAt(x, offset))))
@@ -123012,6 +123841,62 @@ static bool svIsStatementStart(SvIndex* x, int k) {
     return p == TT_Semicolon || p == TT_LBrace || p == TT_RBrace || p == TT_RParen || p == TT_Else;
 }
 
+/* the first token of the type in front of the declared name at `nameIdx` (`List<Dog> dogs`, `ui.Button b`, `int lambda<Dog> f`); -1: no declaration */
+static int svTypeStartBefore(SvIndex* x, int nameIdx) {
+    int s, best = -1, level = 0;
+    if (nameIdx < 1 || SVT(x, nameIdx)->newlineBefore) return -1;
+    for (s = nameIdx - 1; s >= 0 && s > nameIdx - 60; s--) {
+        FcTokenType t = SVTY(x, s);
+        if (t == TT_Gt) level++;
+        else if (t == TT_Lt) { if (--level < 0) break; }
+        else if (t == TT_Identifier) { if (svLex(x, s, "is") || svLex(x, s, "of") || svLex(x, s, "trust") || svLex(x, s, "await") || svLex(x, s, "probe")) break; }
+        else if (!svIsTypeKeyword(t) && t != TT_Dot && t != TT_Comma && t != TT_LBracket && t != TT_RBracket && t != TT_Undefined && t != TT_IntLiteral && t != TT_Colon && t != TT_Slash && t != TT_Star && t != TT_Caret && t != TT_Minus) break;
+        if (level == 0 && t == TT_Comma) break;
+        if (level == 0 && svTypeEnd(x, s, nameIdx) == nameIdx) best = s;
+        if (SVT(x, s)->newlineBefore) break;
+    }
+    if (best > 0 && (SVTY(x, best - 1) == TT_Dot || SVTY(x, best - 1) == TT_New || SVTY(x, best - 1) == TT_Bang || SVTY(x, best - 1) == TT_Dollar || (SVTY(x, best - 1) == TT_Identifier && !SVT(x, best)->newlineBefore))) return -1;
+    return best;
+}
+/* `a..b` between the tokens: a range of ints */
+static bool svRangeIn(SvIndex* x, int from, int to) {
+    int level = 0, k;
+    for (k = from; k < to; k++) {
+        FcTokenType t = SVTY(x, k);
+        if (t == TT_LParen || t == TT_LBracket) level++;
+        else if (t == TT_RParen || t == TT_RBracket) level--;
+        else if (t == TT_DotDot && level == 0) return true;
+    }
+    return false;
+}
+/* `name is of T` (`name is T`) where it holds at `offset`: further on in the same condition behind an `&&`, or in the block of the `if` */
+static SvType svNarrowedAt(SvIndex* x, const char* name, int from, int offset) {
+    SvType result = svUnknown;
+    int last = svLastTokenBefore(x, offset), k;
+    for (k = from; k + 2 <= last; k++) {
+        int at, end, q, level = 0;
+        bool holds = false;
+        if (SVTY(x, k) != TT_Identifier || !svLex(x, k, name) || SVTY(x, k + 1) != TT_Identifier || !svLex(x, k + 1, "is") || (k > 0 && (SVTY(x, k - 1) == TT_Dot || SVTY(x, k - 1) == TT_Bang))) continue;
+        at = k + 2;
+        if (!(SVTY(x, at) == TT_Identifier && svLex(x, at, "of"))) continue;
+        at++;
+        end = svTypeEnd(x, at, x->ntok);
+        if (end < 0) continue;
+        for (q = end; q < x->ntok; q++) {
+            FcTokenType t = SVTY(x, q);
+            if (svTokenOffset(x, q) >= offset) { holds = true; break; }
+            if (t == TT_Or || t == TT_Question || t == TT_Semicolon) break;
+            if (t == TT_LParen) level++;
+            else if (t == TT_RParen && --level < 0) {
+                if (q + 1 < x->ntok && SVTY(x, q + 1) == TT_LBrace) holds = offset <= svTokenOffset(x, svMatchBrace(x, q + 1)); 
+                else { int stop = svExpressionEnd(x, q + 1, x->ntok); holds = q + 1 < x->ntok && (stop >= x->ntok || offset <= svTokenOffset(x, stop)); }
+                break;
+            }
+        }
+        if (holds) result = svTypeAtTokens(x, at, end);
+    }
+    return result;
+}
 static SvType svScanDeclarations(SvIndex* x, const char* name, int from, int until, int offset, int depth, FcList* context, bool* found, SvType result, bool explicitType, bool topLevelOnly) {
     int n = x->ntok, k;
     for (k = from; k < n; k++) {
@@ -123030,35 +123915,36 @@ static SvType svScanDeclarations(SvIndex* x, const char* name, int from, int unt
                 if (SVTY(x, q) == TT_Assign) { result = svEvalExprRange(x, q + 1, svExpressionEnd(x, q + 1, n) - 1, depth + 1, false); break; }
             continue;
         }
+        if (svPatternName(x, k, name) >= 0) {   /* `x is of Person p` */
+            *found = true;
+            result = svTypeAtTokens(x, k + 2, svTypeEnd(x, k + 2, n));
+            explicitType = true;
+            continue;
+        }
+        if (t->type == TT_Catch && k + 2 < n && SVTY(x, k + 1) == TT_LParen && SVTY(x, k + 2) == TT_Identifier && svLex(x, k + 2, name) && k + 3 < n && SVTY(x, k + 3) == TT_RParen) {
+            *found = true;
+            result = svFromTypeName(x, "Exception", false, NULL);
+            explicitType = true;
+            continue;
+        }
         loopVar = t->type == TT_Foreach && k + 3 < n && SVTY(x, k + 1) == TT_LParen ? (SVTY(x, k + 2) == TT_Var ? k + 3 : k + 2) : -1;
         if (loopVar > 0 && loopVar + 1 < n && SVTY(x, loopVar) == TT_Identifier && svLex(x, loopVar, name) && SVTY(x, loopVar + 1) == TT_In) {
             int close = svMatchForward(x, k + 1, TT_LParen, TT_RParen);
-            SvType iterable = close > loopVar + 2 ? svEvalExprRange(x, loopVar + 2, close - 1, depth + 1, false) : svUnknown;
+            SvType iterable = close > loopVar + 2 && svRangeIn(x, loopVar + 2, close) ? svUnknown : close > loopVar + 2 ? svEvalExprRange(x, loopVar + 2, close - 1, depth + 1, false) : svUnknown;
             *found = true;
             explicitType = false;
-            result = iterable.kind == TK_ARRAY ? svFromTypeName(x, iterable.name, false, NULL) : svUnknown;
+            result = close > 0 && svRangeIn(x, loopVar + 2, close) ? svT(TK_PRIMITIVE, "int") : svIteratedType(x, iterable, depth + 1);
             continue;
         }
-        if ((t->type == TT_Identifier || svIsTypeKeyword(t->type)) && k + 1 < n && SVTY(x, k + 1) == TT_Identifier && svLex(x, k + 1, name) && !SVT(x, k + 1)->newlineBefore) {
-            int typeStart = k;
-            while (typeStart >= 2 && SVTY(x, typeStart - 1) == TT_Dot && SVTY(x, typeStart - 2) == TT_Identifier) typeStart -= 2;
-            if (typeStart == 0 || (SVTY(x, typeStart - 1) != TT_Dot && SVTY(x, typeStart - 1) != TT_New)) {
-                bool isArray = k + 2 < n && SVTY(x, k + 2) == TT_LBracket;
-                FcBuf b = {0};
-                int q;
-                fcBufStr(&b, "");
-                for (q = typeStart; q <= k; q++) fcBufStr(&b, SVT(x, q)->lexeme);
+        if (k + 1 < n && SVTY(x, k + 1) == TT_Identifier && svLex(x, k + 1, name) && !SVT(x, k + 1)->newlineBefore) {
+            int typeStart = svTypeStartBefore(x, k + 1);
+            if (typeStart >= 0) {
+                result = svTypeAtTokens(x, typeStart, k + 1);
+                if (k + 3 < n && SVTY(x, k + 2) == TT_LBracket && SVTY(x, k + 3) == TT_RBracket) result = svArrayOf(x, result);
+                else if (k + 4 < n && SVTY(x, k + 2) == TT_LBracket && !SVT(x, k + 2)->newlineBefore && svIsTypeKeyword(t->type)) result = svArrayOf(x, result);
                 *found = true;
-                result = svFromTypeName(x, fcBufDone(x->lang->tmp, &b), isArray, context);
                 explicitType = result.kind != TK_UNKNOWN;
                 continue;
-            }
-        }
-        if (t->type == TT_Gt && k + 1 < n && SVTY(x, k + 1) == TT_Identifier && svLex(x, k + 1, name) && !SVT(x, k + 1)->newlineBefore) {
-            int lt = svMatchBackward(x, k, TT_Lt, TT_Gt);
-            if (lt > 0 && SVTY(x, lt - 1) == TT_Identifier && svIsStatementStart(x, lt - 1)) {
-                SvType generic = svFromTypeName(x, SVT(x, lt - 1)->lexeme, k + 2 < n && SVTY(x, k + 2) == TT_LBracket, context);
-                if (generic.kind != TK_UNKNOWN) { *found = true; result = generic; explicitType = true; continue; }
             }
         }
         if (!explicitType && t->type == TT_Identifier && svLex(x, k, name) && k + 1 < n && SVTY(x, k + 1) == TT_Assign && svIsStatementStart(x, k)) {
@@ -123086,11 +123972,18 @@ static SvType svFindLocal(SvIndex* x, const char* name, int offset, int depth, b
             SvParam* prm = (SvParam*)ps->items[p];
             if (strcmp(prm->name, name) != 0) continue;
             *found = true;
-            result = svFromTypeName(x, prm->type, false, context);
+            result = svFromTypeName(x, prm->full, false, context);
             explicitType = result.kind != TK_UNKNOWN;
+            if (!prm->full && depth < SV_MAX_DEPTH) {   /* (`x => { ... }`: from where the lambda goes) */
+                const SvFunc* fn = (const SvFunc*)chain->items[f];
+                result = svDescribeLambdaParam(x, name, p, NULL, ps->count, fn->paramTok, svTokenOffset(x, fn->paramTok), depth + 1)->type;
+                explicitType = result.kind != TK_UNKNOWN;
+            }
         }
     }
-    return svScanDeclarations(x, name, svScopeStart(chain), offset, offset, depth, context, found, result, explicitType, false);
+    result = svScanDeclarations(x, name, svScopeStart(chain), offset, offset, depth, context, found, result, explicitType, false);
+    { SvType narrowed = svNarrowedAt(x, name, svScopeStart(chain), offset); if (narrowed.kind != TK_UNKNOWN) { *found = true; return narrowed; } }
+    return result;
 }
 
 static SvType svFindGlobal(SvIndex* x, const char* name, int offset, int depth, bool* found) {
@@ -123111,6 +124004,8 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
     SvType local, global;
     const char* enclosing;
     const char* k;
+    FcList* context;
+    int i;
     if (depth > SV_MAX_DEPTH) return svUnknown;
     local = svFindLocal(x, name, offset, depth, &found);
     if (found) return svColorColor(x, name, local);
@@ -123121,12 +124016,185 @@ static SvType svResolveName(SvIndex* x, const char* name, int offset, int depth)
     }
     global = svFindGlobal(x, name, offset, depth, &found);
     if (found) return global;
-    if ((k = svDictKey(&x->classes, name)) != NULL) return svT(TK_STATIC, k);
-    if ((k = svDictKey(&x->enumMembers, name)) != NULL) return svT(TK_ENUM, k);
+    context = svContextAt(x, offset);
+    if ((k = svResolveClassKey(x, name, context, false)) != NULL) return svT(TK_STATIC, k);
+    if ((k = svResolveEnumKey(x, name, context)) != NULL) return svT(TK_ENUM, k);
     if ((k = svDictKey(&x->namespaces, name)) != NULL) return svT(TK_NAMESPACE, k);
+    for (i = 0; i < context->count; i++) if ((k = svDictKey(&x->namespaces, fcFmt(x->lang->tmp, "%s.%s", (const char*)context->items[i], name))) != NULL) return svT(TK_NAMESPACE, k);
     /* (`int.Parse`: the static methods of the number types are those of the prelude's class __int, SPEC 8.12) */
     if ((strcmp(name, "int") == 0 || strcmp(name, "float") == 0 || strcmp(name, "word") == 0) && (k = svDictKey(&x->classes, fcFmt(x->lang->tmp, "__%s", name))) != NULL) return svT(TK_STATIC, k);
     return svUnknown;
+}
+
+/* ---- the call around a place, the type a place wants ---- */
+/* the methods `name` (constructors: NULL) of a class and its bases, every overload; an override stands for the method it overrides */
+static void svAddOverloads(SvIndex* x, const char* cls, const char* name, bool onlyExtensions, FcList* out, int depth) {
+    SvClass* k = svClassGet(x, cls);
+    FcList* bases;
+    int i, q, p;
+    if (!k || depth > SV_MAX_DEPTH) return;
+    for (i = 0; i < k->members->count; i++) {
+        SvMember* m = (SvMember*)k->members->items[i];
+        bool hidden = false;
+        if (name ? m->kind != SM_METHOD || strcmp(m->name, name) != 0 : m->kind != SM_CONSTRUCTOR) continue;
+        if (onlyExtensions && !m->extension) continue;
+        for (q = 0; q < out->count && !hidden; q++) {
+            SvMember* o = (SvMember*)out->items[q];
+            hidden = o->owner != m->owner && o->paramFulls->count == m->paramFulls->count;
+            for (p = 0; hidden && p < m->paramFulls->count; p++) {
+                const char* a = (const char*)o->paramFulls->items[p];
+                const char* b = (const char*)m->paramFulls->items[p];
+                hidden = strcmp(a ? a : "", b ? b : "") == 0;
+            }
+        }
+        if (!hidden) fcListAdd(x->lang->tmp, out, m);
+    }
+    if (!name) return;
+    bases = svResolvedBases(x, k);
+    for (i = 0; i < bases->count; i++) svAddOverloads(x, (const char*)bases->items[i], name, onlyExtensions, out, depth + 1);
+}
+/* the overloads of what stands before the `(` at the token `open`; *receiver: what it is called on; *typeArgs: `<A>` as written. An unknown callee: an empty list */
+static FcList* svOverloadsAt(SvIndex* x, int open, SvType* receiver, const char** typeArgs, const char** name, bool* isNew) {
+    FcCtx* t = x->lang->tmp;
+    FcList* r = fcListNew(t);
+    int callee = open - 1, chain, q, i;
+    const char* own = svEnclosingClassAt(x, svTokenOffset(x, open));
+    *receiver = svUnknown; *typeArgs = NULL; *name = NULL; *isNew = false;
+    if (callee >= 0 && SVTY(x, callee) == TT_Gt) { int lt = svMatchBackward(x, callee, TT_Lt, TT_Gt); if (lt > 0) { *typeArgs = svTypeTextOf(x, lt, callee + 1); callee = lt - 1; } }
+    if (callee < 0) return r;
+    if (SVTY(x, callee) == TT_Base) {   /* (`construct(...) : base(`) */
+        SvClass* k = svClassGet(x, own);
+        for (i = 0; k && i < k->baseTexts->count && receiver->kind == TK_UNKNOWN; i++) {
+            SvType b = svTypeOfText(x, (const char*)k->baseTexts->items[i], k->context, NULL);
+            SvClass* bk = b.kind == TK_INSTANCE ? svClassGet(x, b.name) : NULL;
+            if (bk && !bk->isInterface) *receiver = b;
+        }
+        *isNew = true;
+        *name = "";
+    } else if (SVTY(x, callee) != TT_Identifier) return r;
+    else {
+        *name = SVT(x, callee)->lexeme;
+        chain = svFirstTokenOfChainEndingAt(x, callee);
+        *isNew = SVTY(x, chain) == TT_New && svTypeEnd(x, chain + 1, x->ntok) == open;
+        if (*isNew) *receiver = svTypeAtTokens(x, chain + 1, open);
+        else if (callee >= 2 && (SVTY(x, callee - 1) == TT_Dot || SVTY(x, callee - 1) == TT_QuestionDot || SVTY(x, callee - 1) == TT_QuestionQuestionDot)) *receiver = svEval(x, chain, callee - 2, 0);
+        else if (own) *receiver = svT(TK_INSTANCE, own);
+    }
+    for (q = 0; q < 2; q++) {
+        const char* cls = receiver->kind == TK_INSTANCE || receiver->kind == TK_STATIC ? (q == 0 ? receiver->name : NULL) : svExtensionClassAt(*receiver, q);
+        if (cls) svAddOverloads(x, cls, *isNew ? NULL : *name, q == 1, r, 0);
+    }
+    return r;
+}
+/* the `(` around the token k (exclusive) and the number of the argument it is in; -1: none (a `{`, a `[`, a statement before it) */
+static int svCallAround(SvIndex* x, int k, int* arg) {
+    int level = 0;
+    *arg = 0;
+    for (; k >= 0; k--) {
+        FcTokenType t = SVTY(x, k);
+        if (t == TT_RParen || t == TT_RBracket || t == TT_RBrace) level++;
+        else if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) { if (level == 0) return t == TT_LParen ? k : -1; level--; }
+        else if (t == TT_Comma && level == 0) (*arg)++;
+        else if (t == TT_Gt && level == 0) { int lt = svMatchBackward(x, k, TT_Lt, TT_Gt); if (lt > 0 && svTypeArgsEnd(x, lt, x->ntok) == k + 1) k = lt; }
+        else if (t == TT_Semicolon && level == 0) return -1;
+    }
+    return -1;
+}
+
+/* `value with { .X` : the token of the dot behind the `{` or a `,` of it; what `value` is */
+static SvType svWithReceiver(SvIndex* x, int dot) {
+    int k, level = 0, s;
+    if (dot < 2 || (SVTY(x, dot - 1) != TT_LBrace && SVTY(x, dot - 1) != TT_Comma)) return svUnknown;
+    for (k = dot - 1; k > 0; k--) {
+        FcTokenType t = SVTY(x, k);
+        if (t == TT_RBrace || t == TT_RParen || t == TT_RBracket) level++;
+        else if (t == TT_LBrace || t == TT_LParen || t == TT_LBracket) { if (level == 0) break; level--; }
+    }
+    if (k < 2 || SVTY(x, k) != TT_LBrace || SVTY(x, k - 1) != TT_With) return svUnknown;
+    for (s = k - 2, level = 0; s > 0; s--) {   /* (back to where the expression begins) */
+        FcTokenType t = SVTY(x, s), b = SVTY(x, s - 1);
+        if (t == TT_RBrace || t == TT_RParen || t == TT_RBracket) level++;
+        else if (t == TT_LBrace || t == TT_LParen || t == TT_LBracket) level--;
+        if (level == 0 && (SVT(x, s)->newlineBefore || b == TT_Assign || b == TT_Comma || b == TT_LParen || b == TT_LBracket || b == TT_LBrace || b == TT_Return || b == TT_Semicolon || b == TT_Arrow || b == TT_Colon)) break;
+    }
+    return svEval(x, s, k - 2, 0);
+}
+
+/* the type a value has that begins at `offset`: of the variable or member it is assigned to, of the other side of a comparison, of the parameter it is an
+ * argument for, of the method it is returned from, of the value of the `switch` whose `case` it is. Unknown: nothing says it */
+static SvType svExpectedAt(SvIndex* x, int offset) {
+    int k = svLastTokenBefore(x, offset), s, i;
+    if (k < 0) return svUnknown;
+    if (SVTY(x, k) == TT_New) k--;
+    if (k < 1) return svUnknown;
+    switch (SVTY(x, k)) {
+        case TT_Assign: case TT_Eq: case TT_NotEq: case TT_QuestionQuestion:
+            if (SVTY(x, k) == TT_Assign && SVTY(x, k - 1) == TT_RBracket && k >= 3 && SVTY(x, k - 2) == TT_LBracket && svTypeStartBefore(x, k - 3) >= 0) return svUnknown;
+            if (SVTY(x, k) == TT_Assign && SVTY(x, k - 1) == TT_Identifier && (s = svTypeStartBefore(x, k - 1)) >= 0) return svTypeAtTokens(x, s, k - 1);
+            if (SVTY(x, k) == TT_Assign && k >= 3 && SVTY(x, k - 2) == TT_Dot && (SVTY(x, k - 3) == TT_LBrace || SVTY(x, k - 3) == TT_Comma)) {   /* (`with { .Color = `) */
+                SvType of = svWithReceiver(x, k - 2);
+                return of.kind == TK_INSTANCE ? svMemberType(x, of, SVT(x, k - 1)->lexeme, NULL, 0) : svUnknown;
+            }
+            return svEval(x, svFirstTokenOfChainEndingAt(x, k - 1), k - 1, 0);
+        case TT_Case: {
+            int level = 0;
+            for (; k >= 0; k--) {
+                FcTokenType t = SVTY(x, k);
+                if (t == TT_RBrace) level++;
+                else if (t == TT_LBrace && level-- == 0) {
+                    int open;
+                    if (k < 1 || SVTY(x, k - 1) != TT_RParen) return svUnknown;
+                    open = svMatchBackward(x, k - 1, TT_LParen, TT_RParen);
+                    if (open < 1 || SVTY(x, open - 1) != TT_Switch) return svUnknown;
+                    return svEval(x, open + 1, k - 2, 0);
+                }
+            }
+            return svUnknown;
+        }
+        case TT_Return: {
+            SvClass* info = svClassGet(x, svEnclosingClassAt(x, offset));
+            for (i = 0; info && i < info->members->count; i++) {
+                SvMember* m = (SvMember*)info->members->items[i];
+                if (m->source == x && m->kind == SM_METHOD && m->bodyStart >= 0 && m->bodyStart < k && k < m->bodyEnd) return svTypeOfMember(x, m, 0);
+            }
+            return svUnknown;
+        }
+        case TT_LParen: case TT_Comma: case TT_Colon: {
+            SvType receiver;
+            const char* typeArgs;
+            const char* name;
+            const char* named = NULL;
+            bool isNew;
+            int arg, open, count = 0, best = -1, e;
+            FcList* all;
+            SvCall call;
+            SvMember* m = NULL;
+            if (SVTY(x, k) == TT_Colon) {
+                if (k < 2 || SVTY(x, k - 1) != TT_Identifier || (SVTY(x, k - 2) != TT_LParen && SVTY(x, k - 2) != TT_Comma)) return svUnknown;
+                named = SVT(x, k - 1)->lexeme;
+                k -= 2;
+            }
+            open = svCallAround(x, k, &arg);
+            if (open < 1) return svUnknown;
+            all = svOverloadsAt(x, open, &receiver, &typeArgs, &name, &isNew);
+            call.paren = open; call.close = k + 1 < x->ntok ? k + 1 : k; call.typeArgs = typeArgs;
+            for (count = 0; count < arg && svCallArg(x, &call, count, &e) >= 0; count++) {}
+            for (i = 0; i < all->count; i++) {
+                SvMember* o = (SvMember*)all->items[i];
+                int at = arg, p;
+                if (named) for (at = -1, p = 0; p < o->paramNames->count; p++) if (strcmp((const char*)o->paramNames->items[p], named) == 0) at = p;
+                if (at < 0 || at >= o->paramFulls->count || !o->paramFulls->items[at]) continue;
+                if (!m || o->paramCount < m->paramCount) { m = o; best = at; }
+            }
+            if (m) {
+                SvClass* owner = svClassGet(x, m->owner);
+                SvSub sub = svSubOf(x, receiver, m);
+                return svTypeOfText(x, (const char*)m->paramFulls->items[best], owner ? owner->context : NULL, &sub);
+            }
+            return svUnknown;
+        }
+        default: return svUnknown;
+    }
 }
 /* ---- (native/forge/serve_types.c ends: native/forge/serve.c) ---- */
 /* ---- native/forge/serve_complete.c ---- */
@@ -123258,7 +124326,7 @@ static float svMemberBaseScore(SvIndex* x, const SvMember* m, int depth) {
 
 static void svAddMemberItem(SvCompletion* q, const SvMember* m, const char* prefix, float baseScore, bool showOwner) {
     FcCtx* t = q->t;
-    const char* type = m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
+    const char* type = m->fullType ? m->fullType : m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
     const char* owner = showOwner ? fcFmt(t, "  [%s]", m->owner) : "";
     const char* modifiers = fcFmt(t, "%s%s", m->isStatic ? "static " : "", m->access == SA_PRIVATE ? "private " : m->access == SA_PROTECTED ? "protected " : "");
     SvItemKind kind = m->kind == SM_METHOD ? CK_METHOD : m->kind == SM_PROPERTY ? CK_PROPERTY : CK_FIELD;
@@ -123390,7 +124458,9 @@ static void svAddNamespaceMembers(SvCompletion* q, const char* ns, int dotOffset
 
 static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, const char* prefix) {
     SvIndex* x = q->x;
-    SvType receiver = svResolveReceiver(x, dotOffset);
+    int dotTok = svFindTokenIndex(x, dotOffset);
+    bool with = dotTok >= 2 && (SVTY(x, dotTok - 1) == TT_LBrace || (SVTY(x, dotTok - 1) == TT_Comma));   /* (`x with { .`: its fields and properties) */
+    SvType receiver = with ? svWithReceiver(x, dotTok) : svResolveReceiver(x, dotOffset);
     const char* fromClass = svEnclosingClassAt(x, offset);
     int i;
     switch (receiver.kind) {
@@ -123410,7 +124480,7 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
                 SvMemberAt* at = (SvMemberAt*)all->items[i];
                 SvMember* m = at->m;
                 bool staticOk;
-                if (!svIsListable(x, m) || !svMatchesPrefix(m->name, prefix) || !svIsVisible(x, m, fromClass)) continue;
+                if (!svIsListable(x, m) || !svMatchesPrefix(m->name, prefix) || !svIsVisible(x, m, fromClass) || (with && m->kind != SM_FIELD && m->kind != SM_PROPERTY)) continue;
                 staticOk = receiver.kind == TK_STATIC ? m->isStatic : (!m->isStatic || receiver.viaThis);
                 if (!staticOk) continue;
                 svAddMemberItem(q, m, prefix, svMemberBaseScore(x, m, at->depth), at->depth > 0);
@@ -123442,7 +124512,9 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
             }
             break;
         }
+        case TK_LAMBDA: break;   /* (a lambda has no members) */
         default:
+            if (with) break;
             svAddFallbackMembers(q, prefix, fromClass, false);
             if (q->items->count == 0 && prefix[0]) svAddFallbackMembers(q, prefix, fromClass, true);
             break;
@@ -123573,6 +124645,101 @@ static void svAddNamedArgumentSuggestions(SvCompletion* q, int beforeWord, const
     }
 }
 
+/* Is the offset inside a comment or the text of a string? *hole: it is in the `{ }` of a `$"..."` (or not in a string at all: -1) - the offset of the `$`,
+ * *end: where that string ends. Read as the lexer reads it; a string ends with its line at the latest. */
+static bool svInTextAt(const uint16_t* s, int len, int offset, int* hole, int* end) {
+    int i = 0, k, level;
+    *hole = -1; *end = -1;
+    while (i < offset) {
+        uint16_t c = s[i];
+        if (c == '/' && i + 1 < len && s[i + 1] == '/') {
+            while (i < len && s[i] != '\n') i++;
+            if (offset <= i) return true;
+        } else if (c == '/' && i + 1 < len && s[i + 1] == '*') {
+            i += 2;
+            while (i < len && !(s[i] == '*' && i + 1 < len && s[i + 1] == '/')) i++;
+            i += 2;
+            if (offset < i) return true;
+        } else if (c == '"' || c == '\'') {
+            i++;
+            while (i < len && s[i] != c && s[i] != '\n') i += s[i] == '\\' ? 2 : 1;
+            if (offset <= i) return true;
+            i++;
+        } else if (c == '$' && i + 1 < len && s[i + 1] == '"') {
+            int start = i, holeFrom = -1;
+            bool inside = false;
+            i += 2;
+            while (i < len && s[i] != '\n') {
+                if (holeFrom < 0) {
+                    if (s[i] == '"') break;
+                    if (s[i] == '\\') { i += 2; continue; }
+                    if (s[i] == '{') { if (i + 1 < len && s[i + 1] == '{') { i += 2; continue; } holeFrom = i; level = 1; }
+                    i++;
+                    continue;
+                }
+                if (s[i] == '"') {   /* (a string inside) */
+                    for (k = i + 1; k < len && s[k] != '"' && s[k] != '\n'; k++) if (s[k] == '\\') k++;
+                    if (offset > i && offset <= k) return true;
+                    if (k >= len || s[k] == '\n') break;   /* (the hole is not closed yet: this quote ends the whole) */
+                    i = k + 1;
+                    continue;
+                }
+                if (s[i] == '{') level++;
+                else if (s[i] == '}' && --level == 0) { if (offset > holeFrom && offset <= i) inside = true; holeFrom = -1; }
+                i++;
+            }
+            if (holeFrom >= 0 && offset > holeFrom && offset <= i) inside = true;
+            if (inside) { *hole = start; *end = i < len && s[i] == '"' ? i + 1 : i; return false; }
+            if (offset <= i) return true;
+            i++;
+        } else i++;
+    }
+    return false;
+}
+/* the text with the `$"..."` from `start` to `end` blank but for the hole around `offset` - the expression there reads like any other */
+static uint16_t* svHoleText(FcCtx* t, const uint16_t* s, int len, int start, int end, int offset) {
+    uint16_t* r = (uint16_t*)fcAlloc(t, sizeof(uint16_t) * (size_t)(len + 1));
+    int from, to, level = 0, i;
+    memcpy(r, s, sizeof(uint16_t) * (size_t)len);
+    r[len] = 0;
+    for (from = offset - 1; from > start; from--) { if (s[from] == '}') level++; else if (s[from] == '{' && level-- == 0) break; }
+    for (to = offset, level = 0; to < end; to++) { if (s[to] == '{') level++; else if (s[to] == '"' || (s[to] == '}' && level-- == 0)) break; }
+    for (i = start; i < end; i++) if (i <= from || i >= to) r[i] = ' ';
+    return r;
+}
+
+/* what fits where a value of a known type goes: the members of the enum (`Color.Red`), `true`/`false`, after `new` the class and those derived from it */
+static void svAddExpected(SvCompletion* q, int wordStart, const char* prefix, bool afterNew) {
+    SvIndex* x = q->x;
+    SvType want = svExpectedAt(x, wordStart);
+    FcList* context = svContextAt(x, wordStart);
+    int i;
+    if (afterNew) {
+        for (i = 0; i < q->items->count; i++) {
+            SvItem* it = (SvItem*)q->items->items[i];
+            const char* key = it->kind == CK_CLASS && want.kind == TK_INSTANCE ? svResolveClassKey(x, it->text, context, false) : NULL;
+            if (!key) continue;
+            if (strcmp(key, want.name) == 0) { it->score += 1.0f; if (want.args) { const char* full = svWrittenType(x, want); const char* dot = strchr(full, '<'); if (dot) it->text = fcFmt(q->t, "%s%s", it->text, dot); } }
+            else if (svDerivesFrom(x, key, want.name)) it->score += 0.5f;
+        }
+        return;
+    }
+    if (want.kind == TK_PRIMITIVE && want.name && strcmp(want.name, "bool") == 0) {
+        for (i = 0; i < q->items->count; i++) { SvItem* it = (SvItem*)q->items->items[i]; if (it->kind == CK_KEYWORD && (streq0(it->text, "true") || streq0(it->text, "false"))) it->score += 0.25f; }
+    }
+    if (want.kind == TK_PRIMITIVE && want.name && fcDictHas(&x->enumMembers, want.name)) {
+        FcList* members = (FcList*)fcDictGet(&x->enumMembers, want.name);
+        const char* shown = svAfterLastDot(want.name);
+        const char* r = svResolveEnumKey(x, shown, context);
+        if (!r || strcmp(r, want.name) != 0) shown = want.name;
+        for (i = 0; i < members->count; i++) {
+            const char* name = (const char*)members->items[i];
+            const char* text = fcFmt(q->t, "%s.%s", shown, name);
+            if (svMatchesPrefix(name, prefix) || svMatchesPrefix(text, prefix)) svAdd(q, text, CK_ENUMMEMBER, 2.0f - 0.001f * (float)i, fcFmt(q->t, "Enum %s", want.name), NULL);
+        }
+    }
+}
+
 /* `#using` typed so far: ^[ \t]*#using[ \t]+([A-Za-z0-9_.]*)$ (ignore case) on the text of the line before the cursor; NULL: no such line */
 static const char* svUsingTyped(SvCompletion* q, int lineStart, int offset) {
     const uint16_t* s = q->src;
@@ -123645,7 +124812,7 @@ static void svAddCastTypes(SvCompletion* q, int offset, const char* prefix, bool
     }
 }
 
-/* GetSuggestions; the items best first; *replaceStart: the start of the word at the cursor */
+/* GetSuggestions - nothing in a comment or the text of a string (svInTextAt); the items best first; *replaceStart: the start of the word at the cursor */
 static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceStart) {
     SvCompletion q;
     const uint16_t* s = x->src;
@@ -123668,8 +124835,10 @@ static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceS
         else if (svIsAfterNew(s, start)) {
             svAddVisibleTypes(&q, offset, idPrefix, false, false);
             svAddTopLevelNamespaces(&q, idPrefix);
+            svAddExpected(&q, start + 1, idPrefix, true);
         } else {
             svGetIdentifierSuggestions(&q, offset, idPrefix);
+            svAddExpected(&q, start + 1, idPrefix, false);
             svDedupe(&q);   /* (before the named arguments are added: one that is also an identifier stays twice) */
             svAddNamedArgumentSuggestions(&q, start, idPrefix);
             for (i = 0; i < q.items->count; i++) ((SvItem*)q.items->items[i])->order = i;
@@ -124115,6 +125284,66 @@ static int svOtherWidths(const SvAnalyzer* A, int intWidth) {
     return w->floatWidth ? w->floatWidth : A->L->directiveFloatWidth != FC_NULL_INT ? A->L->directiveFloatWidth : w->targetFloat ? w->targetFloat : 64;
 }
 
+/* what the type checker says about a line with an error of the resolver follows from that one: it goes (`source`: where a diagnostic without an origin belongs) */
+static void svWithoutFollowers(FcCtx* c, FcList* diagnostics, int source) {
+    int i, k, n = 0;
+    for (i = 0; i < diagnostics->count; i++) {
+        const FcDiagnostic* d = (const FcDiagnostic*)diagnostics->items[i];
+        bool follows = false;
+        for (k = 0; k < c->resolveErrors->count && !follows; k++) {
+            const FcError* e = (const FcError*)c->resolveErrors->items[k];
+            const char* file = NULL;   /* (of the resolver: the line of the text after the preprocessor; an `#include` moves it) */
+            int line = e->source < 0 ? e->line : fcLineOrigin(c, e->source, e->line, NULL, &file);
+            follows = line == d->line && streq0(file ? file : "", d->file ? d->file : "") && (e->source < 0 || e->source == (d->origin > 0 ? d->origin - 1 : source));
+        }
+        if (!follows) diagnostics->items[n++] = diagnostics->items[i];
+    }
+    diagnostics->count = n;
+}
+/* does the message name one of the names (`'x'`)? */
+static bool svNamesOneOf(const char* message, const FcList* names) {
+    int i;
+    for (i = 0; i < names->count; i++) {
+        const char* name = (const char*)names->items[i];
+        size_t n = strlen(name);
+        const char* p = message;
+        while ((p = strstr(p, name)) != NULL) {
+            if (p > message && (p[-1] == '\'' || p[-1] == '.') && (p[n] == '\'' || p[n] == '(' || p[n] == '.')) return true;
+            p += n;
+        }
+    }
+    return false;
+}
+/* The errors the parser went on behind (FcCtx.recovered), and without what only follows from them: what names a declaration that was left out, and the
+ * warnings of the member an error is in (it was read only in part). */
+static void svWithRecovered(FcCtx* c, FcList* diagnostics, int source) {
+    int i, k, n = 0;
+    for (i = 0; i < diagnostics->count; i++) {
+        const FcDiagnostic* d = (const FcDiagnostic*)diagnostics->items[i];
+        bool follows = false;
+        for (k = 0; k < c->recovered->count && !follows; k++) {
+            const FcRecovered* r = (const FcRecovered*)c->recovered->items[k];
+            const char* file;
+            if (svNamesOneOf(d->message, r->names)) follows = true;
+            else if (r->source == source && r->memberFrom > 0 && d->severity == FC_SEV_WARNING && !d->file && d->line >= fcLineOrigin(c, source, r->memberFrom, NULL, &file) && d->line <= fcLineOrigin(c, source, r->memberTo, NULL, &file)) follows = true;
+        }
+        if (!follows) diagnostics->items[n++] = diagnostics->items[i];
+    }
+    diagnostics->count = n;
+    for (k = 0, n = 0; k < c->recovered->count && n < 20; k++) {
+        const FcRecovered* r = (const FcRecovered*)c->recovered->items[k];
+        FcError e = r->error;
+        FcList* d;
+        if (r->source != source) continue;
+        e.file = NULL;
+        for (i = 0; i < k; i++) { const FcRecovered* b = (const FcRecovered*)c->recovered->items[i]; if (b->source == source && b->error.line == e.line) break; }
+        if (i < k) continue;   /* (one a line: the second follows from the first) */
+        d = fcDiagnosticsOf(c, &e, NULL);
+        for (i = 0; i < d->count; i++) fcListAdd(c, diagnostics, d->items[i]);
+        n++;
+    }
+}
+
 /* Analyze(source, extraImports, basePath, plan, otherFiles) - not allFiles */
 static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, bool withOthers) {
     FcList* volatile diagnostics = fcListNew(c);
@@ -124176,16 +125405,22 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
             fcRethrow(c);
         } FC_END_TRY;
         floatWidth = svOtherWidths(&A, intWidth);
+        c->resolveAll = true;   /* (an unknown name does not hide what the type checker finds elsewhere) */
         resolved = fcResolve(c, program, &L->natives);
+        c->resolveAll = false;
         c->lastSourceOnly = true;   /* (only what lies in the document is reported) */
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, intWidth, floatWidth, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
-        /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
-        if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved, true);
-        c->lastSourceOnly = hasOthers;   /* (without other files the errors of the libraries count too, below) */
-        fcCompile(c, program, resolved, &L->registry, false);
+        if (c->resolveErrors || (c->recovered && c->recovered->count > 0)) {
+            if (c->resolveErrors) { c->err = *(const FcError*)c->resolveErrors->items[0]; c->err.list = c->resolveErrors; svWithoutFollowers(c, diagnostics, documentSource); fcRethrow(c); }
+        } else {
+            /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
+            if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved, true);
+            c->lastSourceOnly = hasOthers;   /* (without other files the errors of the libraries count too, below) */
+            fcCompile(c, program, resolved, &L->registry, false);
+        }
     } FC_CATCH(c) {
         FcError* e = &c->err;
         if (e->kind == FC_ERR_INTERNAL && e->source == SV_OTHER_FILE_BROKEN) otherBroken = true;
@@ -124203,6 +125438,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         }
     } FC_END_TRY;
     c->directiveHook = NULL;
+    c->resolveAll = false;
     if (otherBroken) return NULL;   /* the caller analyses the document alone */
     /* Sorted: the warnings of the document (and of the libraries), not those of the other files */
     for (i = 0; i < c->diags->count; i++) {
@@ -124213,6 +125449,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         if (!other) fcListAdd(c, diagnostics, w);
     }
     svLibraryPaths(c, diagnostics, libraryPaths);
+    if (c->recovered && c->recovered->count > 0) svWithRecovered(c, diagnostics, documentSource);
     svSortDiags(diagnostics);
     return diagnostics;
 }
@@ -124283,13 +125520,16 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         program = fcParseMultiple(c, arr, processed->count);
         SV_SAFE_POINT();
         floatWidth = svOtherWidths(&A, intWidth);
+        c->resolveAll = true;
         resolved = fcResolve(c, program, &L->natives);
+        c->resolveAll = false;
         SV_SAFE_POINT();
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, firstOwn, firstOwn, intWidth, floatWidth, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
         SV_SAFE_POINT();
+        if (c->resolveErrors) { c->err = *(const FcError*)c->resolveErrors->items[0]; c->err.list = c->resolveErrors; svWithoutFollowers(c, diagnostics, -1); fcRethrow(c); }
         /* E6004 (driverwarn.c): a program's, not a library's */
         if (!in->ownImport) fcDriverCheck(c, L, processed, program, resolved, true);
         fcCompile(c, program, resolved, &L->registry, false);
@@ -124308,6 +125548,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         } else whole = false;
     } FC_END_TRY;
     c->directiveHook = NULL;
+    c->resolveAll = false;
     if (!whole) return NULL;
     for (i = 0; i < c->diags->count; i++) fcListAdd(c, diagnostics, c->diags->items[i]);
     svLibraryPaths(c, diagnostics, libraryPaths);
@@ -124459,6 +125700,7 @@ static FcList* svAnalyzeOnce(FcCtx* out, const char* preludePath, const char* st
     FcList* r = NULL;
     int i;
     if (in->seen) { w->filesSeen = fcListNew(w); w->fileSeen = svFileSeen; }
+    w->recovered = fcListNew(w);   /* (an error does not hide the others) */
     found = svAnalyze(w, preludePath, storeRoot, in, extraImports, withOthers);
     if (in->seen) svSeenAdd(in->seen, w->filesSeen);
     if (found) {
@@ -125220,7 +126462,44 @@ static SvText* svIndexText(SvServer* S, const SvPFile* f, SvText** held) {
     *held = svGenLast(S, f->path);
     return *held;
 }
+/* the files around a document for its index (the texts in `held` are released by svReleaseHeld) */
+static SvFile* svFilesAround(SvServer* S, SvDoc* d, int* count, uint64_t* hash, SvText*** heldOut, int* nheldOut);
+static void svReleaseHeld(SvServer* S, SvText** held, int nheld) {
+    int i;
+    if (nheld <= 0) return;
+    svLock(&S->mu);
+    for (i = 0; i < nheld; i++) svTextUnref(held[i]);
+    svUnlock(&S->mu);
+}
 static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
+    SvText** held;
+    uint64_t key;
+    int n, nheld;
+    SvFile* files = svFilesAround(S, d, &n, &key, &held, &nheld);
+    if (!(d->index && d->indexKey == key)) {
+        if (d->index) svIndexFree(&S->lang, d->index);
+        d->index = svBuild(&S->lang, d->text->p, d->text->len, NULL, files, n);   /* (it copies the texts of the files it indexes: svIndexOfProjectFile) */
+        d->indexKey = key;
+    }
+    svReleaseHeld(S, held, nheld);
+    return d->index;
+}
+/* the index in which the expression in the `{ }` of a `$"..."` at `offset` is code (NULL: the offset is in no such place, *text: in a comment or a string);
+ * the caller frees it with svIndexFree */
+static SvIndex* svHoleIndex(SvServer* S, SvDoc* d, int offset, bool* text) {
+    SvText** held;
+    SvFile* files;
+    SvIndex* x;
+    uint64_t key;
+    int n, nheld, hole, end;
+    *text = svInTextAt(d->text->p, d->text->len, offset, &hole, &end);
+    if (*text || hole < 0) return NULL;
+    files = svFilesAround(S, d, &n, &key, &held, &nheld);
+    x = svBuild(&S->lang, svHoleText(S->lang.tmp, d->text->p, d->text->len, hole, end, offset), d->text->len, NULL, files, n);
+    svReleaseHeld(S, held, nheld);
+    return x;
+}
+static SvFile* svFilesAround(SvServer* S, SvDoc* d, int* count, uint64_t* hash, SvText*** heldOut, int* nheldOut) {
     SvProject* p = svFindProject(S, d->project);
     SvFile* files;
     SvText** held = NULL;
@@ -125260,7 +126539,7 @@ static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
                 SvText* t = svIndexText(S, &p->libs[i].files[k], &h);
                 if (h) held[nheld++] = h;
                 if (!t) continue;
-                files[n].path = fcStr(S->lang.tmp, p->libs[i].files[k].path); files[n].text = t->p; files[n].len = t->len;
+                files[n].path = fcStr(S->lang.tmp, p->libs[i].files[k].path); files[n].import = p->libs[i].import; files[n].ns = p->libs[i].ns; files[n].text = t->p; files[n].len = t->len;
                 n++;
                 key = (key * 1099511628211ULL) ^ t->hash;
             }
@@ -125272,17 +126551,8 @@ static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
         key = (key * 1099511628211ULL) ^ d->includes[i].text->hash;
     }
     key ^= (uint64_t)S->epoch * 0x9E3779B97F4A7C15ULL;
-    if (!(d->index && d->indexKey == key)) {
-        if (d->index) svIndexFree(&S->lang, d->index);
-        d->index = svBuild(&S->lang, d->text->p, d->text->len, NULL, files, n);   /* (it copies the texts of the files it indexes: svIndexOfProjectFile) */
-        d->indexKey = key;
-    }
-    if (nheld > 0) {
-        svLock(&S->mu);
-        for (i = 0; i < nheld; i++) svTextUnref(held[i]);
-        svUnlock(&S->mu);
-    }
-    return d->index;
+    *count = n; *hash = key; *heldOut = held; *nheldOut = nheld;
+    return files;
 }
 
 /* ---- the messages ---- */
@@ -125462,9 +126732,13 @@ static void svDefaultBase(SvDoc* d, FcCtx* t) {
 
 /* `completion` */
 static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
-    SvIndex* x = svDocIndex(S, d);
+    bool text;
+    SvIndex* hole = svHoleIndex(S, d, offset, &text);
+    SvIndex* x = hole ? hole : svDocIndex(S, d);
     int replaceStart, i;
-    FcList* items = svGetSuggestions(&S->lang, x, offset, &replaceStart);
+    FcList* items;
+    if (text) { fcBufFmt(b, "{\"replaceStart\":%d,\"items\":[]}", offset); return; }
+    items = svGetSuggestions(&S->lang, x, offset, &replaceStart);
     fcBufFmt(b, "{\"replaceStart\":%d,\"items\":[", replaceStart);
     for (i = 0; i < items->count; i++) {
         SvItem* it = (SvItem*)items->items[i];
@@ -125477,6 +126751,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
         fcBufChar(b, '}');
     }
     fcBufStr(b, "]}");
+    if (hole) svIndexFree(&S->lang, hole);
 }
 
 static void svCapabilities(FcBuf* b) {
@@ -126944,6 +128219,9 @@ typedef struct SvResolved {
     bool include;          /* an #include line: `file` is the path as written */
     const char* enumKey;   /* an enum (its full name), also of one of its members */
     const char* enumMember;/* a member of the enum `enumKey` (its name); NULL: the enum itself */
+    const char* builtin;   /* a member the language itself has (`Length` of a string): "property" or "method"; no declaration anywhere */
+    const char* signature; /* the parameters of `member` likewise (NULL: as declared) */
+    const char* typeText;  /* the type of `member` as it is there, its type parameters replaced (`Person` instead of `T`; NULL: as declared) */
     const char* nsName;    /* a namespace (its full name; refactoring only: see svRefactorTarget) */
 } SvResolved;
 
@@ -126993,6 +128271,18 @@ static SvResolved* svResolveMemberOfType(SvIndex* x, SvType type, const char* id
                 const char* key = svExtensionClassAt(type, at);
                 SvMember* m = key && fcDictHas(&x->classes, key) ? svNavFindMember(x, key, identifier) : NULL;
                 if (m && (at == 0 || m->extension)) return svMemberTarget(t, m);
+            }
+            {   /* (one the language itself has: `Length`) */
+                int n, i;
+                const SvBuiltin* b = svBuiltinsFor(type, &n);
+                for (i = 0; i < n; i++) if (strcmp(b[i].name, strcmp(identifier, "length") == 0 ? "Length" : identifier) == 0) {
+                    SvResolved* r = svResolvedNew(t, NULL, 0, NULL);
+                    const char* result = !b[i].returnType ? "" : strcmp(b[i].returnType, "buffer") == 0 ? "byte[]" : b[i].returnType;
+                    r->builtin = b[i].isProperty ? "property" : "method";
+                    r->text = b[i].isProperty ? fcFmt(t, "(property) %s.%s : %s", svWrittenType(x, type), identifier, result)
+                        : fcFmt(t, "(method) %s.%s(%s)%s%s", svWrittenType(x, type), identifier, b[i].signature, result[0] ? " \xE2\x86\x92 " : "", result);
+                    return r;
+                }
             }
             return NULL;
         }
@@ -127252,10 +128542,10 @@ static const char* svWrittenTypeBefore(SvIndex* x, int k) {
     return NULL;
 }
 
-static const char* svTypeText(FcCtx* t, SvType ty) {
+static const char* svTypeText(SvIndex* x, SvType ty) {
     switch (ty.kind) {
-        case TK_INSTANCE: case TK_STATIC: case TK_ENUM: case TK_PRIMITIVE: case TK_NAMESPACE: return ty.name;
-        case TK_ARRAY: return fcFmt(t, "%s[]", ty.name);
+        case TK_INSTANCE: case TK_PRIMITIVE: case TK_ARRAY: case TK_LAMBDA: return svWrittenType(x, ty);
+        case TK_STATIC: case TK_ENUM: case TK_NAMESPACE: return ty.name;
         default: return NULL;
     }
 }
@@ -127271,11 +128561,11 @@ static SvResolved* svLocalTarget(SvIndex* x, int decl, int kind, int use) {
     r->localKind = kind;
     if (!type && kind != SV_LOCAL_GLOBAL) {
         SvType inferred = svFindLocal(x, name, svTokenOffset(x, use), 0, &found);
-        type = found ? svTypeText(t, inferred) : NULL;
+        type = found ? svTypeText(x, inferred) : NULL;
     }
     if (!type && kind == SV_LOCAL_GLOBAL) {
         SvType inferred = svScanDeclarations(x, name, 0, INT32_MAX, svTokenOffset(x, use), 0, x->usings, &found, svUnknown, false, true);
-        type = found ? svTypeText(t, inferred) : NULL;
+        type = found ? svTypeText(x, inferred) : NULL;
     }
     r->text = fcFmt(t, "(%s) %s : %s", kind == SV_LOCAL_VARIABLE ? "local variable" : kind == SV_LOCAL_PARAMETER ? "parameter" : kind == SV_LOCAL_GLOBAL ? "global variable" : "lambda parameter", name,
                     type ? type : kind == SV_LOCAL_VARIABLE || kind == SV_LOCAL_GLOBAL ? "var" : "any");
@@ -127400,11 +128690,11 @@ static const char* svHeader(FcCtx* t, const SvResolved* r) {
     if (r->text) return r->text;
     if (r->member) {
         const SvMember* m = r->member;
-        const char* type = m->typeText ? m->typeText : m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
-        const char* owner = m->owner[0] ? fcFmt(t, "%s.", fcNumberClassShown(m->owner)) : "";
+        const char* type = r->typeText ? r->typeText : m->fullType ? m->fullType : m->typeText ? m->typeText : m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
+        const char* owner = strcmp(m->owner, "$array") == 0 ? "" : m->owner[0] ? fcFmt(t, "%s.", fcNumberClassShown(m->owner[0] == '$' ? m->owner + 1 : m->owner)) : "";
         switch (m->kind) {
-            case SM_METHOD: return fcFmt(t, "(method) %s%s(%s)%s%s", owner, m->name, m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type);
-            case SM_CONSTRUCTOR: return fcFmt(t, "(constructor) new %s(%s)", m->owner, m->signature ? m->signature : "");
+            case SM_METHOD: return fcFmt(t, "(method) %s%s(%s)%s%s", owner, m->name, r->signature ? r->signature : m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type);
+            case SM_CONSTRUCTOR: return fcFmt(t, "(constructor) new %s(%s)", m->owner, r->signature ? r->signature : m->signature ? m->signature : "");
             case SM_PROPERTY: return fcFmt(t, "(property) %s%s%s%s", owner, m->name, type[0] ? " : " : "", type);
             default: return fcFmt(t, "(field) %s%s%s%s", owner, m->name, type[0] ? " : " : "", type);
         }
@@ -127465,60 +128755,198 @@ static int svFindOpenCall(SvIndex* x, int caret, int* required) {
     return pos[n - 1];
 }
 
-static SvMember* svPickOverload(FcList* overloads, int required) {
-    SvMember* best = NULL;
-    int i;
-    for (i = 0; i < overloads->count; i++) {
-        SvMember* m = (SvMember*)overloads->items[i];
-        if (m->paramCount >= required && (!best || m->paramCount < best->paramCount)) best = m;
-    }
-    if (best) return best;
-    for (i = 0; i < overloads->count; i++) {
-        SvMember* m = (SvMember*)overloads->items[i];
-        if (!best || m->paramCount > best->paramCount) best = m;
-    }
-    return best;
-}
+/* ---- the overloads of a call ---- */
+/* one of them: its header, its documentation and its parameters as the header writes them (const char*) */
+typedef struct SvSignature { const char* header; const char* doc; FcList* parameters; SvResolved* symbol; } SvSignature;
 
-/* TryResolveCall */
-static SvResolved* svResolveCall(SvIndex* x, int paren, int required) {
+/* `int x, Dictionary<string, int> y` at the commas outside of brackets */
+static FcList* svSplitParameters(FcCtx* t, const char* text) {
+    FcList* r = fcListNew(t);
+    int level = 0;
+    const char* a = text;
+    const char* p;
+    for (p = text; ; p++) {
+        if (*p == '<' || *p == '(' || *p == '[') level++;
+        else if (*p == '>' || *p == ')' || *p == ']') level--;
+        if (!*p || (*p == ',' && level <= 0)) {
+            while (*a == ' ') a++;
+            if (p > a) fcListAdd(t, r, (void*)fcStrN(t, a, (size_t)(p - a)));
+            a = p + 1;
+            if (!*p) break;
+        }
+    }
+    return r;
+}
+/* the text of a type or of a list of parameters (`named`: each ends with a name) with the type parameters replaced that are known */
+static const char* svWithTypes(SvIndex* x, const char* text, const SvSub* sub, bool named) {
+    FcBuf b = {0};
+    const char* p = text;
+    int i;
+    if (!sub->names) return text;
+    fcBufStr(&b, "");
+    while (*p) {
+        const char* a = p;
+        const SvType* with = NULL;
+        while (svTextWordChar(*p)) p++;
+        if (p == a) { fcBufChar(&b, *p++); continue; }
+        for (i = 0; i < sub->names->count && i < sub->types->count; i++) {
+            const char* name = (const char*)sub->names->items[i];
+            if (strlen(name) == (size_t)(p - a) && strncmp(name, a, (size_t)(p - a)) == 0) with = (const SvType*)sub->types->items[i];
+        }
+        if (with && with->kind != TK_UNKNOWN && !(named && (*p == ',' || !*p) && a > text && a[-1] == ' ')) fcBufStr(&b, svWrittenType(x, *with));
+        else for (; a < p; a++) fcBufChar(&b, *a);
+    }
+    return fcBufDone(x->lang->tmp, &b);
+}
+/* how well an argument of the type `given` fits a parameter of the type `want` (0: nothing is known) */
+static int svArgumentFits(SvIndex* x, SvType want, SvType given) {
+    if (want.kind == TK_UNKNOWN || want.kind == TK_OPEN || given.kind == TK_UNKNOWN) return 0;
+    if (want.kind != given.kind) return -3;
+    if (want.kind == TK_LAMBDA) { int a = want.args ? want.args->count : 0, b = given.args ? given.args->count : 0; return a == b ? 2 : -3; }
+    if (want.kind == TK_ARRAY) return want.of && given.of ? svArgumentFits(x, *want.of, *given.of) : 1;
+    if (!want.name || !given.name) return 0;
+    if (strcmp(want.name, given.name) == 0) return 3;
+    if (want.kind == TK_INSTANCE) return svDerivesFrom(x, given.name, want.name) ? 2 : -3;
+    if (svIsNumber(want) && svIsNumber(given)) return strcmp(want.name, "float") == 0 ? 1 : -1;
+    return -3;
+}
+/* the overloads of the call with its `(` at the token `open`, those the code there may use; *chosen: the one its arguments fit best - `required`: at least so
+ * many parameters (the arguments begun), `exact`: the call is complete, so many arguments; on a tie the one with a documentation, then the shorter */
+static FcList* svSignaturesAt(SvIndex* x, int open, int required, bool exact, int* chosen) {
     FcCtx* t = x->lang->tmp;
-    const uint16_t* s = x->src;
-    int end = paren, nameStart, before, i;
+    FcList* out = fcListNew(t);
+    SvType receiver;
+    const char* typeArgs;
+    const char* name;
     bool isNew;
-    SvResolved* symbol;
-    while (end > 0 && fcIsWhiteSpace(s[end - 1])) end--;
-    if (end <= 0 || !svNavIdent(s[end - 1])) return NULL;
-    symbol = svResolveSymbol(x, end - 1);
-    if (!symbol) return NULL;
-    nameStart = end;
-    while (nameStart > 0 && (svNavIdent(s[nameStart - 1]) || s[nameStart - 1] == '.')) nameStart--;
-    before = nameStart;
-    while (before > 0 && fcIsWhiteSpace(s[before - 1])) before--;
-    isNew = before >= 3 && s[before - 3] == 'n' && s[before - 2] == 'e' && s[before - 1] == 'w' && (before == 3 || !svNavIdent(s[before - 4]));
-    if (isNew && symbol->cls) {
-        FcList* ctors = fcListNew(t);
-        SvMember* chosen;
-        for (i = 0; i < symbol->cls->members->count; i++) {
-            SvMember* m = (SvMember*)symbol->cls->members->items[i];
-            if (m->kind == SM_CONSTRUCTOR && svDocAt(m->source, t, m->declLine)) fcListAdd(t, ctors, m);
+    FcList* all = svOverloadsAt(x, open, &receiver, &typeArgs, &name, &isNew);
+    const char* from = svEnclosingClassAt(x, svTokenOffset(x, open));
+    SvCall call;
+    SvType given[16];
+    int i, k, e, n = 0, best = 0;
+    *chosen = 0;
+    call.paren = open; call.close = svMatchForward(x, open, TT_LParen, TT_RParen); call.typeArgs = typeArgs;
+    if (call.close < 0) { int stop = svExpressionEnd(x, open + 1 < x->ntok ? open + 1 : open, x->ntok); call.close = stop > open ? stop : open; }
+    if (call.close < x->ntok) for (; n < 16 && n < (required > 0 ? required : 0) && (k = svCallArg(x, &call, n, &e)) >= 0; n++) given[n] = svEval(x, k, e, 0);
+    for (i = 0; i < all->count; i++) {
+        SvMember* m = (SvMember*)all->items[i];
+        SvClass* owner = svClassGet(x, m->owner);
+        SvSignature* g;
+        SvSub sub;
+        const char* signature;
+        int score;
+        if (!svIsVisible(x, m, from) && !(from && strcmp(from, m->owner) == 0)) continue;
+        g = (SvSignature*)fcAlloc(t, sizeof *g);
+        g->symbol = svMemberTarget(t, m);
+        signature = m->signature ? m->signature : "";
+        if (m->ownerParams || m->typeParams) {   /* (`Add(Person value)` instead of `Add(T value)` where it is known) */
+            SvSub known = svSubOfCall(x, receiver, m, call.close < x->ntok && SVTY(x, call.close) == TT_RParen ? &call : NULL, 0);
+            signature = svWithTypes(x, signature, &known, true);
+            if (m->fullType) g->symbol->typeText = svWithTypes(x, m->fullType, &known, false);
         }
-        chosen = svPickOverload(ctors, required);
-        if (chosen) { SvResolved* r = svResolvedNew(t, symbol->file, symbol->line, symbol->prelude); r->member = chosen; return r; }
-        return symbol;
+        g->symbol->signature = signature;
+        g->header = svHeader(t, g->symbol);
+        g->doc = svResolvedDoc(t, g->symbol);
+        if (!g->doc && isNew && owner) g->doc = svDocAt(owner->source, t, owner->declLine);
+        g->parameters = svSplitParameters(t, signature);
+        fcListAdd(t, out, g);
+        score = m->paramCount >= required ? 1000 : 0;
+        if (exact && m->paramCount == required) score += 400;
+        sub = svSubOf(x, receiver, m);
+        sub.open = m->typeParams;
+        for (k = 0; k < n && k < m->paramFulls->count; k++) if (m->paramFulls->items[k]) score += 20 * svArgumentFits(x, svTypeOfText(x, (const char*)m->paramFulls->items[k], owner ? owner->context : NULL, &sub), given[k]);
+        if (svDocAt(m->source, t, m->declLine)) score += 10;
+        score -= m->paramCount < 9 ? m->paramCount : 9;
+        if (out->count == 1 || score > best) { best = score; *chosen = out->count - 1; }
     }
-    if (symbol->member && symbol->member->kind == SM_METHOD) {
-        FcList* all = svMembersOfWithDepth(x, symbol->member->owner);
-        FcList* overloads = fcListNew(t);
-        SvMember* chosen;
-        for (i = 0; i < all->count; i++) {
-            SvMember* m = ((SvMemberAt*)all->items[i])->m;
-            if (strcmp(m->name, symbol->member->name) == 0 && m->kind == SM_METHOD && svDocAt(m->source, t, m->declLine)) fcListAdd(t, overloads, m);
+    if (out->count == 0 && name) {   /* (a method the language itself has: `s.ToBytes(`; a lambda in a variable or a field: `f(`) */
+        int count;
+        const SvBuiltin* b = svBuiltinsFor(receiver, &count);
+        const char* header = NULL;
+        const char* parameters = "";
+        for (i = 0; i < count && !header; i++) if (!b[i].isProperty && strcmp(b[i].name, name) == 0) {
+            parameters = b[i].signature;
+            header = fcFmt(t, "(method) %s.%s(%s)%s%s", svWrittenType(x, receiver), name, parameters, b[i].returnType ? " \xE2\x86\x92 " : "", b[i].returnType ? strcmp(b[i].returnType, "buffer") == 0 ? "byte[]" : b[i].returnType : "");
         }
-        chosen = svPickOverload(overloads, required);
-        return chosen ? svMemberTarget(t, chosen) : symbol;
+        if (!header && !isNew) {
+            SvType held = open >= 2 && SVTY(x, open - 2) == TT_Dot ? svMemberType(x, receiver, name, NULL, 0) : svResolveName(x, name, svTokenOffset(x, open), 0);
+            if (held.kind == TK_LAMBDA) {
+                FcBuf ps = {0};
+                fcBufStr(&ps, "");
+                for (i = 0; held.args && i < held.args->count; i++) fcBufFmt(&ps, "%s%s", i ? ", " : "", svWrittenType(x, *(const SvType*)held.args->items[i]));
+                parameters = fcBufDone(t, &ps);
+                header = fcFmt(t, "(lambda) %s(%s)%s%s", name, parameters, held.of && held.of->kind != TK_UNKNOWN ? " \xE2\x86\x92 " : "", held.of && held.of->kind != TK_UNKNOWN ? svWrittenType(x, *held.of) : "");
+            }
+        }
+        if (header) {
+            SvSignature* g = (SvSignature*)fcAlloc(t, sizeof *g);
+            g->symbol = svResolvedNew(t, NULL, 0, NULL);
+            g->symbol->text = header;
+            g->header = header; g->doc = NULL; g->parameters = svSplitParameters(t, parameters);
+            fcListAdd(t, out, g);
+        }
     }
-    return symbol;
+    return out;
+}
+/* ,"overload":n,"overloads":[{"header","doc","parameters":[...]}] */
+static void svOverloadsJson(FcList* all, int chosen, FcBuf* b) {
+    int i, k;
+    fcBufFmt(b, ",\"overload\":%d,\"overloads\":[", chosen);
+    for (i = 0; i < all->count; i++) {
+        SvSignature* g = (SvSignature*)all->items[i];
+        fcBufStr(b, i ? ",{\"header\":" : "{\"header\":");
+        svJsonEsc(b, g->header);
+        fcBufStr(b, ",\"doc\":");
+        svJsonEsc(b, g->doc);
+        fcBufStr(b, ",\"parameters\":[");
+        for (k = 0; k < g->parameters->count; k++) { if (k) fcBufChar(b, ','); svJsonEsc(b, (const char*)g->parameters->items[k]); }
+        fcBufStr(b, "]}");
+    }
+    fcBufChar(b, ']');
+}
+/* `hover` on the name of a method or, behind `new`, of a class: the overload that is called there, and the others (NULL: nothing to choose from; *chosen) */
+static SvResolved* svHoverOverload(SvIndex* x, int offset, SvResolved* r, FcList** all, int* chosen) {
+    int idStart, tok, open, i, e, n = 0;
+    const char* name = svReadIdentifierAt(x, offset, &idStart);
+    bool method = r->member && r->member->kind == SM_METHOD;
+    SvCall call;
+    *all = NULL; *chosen = 0;
+    if (!name || (tok = svFindTokenIndex(x, idStart)) < 0) return r;
+    if (!method && !(r->cls && SVTY(x, svFirstTokenOfChainEndingAt(x, tok)) == TT_New)) {
+        if (r->member && (r->member->ownerParams || r->member->typeParams) && tok >= 2 && (SVTY(x, tok - 1) == TT_Dot || SVTY(x, tok - 1) == TT_QuestionDot)) {
+            SvType type = svTypeOfMemberIn(x, svEval(x, svFirstTokenOfChainEndingAt(x, tok - 2), tok - 2, 0), r->member, NULL, 0);
+            if (type.kind != TK_UNKNOWN) r->typeText = svWrittenType(x, type);
+        }
+        return r;
+    }
+    if (method) {   /* (on the declaration itself: that one) */
+        SvClass* k = svClassGet(x, r->member->owner);
+        for (i = 0; k && i < k->members->count; i++) {
+            SvMember* m = (SvMember*)k->members->items[i];
+            if (m->source == x && m->kind == SM_METHOD && strcmp(m->name, name) == 0 && m->declLine == SVT(x, tok)->line && !(tok > 0 && SVTY(x, tok - 1) == TT_Dot)) return svMemberTarget(x->lang->tmp, m);
+        }
+    }
+    open = tok + 1;
+    if (open < x->ntok && SVTY(x, open) == TT_Lt) { int after = svTypeArgsEnd(x, open, x->ntok); if (after > 0) open = after; }
+    if (open >= x->ntok || SVTY(x, open) != TT_LParen) return r;
+    call.paren = open; call.close = svMatchForward(x, open, TT_LParen, TT_RParen); call.typeArgs = NULL;
+    if (call.close > 0) while (n < 16 && svCallArg(x, &call, n, &e) >= 0) n++;
+    else {   /* (the call is still being typed: what stands on its line) */
+        int level = 0;
+        for (i = open + 1; i < x->ntok && !SVT(x, i)->newlineBefore && SVTY(x, i) != TT_Eof && SVTY(x, i) != TT_Semicolon && SVTY(x, i) != TT_RBrace; i++) {
+            FcTokenType t = SVTY(x, i);
+            if (n == 0) n = 1;
+            if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) level++;
+            else if (t == TT_RParen || t == TT_RBracket) level--;
+            else if (t == TT_Comma && level == 0) n++;
+        }
+    }
+    *all = svSignaturesAt(x, open, n, call.close > 0, chosen);
+    if ((*all)->count == 0) { *all = NULL; return r; }
+    r = ((SvSignature*)(*all)->items[*chosen])->symbol;
+    if (!r->doc) r->doc = ((SvSignature*)(*all)->items[*chosen])->doc;
+    if ((*all)->count == 1) *all = NULL;
+    return r;
 }
 
 /* ---- the answers ---- */
@@ -127532,10 +128960,10 @@ static void svTargetJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
     fcBufFmt(b, ",\"line\":%d", r->line);
 }
 
-static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
+static void svSymbolFields(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
     FcCtx* t = S->lang.tmp;
     const char* doc = svResolvedDoc(t, r);
-    const char* kind = r->localKind == SV_LOCAL_VARIABLE ? "local" : r->localKind == SV_LOCAL_PARAMETER ? "parameter" : r->localKind == SV_LOCAL_GLOBAL ? "global" : r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
+    const char* kind = r->builtin ? r->builtin : r->localKind == SV_LOCAL_VARIABLE ? "local" : r->localKind == SV_LOCAL_PARAMETER ? "parameter" : r->localKind == SV_LOCAL_GLOBAL ? "global" : r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
         : r->cls ? (r->cls->isInterface ? "interface" : "class") : r->include ? "include" : "enum";
     fcBufStr(b, "{\"header\":");
     svJsonEsc(b, svHeader(t, r));
@@ -127543,8 +128971,8 @@ static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
     svJsonEsc(b, doc);
     fcBufChar(b, ',');
     svTargetJson(S, d, r, b);
-    fcBufChar(b, '}');
 }
+static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) { svSymbolFields(S, d, r, b); fcBufChar(b, '}'); }
 
 /* the same declaration */
 static bool svSameTarget(const SvResolved* a, const SvResolved* b) {
@@ -127711,7 +129139,7 @@ static SvIndex* svProjectFileIndex(SvServer* S, SvProject* p, int at) {
         if (!imported) continue;
         for (k = 0; k < p->libs[i].nfiles; k++) {
             SvText* o = svOverlay(S, &p->libs[i].files[k]);
-            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].text = o->p; files[n].len = o->len;
+            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].import = p->libs[i].import; files[n].ns = p->libs[i].ns; files[n].text = o->p; files[n].len = o->len;
             n++;
         }
     }
@@ -127733,6 +129161,7 @@ static SvIndex* svLibraryFileIndex(SvServer* S, SvProject* p, SvPLib* lib, int a
         SvText* o;
         if (i == at) continue;
         o = svOverlay(S, &lib->files[i]);
+        files[n].import = lib->import; files[n].ns = lib->ns;
         files[n].path = fcStr(t, lib->files[i].path); files[n].text = o->p; files[n].len = o->len;
         n++;
         svTextImports(o, t, imports);
@@ -127744,11 +129173,11 @@ static SvIndex* svLibraryFileIndex(SvServer* S, SvProject* p, SvPLib* lib, int a
         if (!imported) continue;
         for (k = 0; k < p->libs[i].nfiles; k++) {
             SvText* o = svOverlay(S, &p->libs[i].files[k]);
-            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].text = o->p; files[n].len = o->len;
+            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].import = p->libs[i].import; files[n].ns = p->libs[i].ns; files[n].text = o->p; files[n].len = o->len;
             n++;
         }
     }
-    return svBuild(&S->lang, me->p, me->len, NULL, files, n);
+    return svBuildIn(&S->lang, me->p, me->len, NULL, files, n, lib->ns);
 }
 
 /* the library of the project `p` one of whose files is `path`; NULL: none */
@@ -129733,27 +131162,45 @@ static bool svHierarchy(FcJson* params) {
     return !(v && v->kind == FJ_BOOL && !v->b);
 }
 
+static bool svOnIncludeLine(SvIndex* x, int offset) {
+    int line = svLineOfOffset(x, offset), i;
+    for (i = 0; i < x->includes->count; i++) if (((SvInclude*)x->includes->items[i])->line == line) return true;
+    return false;
+}
 static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcJson* params, FcBuf* b) {
-    SvIndex* x = svDocIndex(S, d);
     FcCtx* t = S->lang.tmp;
-    if (strcmp(method, "hover") == 0) {
+    bool text = false;
+    SvIndex* hole = strcmp(method, "hover") == 0 || strcmp(method, "signature") == 0 || strcmp(method, "definition") == 0 ? svHoleIndex(S, d, offset, &text) : NULL;   /* (in the `{ }` of a `$"..."`) */
+    SvIndex* x = hole ? hole : svDocIndex(S, d);
+    if (text && strcmp(method, "hover") == 0 && !svOnIncludeLine(x, offset)) fcBufStr(b, "null");
+    else if (strcmp(method, "hover") == 0) {
         SvResolved* r = svResolveSymbol(x, offset);
-        if (!r || r->include) fcBufStr(b, "null"); else svSymbolJson(S, d, r, b);
+        FcList* all = NULL;
+        int chosen = 0;
+        if (r && !r->include) r = svHoverOverload(x, offset, r, &all, &chosen);
+        if (!r || r->include) fcBufStr(b, "null");
+        else {
+            svSymbolFields(S, d, r, b);
+            if (all) svOverloadsJson(all, chosen, b);
+            fcBufChar(b, '}');
+        }
     } else if (strcmp(method, "definition") == 0) {
         SvResolved* r = svResolveSymbol(x, offset);
         if (!r || r->line <= 0) fcBufStr(b, "null");
         else { fcBufChar(b, '{'); svTargetJson(S, d, r, b); fcBufChar(b, '}'); }
     } else if (strcmp(method, "signature") == 0) {
-        int required = 0, paren = svFindOpenCall(x, offset, &required);
-        SvResolved* r = paren >= 0 ? svResolveCall(x, paren, required) : NULL;
-        if (!r) fcBufStr(b, "null");
+        int required = 0, paren = svFindOpenCall(x, offset, &required), tok = paren >= 0 ? svFindTokenIndex(x, paren) : -1, chosen = 0, i;
+        FcList* all = tok > 0 ? svSignaturesAt(x, tok, required, false, &chosen) : NULL;
+        if (!all || all->count == 0) fcBufStr(b, "null");
         else {
-            int i;
+            SvResolved* r = ((SvSignature*)all->items[chosen])->symbol;
             fcBufFmt(b, "{\"paren\":%d,\"active\":%d,\"symbol\":", paren, required > 0 ? required - 1 : 0);
             svSymbolJson(S, d, r, b);
             fcBufStr(b, ",\"parameters\":[");
             if (r->member) for (i = 0; i < r->member->paramNames->count; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, (const char*)r->member->paramNames->items[i]); }
-            fcBufStr(b, "]}");
+            fcBufChar(b, ']');
+            svOverloadsJson(all, chosen, b);
+            fcBufChar(b, '}');
         }
     } else if (strcmp(method, "references") == 0) {
         const char* scope = params ? svJStr(params, "scope") : NULL;
@@ -129771,6 +131218,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
     else if (strcmp(method, "declarations") == 0) svDeclarations(x, b);
     else if (strcmp(method, "inactive") == 0) { if (!svInactive(x, params, b)) fcBufStr(b, "[]"); }
     else fcBufStr(b, "null");
+    if (hole) svIndexFree(&S->lang, hole);
     (void)t;
 }
 
@@ -129780,7 +131228,7 @@ static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b) {
     bool ok;
     FcCtx* t = S->lang.tmp;
     if (!name) { fcBufStr(b, "null"); return; }
-    ok = strcmp(name, "standard") == 0 ? fcReadText(S->preludePath, &text) : svPreludeSourceOfImport(&S->lang, name, &text);
+    ok = strcmp(name, "standard") == 0 ? fcReadText(S->preludePath, &text) : svPreludeSourceOfImport(&S->lang, name, &text, NULL);
     if (!ok) { fcBufStr(b, "null"); fcU16Free(&text); return; }
     fcBufStr(b, "{\"title\":");
     svJsonEsc(b, strcmp(name, "standard") == 0 ? "Standard library (prelude)" : fcFmt(t, "Prelude '%s'", fcStartsWith(name, "pkg:") ? name + 4 : name));

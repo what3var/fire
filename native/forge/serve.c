@@ -779,7 +779,44 @@ static SvText* svIndexText(SvServer* S, const SvPFile* f, SvText** held) {
     *held = svGenLast(S, f->path);
     return *held;
 }
+/* the files around a document for its index (the texts in `held` are released by svReleaseHeld) */
+static SvFile* svFilesAround(SvServer* S, SvDoc* d, int* count, uint64_t* hash, SvText*** heldOut, int* nheldOut);
+static void svReleaseHeld(SvServer* S, SvText** held, int nheld) {
+    int i;
+    if (nheld <= 0) return;
+    svLock(&S->mu);
+    for (i = 0; i < nheld; i++) svTextUnref(held[i]);
+    svUnlock(&S->mu);
+}
 static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
+    SvText** held;
+    uint64_t key;
+    int n, nheld;
+    SvFile* files = svFilesAround(S, d, &n, &key, &held, &nheld);
+    if (!(d->index && d->indexKey == key)) {
+        if (d->index) svIndexFree(&S->lang, d->index);
+        d->index = svBuild(&S->lang, d->text->p, d->text->len, NULL, files, n);   /* (it copies the texts of the files it indexes: svIndexOfProjectFile) */
+        d->indexKey = key;
+    }
+    svReleaseHeld(S, held, nheld);
+    return d->index;
+}
+/* the index in which the expression in the `{ }` of a `$"..."` at `offset` is code (NULL: the offset is in no such place, *text: in a comment or a string);
+ * the caller frees it with svIndexFree */
+static SvIndex* svHoleIndex(SvServer* S, SvDoc* d, int offset, bool* text) {
+    SvText** held;
+    SvFile* files;
+    SvIndex* x;
+    uint64_t key;
+    int n, nheld, hole, end;
+    *text = svInTextAt(d->text->p, d->text->len, offset, &hole, &end);
+    if (*text || hole < 0) return NULL;
+    files = svFilesAround(S, d, &n, &key, &held, &nheld);
+    x = svBuild(&S->lang, svHoleText(S->lang.tmp, d->text->p, d->text->len, hole, end, offset), d->text->len, NULL, files, n);
+    svReleaseHeld(S, held, nheld);
+    return x;
+}
+static SvFile* svFilesAround(SvServer* S, SvDoc* d, int* count, uint64_t* hash, SvText*** heldOut, int* nheldOut) {
     SvProject* p = svFindProject(S, d->project);
     SvFile* files;
     SvText** held = NULL;
@@ -819,7 +856,7 @@ static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
                 SvText* t = svIndexText(S, &p->libs[i].files[k], &h);
                 if (h) held[nheld++] = h;
                 if (!t) continue;
-                files[n].path = fcStr(S->lang.tmp, p->libs[i].files[k].path); files[n].text = t->p; files[n].len = t->len;
+                files[n].path = fcStr(S->lang.tmp, p->libs[i].files[k].path); files[n].import = p->libs[i].import; files[n].ns = p->libs[i].ns; files[n].text = t->p; files[n].len = t->len;
                 n++;
                 key = (key * 1099511628211ULL) ^ t->hash;
             }
@@ -831,17 +868,8 @@ static SvIndex* svDocIndex(SvServer* S, SvDoc* d) {
         key = (key * 1099511628211ULL) ^ d->includes[i].text->hash;
     }
     key ^= (uint64_t)S->epoch * 0x9E3779B97F4A7C15ULL;
-    if (!(d->index && d->indexKey == key)) {
-        if (d->index) svIndexFree(&S->lang, d->index);
-        d->index = svBuild(&S->lang, d->text->p, d->text->len, NULL, files, n);   /* (it copies the texts of the files it indexes: svIndexOfProjectFile) */
-        d->indexKey = key;
-    }
-    if (nheld > 0) {
-        svLock(&S->mu);
-        for (i = 0; i < nheld; i++) svTextUnref(held[i]);
-        svUnlock(&S->mu);
-    }
-    return d->index;
+    *count = n; *hash = key; *heldOut = held; *nheldOut = nheld;
+    return files;
 }
 
 /* ---- the messages ---- */
@@ -1021,9 +1049,13 @@ static void svDefaultBase(SvDoc* d, FcCtx* t) {
 
 /* `completion` */
 static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
-    SvIndex* x = svDocIndex(S, d);
+    bool text;
+    SvIndex* hole = svHoleIndex(S, d, offset, &text);
+    SvIndex* x = hole ? hole : svDocIndex(S, d);
     int replaceStart, i;
-    FcList* items = svGetSuggestions(&S->lang, x, offset, &replaceStart);
+    FcList* items;
+    if (text) { fcBufFmt(b, "{\"replaceStart\":%d,\"items\":[]}", offset); return; }
+    items = svGetSuggestions(&S->lang, x, offset, &replaceStart);
     fcBufFmt(b, "{\"replaceStart\":%d,\"items\":[", replaceStart);
     for (i = 0; i < items->count; i++) {
         SvItem* it = (SvItem*)items->items[i];
@@ -1036,6 +1068,7 @@ static void svCompletionResult(SvServer* S, SvDoc* d, int offset, FcBuf* b) {
         fcBufChar(b, '}');
     }
     fcBufStr(b, "]}");
+    if (hole) svIndexFree(&S->lang, hole);
 }
 
 static void svCapabilities(FcBuf* b) {

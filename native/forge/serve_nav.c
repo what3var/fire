@@ -18,6 +18,9 @@ typedef struct SvResolved {
     bool include;          /* an #include line: `file` is the path as written */
     const char* enumKey;   /* an enum (its full name), also of one of its members */
     const char* enumMember;/* a member of the enum `enumKey` (its name); NULL: the enum itself */
+    const char* builtin;   /* a member the language itself has (`Length` of a string): "property" or "method"; no declaration anywhere */
+    const char* signature; /* the parameters of `member` likewise (NULL: as declared) */
+    const char* typeText;  /* the type of `member` as it is there, its type parameters replaced (`Person` instead of `T`; NULL: as declared) */
     const char* nsName;    /* a namespace (its full name; refactoring only: see svRefactorTarget) */
 } SvResolved;
 
@@ -67,6 +70,18 @@ static SvResolved* svResolveMemberOfType(SvIndex* x, SvType type, const char* id
                 const char* key = svExtensionClassAt(type, at);
                 SvMember* m = key && fcDictHas(&x->classes, key) ? svNavFindMember(x, key, identifier) : NULL;
                 if (m && (at == 0 || m->extension)) return svMemberTarget(t, m);
+            }
+            {   /* (one the language itself has: `Length`) */
+                int n, i;
+                const SvBuiltin* b = svBuiltinsFor(type, &n);
+                for (i = 0; i < n; i++) if (strcmp(b[i].name, strcmp(identifier, "length") == 0 ? "Length" : identifier) == 0) {
+                    SvResolved* r = svResolvedNew(t, NULL, 0, NULL);
+                    const char* result = !b[i].returnType ? "" : strcmp(b[i].returnType, "buffer") == 0 ? "byte[]" : b[i].returnType;
+                    r->builtin = b[i].isProperty ? "property" : "method";
+                    r->text = b[i].isProperty ? fcFmt(t, "(property) %s.%s : %s", svWrittenType(x, type), identifier, result)
+                        : fcFmt(t, "(method) %s.%s(%s)%s%s", svWrittenType(x, type), identifier, b[i].signature, result[0] ? " \xE2\x86\x92 " : "", result);
+                    return r;
+                }
             }
             return NULL;
         }
@@ -326,10 +341,10 @@ static const char* svWrittenTypeBefore(SvIndex* x, int k) {
     return NULL;
 }
 
-static const char* svTypeText(FcCtx* t, SvType ty) {
+static const char* svTypeText(SvIndex* x, SvType ty) {
     switch (ty.kind) {
-        case TK_INSTANCE: case TK_STATIC: case TK_ENUM: case TK_PRIMITIVE: case TK_NAMESPACE: return ty.name;
-        case TK_ARRAY: return fcFmt(t, "%s[]", ty.name);
+        case TK_INSTANCE: case TK_PRIMITIVE: case TK_ARRAY: case TK_LAMBDA: return svWrittenType(x, ty);
+        case TK_STATIC: case TK_ENUM: case TK_NAMESPACE: return ty.name;
         default: return NULL;
     }
 }
@@ -345,11 +360,11 @@ static SvResolved* svLocalTarget(SvIndex* x, int decl, int kind, int use) {
     r->localKind = kind;
     if (!type && kind != SV_LOCAL_GLOBAL) {
         SvType inferred = svFindLocal(x, name, svTokenOffset(x, use), 0, &found);
-        type = found ? svTypeText(t, inferred) : NULL;
+        type = found ? svTypeText(x, inferred) : NULL;
     }
     if (!type && kind == SV_LOCAL_GLOBAL) {
         SvType inferred = svScanDeclarations(x, name, 0, INT32_MAX, svTokenOffset(x, use), 0, x->usings, &found, svUnknown, false, true);
-        type = found ? svTypeText(t, inferred) : NULL;
+        type = found ? svTypeText(x, inferred) : NULL;
     }
     r->text = fcFmt(t, "(%s) %s : %s", kind == SV_LOCAL_VARIABLE ? "local variable" : kind == SV_LOCAL_PARAMETER ? "parameter" : kind == SV_LOCAL_GLOBAL ? "global variable" : "lambda parameter", name,
                     type ? type : kind == SV_LOCAL_VARIABLE || kind == SV_LOCAL_GLOBAL ? "var" : "any");
@@ -474,11 +489,11 @@ static const char* svHeader(FcCtx* t, const SvResolved* r) {
     if (r->text) return r->text;
     if (r->member) {
         const SvMember* m = r->member;
-        const char* type = m->typeText ? m->typeText : m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
-        const char* owner = m->owner[0] ? fcFmt(t, "%s.", fcNumberClassShown(m->owner)) : "";
+        const char* type = r->typeText ? r->typeText : m->fullType ? m->fullType : m->typeText ? m->typeText : m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
+        const char* owner = strcmp(m->owner, "$array") == 0 ? "" : m->owner[0] ? fcFmt(t, "%s.", fcNumberClassShown(m->owner[0] == '$' ? m->owner + 1 : m->owner)) : "";
         switch (m->kind) {
-            case SM_METHOD: return fcFmt(t, "(method) %s%s(%s)%s%s", owner, m->name, m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type);
-            case SM_CONSTRUCTOR: return fcFmt(t, "(constructor) new %s(%s)", m->owner, m->signature ? m->signature : "");
+            case SM_METHOD: return fcFmt(t, "(method) %s%s(%s)%s%s", owner, m->name, r->signature ? r->signature : m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type);
+            case SM_CONSTRUCTOR: return fcFmt(t, "(constructor) new %s(%s)", m->owner, r->signature ? r->signature : m->signature ? m->signature : "");
             case SM_PROPERTY: return fcFmt(t, "(property) %s%s%s%s", owner, m->name, type[0] ? " : " : "", type);
             default: return fcFmt(t, "(field) %s%s%s%s", owner, m->name, type[0] ? " : " : "", type);
         }
@@ -539,60 +554,198 @@ static int svFindOpenCall(SvIndex* x, int caret, int* required) {
     return pos[n - 1];
 }
 
-static SvMember* svPickOverload(FcList* overloads, int required) {
-    SvMember* best = NULL;
-    int i;
-    for (i = 0; i < overloads->count; i++) {
-        SvMember* m = (SvMember*)overloads->items[i];
-        if (m->paramCount >= required && (!best || m->paramCount < best->paramCount)) best = m;
-    }
-    if (best) return best;
-    for (i = 0; i < overloads->count; i++) {
-        SvMember* m = (SvMember*)overloads->items[i];
-        if (!best || m->paramCount > best->paramCount) best = m;
-    }
-    return best;
-}
+/* ---- the overloads of a call ---- */
+/* one of them: its header, its documentation and its parameters as the header writes them (const char*) */
+typedef struct SvSignature { const char* header; const char* doc; FcList* parameters; SvResolved* symbol; } SvSignature;
 
-/* TryResolveCall */
-static SvResolved* svResolveCall(SvIndex* x, int paren, int required) {
+/* `int x, Dictionary<string, int> y` at the commas outside of brackets */
+static FcList* svSplitParameters(FcCtx* t, const char* text) {
+    FcList* r = fcListNew(t);
+    int level = 0;
+    const char* a = text;
+    const char* p;
+    for (p = text; ; p++) {
+        if (*p == '<' || *p == '(' || *p == '[') level++;
+        else if (*p == '>' || *p == ')' || *p == ']') level--;
+        if (!*p || (*p == ',' && level <= 0)) {
+            while (*a == ' ') a++;
+            if (p > a) fcListAdd(t, r, (void*)fcStrN(t, a, (size_t)(p - a)));
+            a = p + 1;
+            if (!*p) break;
+        }
+    }
+    return r;
+}
+/* the text of a type or of a list of parameters (`named`: each ends with a name) with the type parameters replaced that are known */
+static const char* svWithTypes(SvIndex* x, const char* text, const SvSub* sub, bool named) {
+    FcBuf b = {0};
+    const char* p = text;
+    int i;
+    if (!sub->names) return text;
+    fcBufStr(&b, "");
+    while (*p) {
+        const char* a = p;
+        const SvType* with = NULL;
+        while (svTextWordChar(*p)) p++;
+        if (p == a) { fcBufChar(&b, *p++); continue; }
+        for (i = 0; i < sub->names->count && i < sub->types->count; i++) {
+            const char* name = (const char*)sub->names->items[i];
+            if (strlen(name) == (size_t)(p - a) && strncmp(name, a, (size_t)(p - a)) == 0) with = (const SvType*)sub->types->items[i];
+        }
+        if (with && with->kind != TK_UNKNOWN && !(named && (*p == ',' || !*p) && a > text && a[-1] == ' ')) fcBufStr(&b, svWrittenType(x, *with));
+        else for (; a < p; a++) fcBufChar(&b, *a);
+    }
+    return fcBufDone(x->lang->tmp, &b);
+}
+/* how well an argument of the type `given` fits a parameter of the type `want` (0: nothing is known) */
+static int svArgumentFits(SvIndex* x, SvType want, SvType given) {
+    if (want.kind == TK_UNKNOWN || want.kind == TK_OPEN || given.kind == TK_UNKNOWN) return 0;
+    if (want.kind != given.kind) return -3;
+    if (want.kind == TK_LAMBDA) { int a = want.args ? want.args->count : 0, b = given.args ? given.args->count : 0; return a == b ? 2 : -3; }
+    if (want.kind == TK_ARRAY) return want.of && given.of ? svArgumentFits(x, *want.of, *given.of) : 1;
+    if (!want.name || !given.name) return 0;
+    if (strcmp(want.name, given.name) == 0) return 3;
+    if (want.kind == TK_INSTANCE) return svDerivesFrom(x, given.name, want.name) ? 2 : -3;
+    if (svIsNumber(want) && svIsNumber(given)) return strcmp(want.name, "float") == 0 ? 1 : -1;
+    return -3;
+}
+/* the overloads of the call with its `(` at the token `open`, those the code there may use; *chosen: the one its arguments fit best - `required`: at least so
+ * many parameters (the arguments begun), `exact`: the call is complete, so many arguments; on a tie the one with a documentation, then the shorter */
+static FcList* svSignaturesAt(SvIndex* x, int open, int required, bool exact, int* chosen) {
     FcCtx* t = x->lang->tmp;
-    const uint16_t* s = x->src;
-    int end = paren, nameStart, before, i;
+    FcList* out = fcListNew(t);
+    SvType receiver;
+    const char* typeArgs;
+    const char* name;
     bool isNew;
-    SvResolved* symbol;
-    while (end > 0 && fcIsWhiteSpace(s[end - 1])) end--;
-    if (end <= 0 || !svNavIdent(s[end - 1])) return NULL;
-    symbol = svResolveSymbol(x, end - 1);
-    if (!symbol) return NULL;
-    nameStart = end;
-    while (nameStart > 0 && (svNavIdent(s[nameStart - 1]) || s[nameStart - 1] == '.')) nameStart--;
-    before = nameStart;
-    while (before > 0 && fcIsWhiteSpace(s[before - 1])) before--;
-    isNew = before >= 3 && s[before - 3] == 'n' && s[before - 2] == 'e' && s[before - 1] == 'w' && (before == 3 || !svNavIdent(s[before - 4]));
-    if (isNew && symbol->cls) {
-        FcList* ctors = fcListNew(t);
-        SvMember* chosen;
-        for (i = 0; i < symbol->cls->members->count; i++) {
-            SvMember* m = (SvMember*)symbol->cls->members->items[i];
-            if (m->kind == SM_CONSTRUCTOR && svDocAt(m->source, t, m->declLine)) fcListAdd(t, ctors, m);
+    FcList* all = svOverloadsAt(x, open, &receiver, &typeArgs, &name, &isNew);
+    const char* from = svEnclosingClassAt(x, svTokenOffset(x, open));
+    SvCall call;
+    SvType given[16];
+    int i, k, e, n = 0, best = 0;
+    *chosen = 0;
+    call.paren = open; call.close = svMatchForward(x, open, TT_LParen, TT_RParen); call.typeArgs = typeArgs;
+    if (call.close < 0) { int stop = svExpressionEnd(x, open + 1 < x->ntok ? open + 1 : open, x->ntok); call.close = stop > open ? stop : open; }
+    if (call.close < x->ntok) for (; n < 16 && n < (required > 0 ? required : 0) && (k = svCallArg(x, &call, n, &e)) >= 0; n++) given[n] = svEval(x, k, e, 0);
+    for (i = 0; i < all->count; i++) {
+        SvMember* m = (SvMember*)all->items[i];
+        SvClass* owner = svClassGet(x, m->owner);
+        SvSignature* g;
+        SvSub sub;
+        const char* signature;
+        int score;
+        if (!svIsVisible(x, m, from) && !(from && strcmp(from, m->owner) == 0)) continue;
+        g = (SvSignature*)fcAlloc(t, sizeof *g);
+        g->symbol = svMemberTarget(t, m);
+        signature = m->signature ? m->signature : "";
+        if (m->ownerParams || m->typeParams) {   /* (`Add(Person value)` instead of `Add(T value)` where it is known) */
+            SvSub known = svSubOfCall(x, receiver, m, call.close < x->ntok && SVTY(x, call.close) == TT_RParen ? &call : NULL, 0);
+            signature = svWithTypes(x, signature, &known, true);
+            if (m->fullType) g->symbol->typeText = svWithTypes(x, m->fullType, &known, false);
         }
-        chosen = svPickOverload(ctors, required);
-        if (chosen) { SvResolved* r = svResolvedNew(t, symbol->file, symbol->line, symbol->prelude); r->member = chosen; return r; }
-        return symbol;
+        g->symbol->signature = signature;
+        g->header = svHeader(t, g->symbol);
+        g->doc = svResolvedDoc(t, g->symbol);
+        if (!g->doc && isNew && owner) g->doc = svDocAt(owner->source, t, owner->declLine);
+        g->parameters = svSplitParameters(t, signature);
+        fcListAdd(t, out, g);
+        score = m->paramCount >= required ? 1000 : 0;
+        if (exact && m->paramCount == required) score += 400;
+        sub = svSubOf(x, receiver, m);
+        sub.open = m->typeParams;
+        for (k = 0; k < n && k < m->paramFulls->count; k++) if (m->paramFulls->items[k]) score += 20 * svArgumentFits(x, svTypeOfText(x, (const char*)m->paramFulls->items[k], owner ? owner->context : NULL, &sub), given[k]);
+        if (svDocAt(m->source, t, m->declLine)) score += 10;
+        score -= m->paramCount < 9 ? m->paramCount : 9;
+        if (out->count == 1 || score > best) { best = score; *chosen = out->count - 1; }
     }
-    if (symbol->member && symbol->member->kind == SM_METHOD) {
-        FcList* all = svMembersOfWithDepth(x, symbol->member->owner);
-        FcList* overloads = fcListNew(t);
-        SvMember* chosen;
-        for (i = 0; i < all->count; i++) {
-            SvMember* m = ((SvMemberAt*)all->items[i])->m;
-            if (strcmp(m->name, symbol->member->name) == 0 && m->kind == SM_METHOD && svDocAt(m->source, t, m->declLine)) fcListAdd(t, overloads, m);
+    if (out->count == 0 && name) {   /* (a method the language itself has: `s.ToBytes(`; a lambda in a variable or a field: `f(`) */
+        int count;
+        const SvBuiltin* b = svBuiltinsFor(receiver, &count);
+        const char* header = NULL;
+        const char* parameters = "";
+        for (i = 0; i < count && !header; i++) if (!b[i].isProperty && strcmp(b[i].name, name) == 0) {
+            parameters = b[i].signature;
+            header = fcFmt(t, "(method) %s.%s(%s)%s%s", svWrittenType(x, receiver), name, parameters, b[i].returnType ? " \xE2\x86\x92 " : "", b[i].returnType ? strcmp(b[i].returnType, "buffer") == 0 ? "byte[]" : b[i].returnType : "");
         }
-        chosen = svPickOverload(overloads, required);
-        return chosen ? svMemberTarget(t, chosen) : symbol;
+        if (!header && !isNew) {
+            SvType held = open >= 2 && SVTY(x, open - 2) == TT_Dot ? svMemberType(x, receiver, name, NULL, 0) : svResolveName(x, name, svTokenOffset(x, open), 0);
+            if (held.kind == TK_LAMBDA) {
+                FcBuf ps = {0};
+                fcBufStr(&ps, "");
+                for (i = 0; held.args && i < held.args->count; i++) fcBufFmt(&ps, "%s%s", i ? ", " : "", svWrittenType(x, *(const SvType*)held.args->items[i]));
+                parameters = fcBufDone(t, &ps);
+                header = fcFmt(t, "(lambda) %s(%s)%s%s", name, parameters, held.of && held.of->kind != TK_UNKNOWN ? " \xE2\x86\x92 " : "", held.of && held.of->kind != TK_UNKNOWN ? svWrittenType(x, *held.of) : "");
+            }
+        }
+        if (header) {
+            SvSignature* g = (SvSignature*)fcAlloc(t, sizeof *g);
+            g->symbol = svResolvedNew(t, NULL, 0, NULL);
+            g->symbol->text = header;
+            g->header = header; g->doc = NULL; g->parameters = svSplitParameters(t, parameters);
+            fcListAdd(t, out, g);
+        }
     }
-    return symbol;
+    return out;
+}
+/* ,"overload":n,"overloads":[{"header","doc","parameters":[...]}] */
+static void svOverloadsJson(FcList* all, int chosen, FcBuf* b) {
+    int i, k;
+    fcBufFmt(b, ",\"overload\":%d,\"overloads\":[", chosen);
+    for (i = 0; i < all->count; i++) {
+        SvSignature* g = (SvSignature*)all->items[i];
+        fcBufStr(b, i ? ",{\"header\":" : "{\"header\":");
+        svJsonEsc(b, g->header);
+        fcBufStr(b, ",\"doc\":");
+        svJsonEsc(b, g->doc);
+        fcBufStr(b, ",\"parameters\":[");
+        for (k = 0; k < g->parameters->count; k++) { if (k) fcBufChar(b, ','); svJsonEsc(b, (const char*)g->parameters->items[k]); }
+        fcBufStr(b, "]}");
+    }
+    fcBufChar(b, ']');
+}
+/* `hover` on the name of a method or, behind `new`, of a class: the overload that is called there, and the others (NULL: nothing to choose from; *chosen) */
+static SvResolved* svHoverOverload(SvIndex* x, int offset, SvResolved* r, FcList** all, int* chosen) {
+    int idStart, tok, open, i, e, n = 0;
+    const char* name = svReadIdentifierAt(x, offset, &idStart);
+    bool method = r->member && r->member->kind == SM_METHOD;
+    SvCall call;
+    *all = NULL; *chosen = 0;
+    if (!name || (tok = svFindTokenIndex(x, idStart)) < 0) return r;
+    if (!method && !(r->cls && SVTY(x, svFirstTokenOfChainEndingAt(x, tok)) == TT_New)) {
+        if (r->member && (r->member->ownerParams || r->member->typeParams) && tok >= 2 && (SVTY(x, tok - 1) == TT_Dot || SVTY(x, tok - 1) == TT_QuestionDot)) {
+            SvType type = svTypeOfMemberIn(x, svEval(x, svFirstTokenOfChainEndingAt(x, tok - 2), tok - 2, 0), r->member, NULL, 0);
+            if (type.kind != TK_UNKNOWN) r->typeText = svWrittenType(x, type);
+        }
+        return r;
+    }
+    if (method) {   /* (on the declaration itself: that one) */
+        SvClass* k = svClassGet(x, r->member->owner);
+        for (i = 0; k && i < k->members->count; i++) {
+            SvMember* m = (SvMember*)k->members->items[i];
+            if (m->source == x && m->kind == SM_METHOD && strcmp(m->name, name) == 0 && m->declLine == SVT(x, tok)->line && !(tok > 0 && SVTY(x, tok - 1) == TT_Dot)) return svMemberTarget(x->lang->tmp, m);
+        }
+    }
+    open = tok + 1;
+    if (open < x->ntok && SVTY(x, open) == TT_Lt) { int after = svTypeArgsEnd(x, open, x->ntok); if (after > 0) open = after; }
+    if (open >= x->ntok || SVTY(x, open) != TT_LParen) return r;
+    call.paren = open; call.close = svMatchForward(x, open, TT_LParen, TT_RParen); call.typeArgs = NULL;
+    if (call.close > 0) while (n < 16 && svCallArg(x, &call, n, &e) >= 0) n++;
+    else {   /* (the call is still being typed: what stands on its line) */
+        int level = 0;
+        for (i = open + 1; i < x->ntok && !SVT(x, i)->newlineBefore && SVTY(x, i) != TT_Eof && SVTY(x, i) != TT_Semicolon && SVTY(x, i) != TT_RBrace; i++) {
+            FcTokenType t = SVTY(x, i);
+            if (n == 0) n = 1;
+            if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) level++;
+            else if (t == TT_RParen || t == TT_RBracket) level--;
+            else if (t == TT_Comma && level == 0) n++;
+        }
+    }
+    *all = svSignaturesAt(x, open, n, call.close > 0, chosen);
+    if ((*all)->count == 0) { *all = NULL; return r; }
+    r = ((SvSignature*)(*all)->items[*chosen])->symbol;
+    if (!r->doc) r->doc = ((SvSignature*)(*all)->items[*chosen])->doc;
+    if ((*all)->count == 1) *all = NULL;
+    return r;
 }
 
 /* ---- the answers ---- */
@@ -606,10 +759,10 @@ static void svTargetJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
     fcBufFmt(b, ",\"line\":%d", r->line);
 }
 
-static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
+static void svSymbolFields(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
     FcCtx* t = S->lang.tmp;
     const char* doc = svResolvedDoc(t, r);
-    const char* kind = r->localKind == SV_LOCAL_VARIABLE ? "local" : r->localKind == SV_LOCAL_PARAMETER ? "parameter" : r->localKind == SV_LOCAL_GLOBAL ? "global" : r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
+    const char* kind = r->builtin ? r->builtin : r->localKind == SV_LOCAL_VARIABLE ? "local" : r->localKind == SV_LOCAL_PARAMETER ? "parameter" : r->localKind == SV_LOCAL_GLOBAL ? "global" : r->text ? "lambdaParameter" : r->member ? (r->member->kind == SM_METHOD ? "method" : r->member->kind == SM_CONSTRUCTOR ? "constructor" : r->member->kind == SM_PROPERTY ? "property" : "field")
         : r->cls ? (r->cls->isInterface ? "interface" : "class") : r->include ? "include" : "enum";
     fcBufStr(b, "{\"header\":");
     svJsonEsc(b, svHeader(t, r));
@@ -617,8 +770,8 @@ static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) {
     svJsonEsc(b, doc);
     fcBufChar(b, ',');
     svTargetJson(S, d, r, b);
-    fcBufChar(b, '}');
 }
+static void svSymbolJson(SvServer* S, SvDoc* d, const SvResolved* r, FcBuf* b) { svSymbolFields(S, d, r, b); fcBufChar(b, '}'); }
 
 /* the same declaration */
 static bool svSameTarget(const SvResolved* a, const SvResolved* b) {
@@ -785,7 +938,7 @@ static SvIndex* svProjectFileIndex(SvServer* S, SvProject* p, int at) {
         if (!imported) continue;
         for (k = 0; k < p->libs[i].nfiles; k++) {
             SvText* o = svOverlay(S, &p->libs[i].files[k]);
-            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].text = o->p; files[n].len = o->len;
+            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].import = p->libs[i].import; files[n].ns = p->libs[i].ns; files[n].text = o->p; files[n].len = o->len;
             n++;
         }
     }
@@ -807,6 +960,7 @@ static SvIndex* svLibraryFileIndex(SvServer* S, SvProject* p, SvPLib* lib, int a
         SvText* o;
         if (i == at) continue;
         o = svOverlay(S, &lib->files[i]);
+        files[n].import = lib->import; files[n].ns = lib->ns;
         files[n].path = fcStr(t, lib->files[i].path); files[n].text = o->p; files[n].len = o->len;
         n++;
         svTextImports(o, t, imports);
@@ -818,11 +972,11 @@ static SvIndex* svLibraryFileIndex(SvServer* S, SvProject* p, SvPLib* lib, int a
         if (!imported) continue;
         for (k = 0; k < p->libs[i].nfiles; k++) {
             SvText* o = svOverlay(S, &p->libs[i].files[k]);
-            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].text = o->p; files[n].len = o->len;
+            files[n].path = fcStr(t, p->libs[i].files[k].path); files[n].import = p->libs[i].import; files[n].ns = p->libs[i].ns; files[n].text = o->p; files[n].len = o->len;
             n++;
         }
     }
-    return svBuild(&S->lang, me->p, me->len, NULL, files, n);
+    return svBuildIn(&S->lang, me->p, me->len, NULL, files, n, lib->ns);
 }
 
 /* the library of the project `p` one of whose files is `path`; NULL: none */
@@ -1160,27 +1314,45 @@ static bool svHierarchy(FcJson* params) {
     return !(v && v->kind == FJ_BOOL && !v->b);
 }
 
+static bool svOnIncludeLine(SvIndex* x, int offset) {
+    int line = svLineOfOffset(x, offset), i;
+    for (i = 0; i < x->includes->count; i++) if (((SvInclude*)x->includes->items[i])->line == line) return true;
+    return false;
+}
 static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, FcJson* params, FcBuf* b) {
-    SvIndex* x = svDocIndex(S, d);
     FcCtx* t = S->lang.tmp;
-    if (strcmp(method, "hover") == 0) {
+    bool text = false;
+    SvIndex* hole = strcmp(method, "hover") == 0 || strcmp(method, "signature") == 0 || strcmp(method, "definition") == 0 ? svHoleIndex(S, d, offset, &text) : NULL;   /* (in the `{ }` of a `$"..."`) */
+    SvIndex* x = hole ? hole : svDocIndex(S, d);
+    if (text && strcmp(method, "hover") == 0 && !svOnIncludeLine(x, offset)) fcBufStr(b, "null");
+    else if (strcmp(method, "hover") == 0) {
         SvResolved* r = svResolveSymbol(x, offset);
-        if (!r || r->include) fcBufStr(b, "null"); else svSymbolJson(S, d, r, b);
+        FcList* all = NULL;
+        int chosen = 0;
+        if (r && !r->include) r = svHoverOverload(x, offset, r, &all, &chosen);
+        if (!r || r->include) fcBufStr(b, "null");
+        else {
+            svSymbolFields(S, d, r, b);
+            if (all) svOverloadsJson(all, chosen, b);
+            fcBufChar(b, '}');
+        }
     } else if (strcmp(method, "definition") == 0) {
         SvResolved* r = svResolveSymbol(x, offset);
         if (!r || r->line <= 0) fcBufStr(b, "null");
         else { fcBufChar(b, '{'); svTargetJson(S, d, r, b); fcBufChar(b, '}'); }
     } else if (strcmp(method, "signature") == 0) {
-        int required = 0, paren = svFindOpenCall(x, offset, &required);
-        SvResolved* r = paren >= 0 ? svResolveCall(x, paren, required) : NULL;
-        if (!r) fcBufStr(b, "null");
+        int required = 0, paren = svFindOpenCall(x, offset, &required), tok = paren >= 0 ? svFindTokenIndex(x, paren) : -1, chosen = 0, i;
+        FcList* all = tok > 0 ? svSignaturesAt(x, tok, required, false, &chosen) : NULL;
+        if (!all || all->count == 0) fcBufStr(b, "null");
         else {
-            int i;
+            SvResolved* r = ((SvSignature*)all->items[chosen])->symbol;
             fcBufFmt(b, "{\"paren\":%d,\"active\":%d,\"symbol\":", paren, required > 0 ? required - 1 : 0);
             svSymbolJson(S, d, r, b);
             fcBufStr(b, ",\"parameters\":[");
             if (r->member) for (i = 0; i < r->member->paramNames->count; i++) { if (i) fcBufChar(b, ','); svJsonEsc(b, (const char*)r->member->paramNames->items[i]); }
-            fcBufStr(b, "]}");
+            fcBufChar(b, ']');
+            svOverloadsJson(all, chosen, b);
+            fcBufChar(b, '}');
         }
     } else if (strcmp(method, "references") == 0) {
         const char* scope = params ? svJStr(params, "scope") : NULL;
@@ -1198,6 +1370,7 @@ static void svNavRequest(SvServer* S, SvDoc* d, const char* method, int offset, 
     else if (strcmp(method, "declarations") == 0) svDeclarations(x, b);
     else if (strcmp(method, "inactive") == 0) { if (!svInactive(x, params, b)) fcBufStr(b, "[]"); }
     else fcBufStr(b, "null");
+    if (hole) svIndexFree(&S->lang, hole);
     (void)t;
 }
 
@@ -1207,7 +1380,7 @@ static void svPreludeSourceResult(SvServer* S, const char* name, FcBuf* b) {
     bool ok;
     FcCtx* t = S->lang.tmp;
     if (!name) { fcBufStr(b, "null"); return; }
-    ok = strcmp(name, "standard") == 0 ? fcReadText(S->preludePath, &text) : svPreludeSourceOfImport(&S->lang, name, &text);
+    ok = strcmp(name, "standard") == 0 ? fcReadText(S->preludePath, &text) : svPreludeSourceOfImport(&S->lang, name, &text, NULL);
     if (!ok) { fcBufStr(b, "null"); fcU16Free(&text); return; }
     fcBufStr(b, "{\"title\":");
     svJsonEsc(b, strcmp(name, "standard") == 0 ? "Standard library (prelude)" : fcFmt(t, "Prelude '%s'", fcStartsWith(name, "pkg:") ? name + 4 : name));

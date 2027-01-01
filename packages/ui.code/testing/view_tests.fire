@@ -494,6 +494,41 @@ class PopupTests {
         ui.Cycles = ui.Cycles + 70
         ui.Update()
         Testing.Assert.IsTrue(e.HoverOpen(), "after two seconds")
+        e.CloseHover()
+    }
+
+    [Test "the hover of a method with overloads: the box stays while the pointer is on the word or on its way to the box, an arrow and the wheel switch"]
+    undefined HoverOverloads() {
+        var fb = new Framebuffer(520, 200)
+        var ui = View.Root(fb)
+        var e = new UI.Code.CodeEditor("var list = 1\nprint(list)\n\n\n\n\n", 0, 0, 520, 200)
+        e.Lexer = new UI.Code.FireLexer()
+        ui.Add(e)
+        ui.Draw()
+        var items = new List<UI.Code.SignatureItem>()
+        items.Add(new UI.Code.SignatureItem("print(any value)", ["any value"], "Prints a line."))
+        items.Add(new UI.Code.SignatureItem("print(any value, bool newLine, int indentation)", ["any value", "bool newLine", "int indentation"], "Prints a value,\nwith or without the end of the line."))
+        e.ShowHovers(items, 0, e.OffsetOf(1, 2))
+        ui.Update()
+        var box = e.HoverBox
+        Testing.Assert.AreEqual("1/2", box.Counter)
+        ui.Dispatch([9, e.TextLeft() + 4 * e.CellW, e.RowY(1) + 3])
+        Testing.Assert.IsTrue(e.HoverOpen(), "on the word")
+        ui.Dispatch([9, box.Left + 9, e.RowY(1) + e.LineH + 1])
+        Testing.Assert.IsTrue(e.HoverOpen(), "on the way")
+        ui.Dispatch([9, box.Left + 9, box.Top + 9])
+        Testing.Assert.IsTrue(e.HoverOpen(), "over the box")
+        var width = box.Width
+        box.MouseDown(ui, 1, box.Left + 9, box.Top + 9)
+        Testing.Assert.AreEqual("2/2", box.Counter)
+        Testing.Assert.IsTrue(box.Width > width, "the size of the other one")
+        ui.Draw()
+        View.Picture(ui, "hover-overloads.png")
+        box.MouseWheel(ui, 0, -1)
+        Testing.Assert.AreEqual("1/2", box.Counter)
+        ui.Update()
+        ui.Dispatch([9, e.TextLeft() + 30 * e.CellW, e.RowY(4) + 3])
+        Testing.Assert.IsFalse(e.HoverOpen(), "somewhere else")
     }
 }
 

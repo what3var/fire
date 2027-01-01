@@ -30,6 +30,15 @@ namespace Spark {
         // the diagnostics of the document come through the host (IEditorHost.Publish) whenever the server says them
     }
 
+    // (since 1.19) What a language may answer besides: all the overloads of a method, among which the boxes of the editor switch (CodeEditor.ShowHovers, ShowSignatures).
+    // A language without it answers Hover and Signature with one text each.
+    interface ILanguageOverloads {
+        // hover at `offset`: reply(List<UI.Code.SignatureItem> items, int selected) (one item for anything else than a method with overloads; empty: none)
+        undefined Hovers(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.SignatureItem>, int> reply)
+        // the call at `offset`: reply(List<UI.Code.SignatureItem> items, int selected, int active) - the overload that fits, the parameter being typed
+        undefined Signatures(Spark.IDocument doc, defined int offset, undefined lambda<List<UI.Code.SignatureItem>, int, int> reply)
+    }
+
     // A symbol of the outline (a class, a method, a field), with its children.
     class Symbol {
         public string Name = ""

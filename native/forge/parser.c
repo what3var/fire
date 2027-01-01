@@ -51,6 +51,8 @@ typedef struct FcParser {
     bool untilSingle;
     bool suppressShortLambda;
     bool inDoBody;
+    int begun;                   /* (recover) the first token of the innermost statement or member being parsed */
+    bool endNoted;               /* (recover) the end of the program inside a block is noted */
     FcList* braceArrayTokens;    /* token positions (intptr_t) */
     FcCleanup* cleanups;
     int cleanupCount, cleanupCap;
@@ -61,6 +63,7 @@ typedef struct FcParser {
     const FcToken* stmtListStart;
     FcList* pendingStmts;
     int patternTemps;
+    bool recover;                /* an error ends the statement or the member it is in, not the program (FcCtx.recovered; the parser of a source, not that of a format string) */
     int mapSource;               /* the source for the keys of `map!T x`: sourceIndex, also in a format string */
 } FcParser;
 typedef struct FcPattern { FcIsOfExpr* e; const FcToken* tok; bool done; } FcPattern;
@@ -1305,13 +1308,46 @@ static void FlattenInto(FcCtx* c, FcList* program, FcList* result) {
 static FcList* FlattenNamespaceWrappers(FcCtx* c, FcList* program) { FcList* r = fcListNew(c); FlattenInto(c, program, r); return r; }
 
 /* ParseMultiple: a ParseException of a source without a file of its own gets the name of the source */
-typedef struct FcMultiState { FcProcessed** sources; int count; FcTokens* tokenLists; FcList* unitDecls; FcList* combined; } FcMultiState;
+typedef struct FcMultiState { FcProcessed** sources; int count; FcTokens* tokenLists; FcList* unitDecls; FcList* combined; FcList* parsed; } FcMultiState;
 
+/* (FcCtx.recovered) the tokens of a source with an error in a token - a string still open - : the rest of its line is left out, then the whole line */
+static FcTokens LexRecovering(FcCtx* c, FcMultiState* m, int i) {
+    FcProcessed* src = m->sources[i];
+    uint16_t* text = (uint16_t*)fcAlloc(c, ((size_t)src->length + 1) * sizeof *text);
+    FcTokens volatile tokens;
+    volatile bool done = false;
+    volatile int round, lastLine = 0;
+    if (src->length) memcpy(text, src->source, (size_t)src->length * sizeof *text);
+    memset((void*)&tokens, 0, sizeof tokens);
+    for (round = 0; round < 100 && !done; round++) {
+        FC_TRY(c) {
+            *(FcTokens*)&tokens = fcTokenizeHeap(c, text, src->length);
+            done = true;
+        } FC_CATCH(c) {
+            int line = 1, at = 0, k;
+            FcError e = c->err;
+            if (e.kind != FC_ERR_LEX || round == 99) fcRethrow(c);
+            while (at < src->length && line < e.line) if (text[at++] == '\n') line++;
+            k = at;
+            if (e.line != lastLine) {
+                FcRecovered* r = (FcRecovered*)fcAlloc(c, sizeof *r);
+                r->error = e; r->error.source = r->source = i;
+                r->names = fcListNew(c); r->memberFrom = r->memberTo = 0;
+                fcListAdd(c, c->recovered, r);
+                if (e.column > 1) k += e.column - 1;
+                while (k > at && (k >= src->length || (k < src->length && text[k] == '\n'))) k--;
+            }
+            lastLine = e.line;
+            for (; k < src->length && text[k] != '\n'; k++) text[k] = ' ';
+        } FC_END_TRY;
+    }
+    return *(FcTokens*)&tokens;
+}
 static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
     FC_TRY(c) {
         FcList* decls;
         int k;
-        m->tokenLists[i] = fcTokenizeHeap(c, m->sources[i]->source, m->sources[i]->length);   /* (freed when the source is parsed) */
+        m->tokenLists[i] = c->recovered && i > 0 ? LexRecovering(c, m, i) : fcTokenizeHeap(c, m->sources[i]->source, m->sources[i]->length);   /* (freed when the source is parsed) */
         decls = FindUnitDecls(c, m->tokenLists[i], i);
         for (k = 0; k < decls->count; k++) {
             FcUnitDeclAt* at = (FcUnitDeclAt*)fcAlloc(c, sizeof *at);
@@ -1326,10 +1362,31 @@ static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
         fcRethrow(c);
     } FC_END_TRY;
 }
+/* Does the source parse as it stands? (FcCtx.recovered: only one that does not is read going on behind its errors.) What the attempt noted on the way is taken back. */
+static bool ParsesAsItStands(FcCtx* c, FcMultiState* m, int i) {
+    volatile bool ok = true;
+    int diags = c->diags ? c->diags->count : 0, declared = c->declared ? c->declared->count : 0;
+    FC_TRY(c) {
+        m->parsed = ParseProgram(ForSource(c, m->tokenLists[i], m->sources[i], i));
+    } FC_CATCH(c) {
+        if (c->err.kind != FC_ERR_PARSE) fcRethrow(c);
+        ok = false;
+    } FC_END_TRY;
+    if (ok) return true;
+    if (c->diags) c->diags->count = diags;
+    if (c->declared) c->declared->count = declared;
+    return false;
+}
 static void fcMultiParse(FcCtx* c, FcMultiState* m, int i) {
     FC_TRY(c) {
-        FcList* stmts = ParseProgram(ForSource(c, m->tokenLists[i], m->sources[i], i));
+        FcList* stmts;
         int k;
+        if (c->recovered != NULL && i > 0 && ParsesAsItStands(c, m, i)) stmts = m->parsed;
+        else {
+            FcParser* p = ForSource(c, m->tokenLists[i], m->sources[i], i);
+            p->recover = c->recovered != NULL && i > 0;
+            stmts = ParseProgram(p);
+        }
         for (k = 0; k < stmts->count; k++) if (((FcStmt*)stmts->items[k])->kind != SK_UnitDeclStmt) fcListAdd(c, m->combined, stmts->items[k]);
         ParseMapClasses(c, m->combined, i, m->sources[i]->name);
     } FC_CATCH(c) {
@@ -1432,15 +1489,146 @@ static bool NextLooksLikeGlobalHandler(FcParser* p) {
     return PeekAt(p, 1)->type == TT_Terminate || (PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "threads") && BlockAfterParens(p, 2));
 }
 
+/* ---- going on after an error (the editor: FcCtx.recovered) ----
+ * `forge serve` reads a text while it is typed: what is wrong in one statement must not hide what is wrong in the others. Only a source that did not parse
+ * is read this way, once more (ParsesAsItStands); a build stops at the first error. What is left out is a whole statement or a whole member; where a `}` is missing, the
+ * columns say it - a member, a class or a `}` that stands further left than the block began. */
+static int LineStartColumn(FcParser* p, int at) { while (at > 0 && !p->tokens[at].newlineBefore) at--; return p->tokens[at].column; }
+static FcRecovered* RecoverNote(FcParser* p, const FcError* e, int from, int to) {
+    FcCtx* c = p->ctx;
+    FcRecovered* r = (FcRecovered*)fcAlloc(c, sizeof *r);
+    int k;
+    r->error = *e;
+    r->error.source = p->sourceIndex;
+    if (p->fileName && !r->error.file) r->error.file = p->fileName;
+    r->source = p->sourceIndex;
+    r->names = fcListNew(c);
+    r->memberFrom = r->memberTo = 0;
+    for (k = from; k < to; k++) {   /* (what was declared there: the program goes without it) */
+        const FcToken* t = &p->tokens[k];
+        const FcToken* b = k > from ? &p->tokens[k - 1] : NULL;
+        if (t->type != TT_Identifier) continue;
+        if (b == NULL || t->newlineBefore) { if (p->tokens[k + 1].type == TT_Assign || (p->tokens[k + 1].type == TT_LParen && p->bracketDepth == 0)) fcListAdd(c, r->names, (void*)t->lexeme); continue; }
+        if (b->type == TT_Identifier || IsTypeKeyword(b->type) || b->type == TT_Gt || b->type == TT_RBracket || b->type == TT_Var || b->type == TT_Comma || b->type == TT_LParen || b->type == TT_Interface || b->type == TT_Enum || b->type == TT_Func || b->type == TT_Actor)
+            fcListAdd(c, r->names, (void*)t->lexeme);
+    }
+    fcListAdd(c, c->recovered, r);
+    return r;
+}
+static bool StartsMember(FcTokenType t) {
+    return t == TT_Public || t == TT_Private || t == TT_Protected || t == TT_Static || t == TT_Override || t == TT_Class || t == TT_Interface || t == TT_Enum || t == TT_Namespace || t == TT_Construct
+        || t == TT_Destruct || t == TT_Actor;
+}
+/* The end of the program inside a block, or a token that lies outside of it by its column: the `}` of the block that began at the token `open` is missing. It is
+ * noted (once for the end of the program) and the block ends here. */
+static bool BraceMissing(FcParser* p, int open, int begun, const char* message) {
+    const FcToken* t = Peek(p);
+    FcError e;
+    int column;
+    if (!p->recover) return false;
+    if (t->type != TT_Eof) {
+        if (!t->newlineBefore) return false;
+        column = LineStartColumn(p, open);   /* (the `{` may stand on a continuation line, further right than the statement) */
+        if (begun < open && LineStartColumn(p, begun) < column) column = LineStartColumn(p, begun);
+        if (t->column > column || (t->column == column && (t->type == TT_RBrace || !StartsMember(t->type)))) return false;
+        if (t->type != TT_RBrace && !StartsMember(t->type)) return false;
+    }
+    memset(&e, 0, sizeof e);
+    e.kind = FC_ERR_PARSE; e.message = message; e.line = p->tokens[open].line; e.column = p->tokens[open].column;
+    if (t->type != TT_Eof || !p->endNoted) RecoverNote(p, &e, open, open);
+    if (t->type == TT_Eof) p->endNoted = true;
+    return true;
+}
+/* past what began at `start` and went wrong at `at`: to the next line that is no continuation (not further right than the first), a `;` or the `}` around it */
+static void RecoverSkip(FcParser* p, int start, int at) {
+    int k, level = 0, column = LineStartColumn(p, start);
+    for (k = start; k < p->count - 1; k++) {
+        const FcToken* t = &p->tokens[k];
+        if (k > start && level == 0) {
+            if (t->type == TT_RBrace) break;
+            if (k >= at && t->newlineBefore && (t->column <= column || StartsMember(t->type))) break;
+        }
+        if (level > 0 && k > at && t->newlineBefore && t->column <= column && (t->column < column || StartsMember(t->type)) && t->type != TT_RBrace) break;   /* (a `}` is missing in it) */
+        if (t->type == TT_LBrace) level++;
+        else if (t->type == TT_RBrace && level > 0) level--;
+        else if (t->type == TT_Semicolon && level == 0 && k >= at) { k++; break; }
+    }
+    p->pos = k;
+}
+/* What is missing at the end of a line is found at the first token of the next one (`int y = 3 +`, `var x = `): it is said where it is missing. */
+static void RecoverPlace(FcParser* p, FcError* e, int start, int at) {
+    const FcToken* t = &p->tokens[at];
+    const FcToken* before = at > start ? &p->tokens[at - 1] : NULL;
+    if (before == NULL || (!t->newlineBefore && t->type != TT_Eof) || before->line >= t->line || e->line != t->line || e->column != t->column) return;
+    e->line = before->line; e->column = before->column + before->length;
+    {   /* (the hint about a keyword speaks of the token of the next line) */
+        const char* hint = KeywordHint(p, e->message, t);
+        size_t n = strlen(hint), all = strlen(e->message);
+        if (n > 0 && n < all && streq(e->message + all - n, hint)) e->message = fcStrN(p->ctx, e->message, all - n);
+    }
+    if (fcStartsWith(e->message, "Unexpected token '"))
+        e->message = t->type == TT_Eof ? "Something is missing at the end of the line" : S(p, "Something is missing at the end of the line: the next one begins with '%s'", t->lexeme);
+}
+/* ParseStatement (or `member`: ParseClassMember), going on after an error; NULL: there was one and nothing is left */
+static void* ParseRecovering(FcParser* p, void* (*parse)(FcParser*)) {
+    FcCtx* c = p->ctx;
+    FcParser* saved;
+    void* volatile result = NULL;
+    int lists[5];
+    if (!p->recover) return parse(p);
+    saved = (FcParser*)fcAlloc(c, sizeof *saved);
+    *saved = *p;
+    p->begun = p->pos;
+    lists[0] = p->withVarStack->count; lists[1] = p->captureUses->count; lists[2] = p->pendingStmts->count; lists[3] = p->patterns->count; lists[4] = p->usingNamespaces->count;
+    FC_TRY(c) {
+        result = parse(p);
+        p->begun = saved->begun;
+    } FC_CATCH(c) {
+        FcError e = c->err;
+        int at = p->pos, patternTemps = p->patternTemps, withCounter = p->withCounter, switchCounter = p->switchCounter;
+        bool endNoted = p->endNoted;
+        if (e.kind != FC_ERR_PARSE) fcRethrow(c);
+        pRunCleanupsTo(p, saved->cleanupCount);
+        *p = *saved;
+        p->endNoted = endNoted; p->patternTemps = patternTemps; p->withCounter = withCounter; p->switchCounter = switchCounter;
+        p->withVarStack->count = lists[0]; p->captureUses->count = lists[1]; p->pendingStmts->count = lists[2]; p->patterns->count = lists[3]; p->usingNamespaces->count = lists[4];
+        RecoverSkip(p, saved->pos, at);
+        if (p->pos == saved->pos && !Check(p, TT_Eof)) Advance(p);
+        p->bracketDepth = saved->bracketDepth;
+        RecoverPlace(p, &e, saved->pos, at);
+        RecoverNote(p, &e, saved->pos, p->pos);
+        result = NULL;
+    } FC_END_TRY;
+    return result;
+}
+static void* StatementToParse(FcParser* p) { return ParseStatement(p); }
+static void* MemberToParse(FcParser* p) { return ParseClassMember(p); }
+/* ParseClassMember with its errors noted, and where the member lies noted with them */
+static FcList* ParseMemberRecovering(FcParser* p) {
+    int before, line, i;
+    FcList* m;
+    if (!p->recover) return ParseClassMember(p);
+    before = p->ctx->recovered->count; line = Peek(p)->line;
+    m = (FcList*)ParseRecovering(p, MemberToParse);
+    for (i = before; i < p->ctx->recovered->count; i++) {
+        FcRecovered* r = (FcRecovered*)p->ctx->recovered->items[i];
+        if (r->memberFrom == 0) { r->memberFrom = line; r->memberTo = p->pos > 0 ? Previous(p)->line : line; }
+    }
+    return m ? m : L(p);
+}
+/* the `}` of a body whose `{` is the token `open` */
+static void ExpectClosing(FcParser* p, int open, int begun, const char* message) { if (BraceMissing(p, open, begun, message)) return; Expect(p, TT_RBrace, message); }
+
 static FcList* ParseProgram(FcParser* p) {
     FcList* statements = L(p);
+    FcStmt* one;
     int i, k;
     while (!Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
         if (TryParseWarn(p)) continue;
         if (Check(p, TT_Catch) && NextLooksLikeGlobalHandler(p)) LA(p, statements, ParseGlobalHandlerDecl(p));
         else if (IsUnitDeclStart(p)) LA(p, statements, ParseUnitDecl(p));
-        else LA(p, statements, ParseStatement(p));
+        else if ((one = (FcStmt*)ParseRecovering(p, StatementToParse)) != NULL) LA(p, statements, one);
     }
     for (i = 0; i < p->enumDecls->count; i++) {
         FcList* helper = EnumHelperClass(p, (FcEnumDecl*)p->enumDecls->items[i]);
@@ -1824,23 +2012,24 @@ static FcStmt* ParseCatchStmt(FcParser* p) {
 }
 
 static FcBlockStmt* ParseBlock(FcParser* p) {
-    int line = Peek(p)->line;
+    int line = Peek(p)->line, open = p->pos, begun = p->begun;
     FcList* statements = L(p);
     Expect(p, TT_LBrace, "Expected '{'");
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (Match(p, TT_Semicolon)) continue;
+        if (BraceMissing(p, open, begun, "Expected '}' at the end of the block")) return mkBlock(p, line, statements);
         if (CatchBlockAhead(p)) { LA(p, statements, ParseImplicitCatchTail(p)); break; }
         if (TryParseWarn(p)) continue;
         p->stmtListStart = Peek(p);
         {
-            FcStmt* s = ParseStatement(p);
+            FcStmt* s = (FcStmt*)ParseRecovering(p, StatementToParse);
             int k;
             for (k = 0; k < p->pendingStmts->count; k++) LA(p, statements, p->pendingStmts->items[k]);
             p->pendingStmts->count = 0;
-            LA(p, statements, s);
+            if (s) LA(p, statements, s);
         }
     }
-    Expect(p, TT_RBrace, "Expected '}' at the end of the block");
+    ExpectClosing(p, open, begun, "Expected '}' at the end of the block");
     return mkBlock(p, line, statements);
 }
 
@@ -3770,6 +3959,8 @@ static void SpecializationAccess(FcList* members) {
 }
 
 static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen) {
+    int open, begun = p->begun;
+    bool unclosed = false;
     int line = Peek(p)->line;
     const char* name;
     FcList* typeParamNames;
@@ -3795,6 +3986,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen) {
     }
     typeParams = ParseWhereClauses(p, typeParamNames, line);
     Expect(p, TT_LBrace, "Expected '{' after the class head");
+    open = p->pos - 1;
     savedClassName = p->currentClassName;
     savedClassIsGeneric = p->currentClassIsGeneric;
     p->currentClassName = QualifyDeclName(p, name);
@@ -3805,14 +3997,15 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen) {
         FcList* m;
         int i;
         if (TryParseWarn(p)) continue;
-        m = ParseClassMember(p);
+        if (BraceMissing(p, open, begun, "Expected '}' at the end of the class")) { unclosed = true; break; }
+        m = ParseMemberRecovering(p);
         for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
     }
     pPopCleanup(p);
     p->currentClassName = savedClassName;
     p->currentClassIsGeneric = savedClassIsGeneric;
     p->ownerTypeParams = NULL;
-    Expect(p, TT_RBrace, "Expected '}' at the end of the class");
+    if (!unclosed) ExpectClosing(p, open, begun, "Expected '}' at the end of the class");
     SpecializationAccess(members);
     return (FcStmt*)FC_NEW(C_, FcClassDecl, .h = {SK_ClassDecl, p->sourceIndex, line}, .name = QualifyDeclName(p, name), .baseRefs = baseRefs, .members = members,
         .typeParams = typeParams, .isActor = isActor, .isFrozen = isFrozen);
@@ -3936,7 +4129,7 @@ static void ParseExtensionMembers(FcParser* p, FcList* members) {
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         FcList* m;
         if (TryParseWarn(p)) continue;
-        m = ParseClassMember(p);
+        m = ParseMemberRecovering(p);
         for (i = 0; i < m->count; i++) LA(p, members, m->items[i]);
     }
 }
@@ -4028,17 +4221,20 @@ static FcStmt* ParseNamespaceDecl(FcParser* p) {
     const char* name;
     const char* savedNamespace;
     FcList* members = L(p);
+    FcStmt* one;
+    int open, begun = p->begun;
     Expect(p, TT_Namespace, "Expected 'namespace'");
     name = ParseDottedName(p, "Namespace-Namen");
     Expect(p, TT_LBrace, "Expected '{' after the namespace name");
+    open = p->pos - 1;
     savedNamespace = p->currentNamespace;
     p->currentNamespace = p->currentNamespace == NULL || (p->namespaceDepth == 0 && p->implicitNamespace != NULL) ? name : S(p, "%s.%s", p->currentNamespace, name);
     p->namespaceDepth++;
     while (!Check(p, TT_RBrace) && !Check(p, TT_Eof)) {
         if (TryParseWarn(p)) continue;
-        LA(p, members, ParseStatement(p));
+        if ((one = (FcStmt*)ParseRecovering(p, StatementToParse)) != NULL) LA(p, members, one);
     }
-    Expect(p, TT_RBrace, "Expected '}' at the end of the namespace");
+    ExpectClosing(p, open, begun, "Expected '}' at the end of the namespace");
     p->namespaceDepth--;
     p->currentNamespace = savedNamespace;
     return (FcStmt*)FC_NEW(C_, FcNamespaceDecl, .h = {SK_NamespaceDecl, p->sourceIndex, line}, .name = name, .members = members);

@@ -435,6 +435,11 @@ While you type, spark checks the document in the background - nothing of it runs
 - **After a pause in typing** (0.4 s) the document is compiled with the other files of its project and the libraries it imports, on a thread of its
   own; a newer pause replaces a check that is still waiting, and cancels one that runs. Results arrive in order: an older result never replaces a
   newer one, and the errors of the final text always come. Until then the squiggles move with the text.
+- **An error does not hide the others:** after a syntax error the check goes on with the next statement or member, and an unknown name does not stop the
+  check of the types. What is missing at the end of a line is marked there, not in the line below. A build still stops at the first syntax error.
+- **Hover and signature** of a method with overloads show one of them with `2/3` between two arrows: Up/Down, the mouse wheel over the box or a click on an arrow
+  switch. The signature starts with the overload that fits the arguments; one that was chosen stays while the call is typed.
+- **Indentation** while typing and pasting: [the editor](../ui/code.md#the-text), `AutoIndent`.
 - **One analysis at a time:** the active document first, then the other open documents, then the checks of whole projects - a project is not
   checked while an analysis of a document is due or on its way.
 - **A result of the text of a moment ago** (the analysis ran while you typed on) is shown where its text is now: its lines and columns are carried

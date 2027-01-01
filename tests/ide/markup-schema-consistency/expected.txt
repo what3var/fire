@@ -434,6 +434,7 @@ noelement HoverBox
 noelement ItemsControl
 noelement LayerPanel
 noelement MenuPopup
+noelement OverloadBox
 noelement PropertyCategoryRow
 noelement PropertyRow
 noelement Shape

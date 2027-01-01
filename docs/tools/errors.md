@@ -300,6 +300,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E3224` | 'frozen' stands in front of an array type: 'frozen … xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }' (`frozen int x = 1`) |
 | `E3225` | A frozen array gets its elements when it is made, not its length: 'frozen … …[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen …[] x') (`frozen int xs[5]`) |
 | `E3226` | A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]') (`frozen any xs[]`) |
+| `E3227` | Something is missing at the end of the line: the next one begins with 'print' (`int y = 3 +`; only in the editor - a build reports `E3041` at the token of the next line) |
 
 ### E4xxx - Resolver: names, types, declarations
 

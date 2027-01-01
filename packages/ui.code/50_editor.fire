@@ -908,6 +908,7 @@ namespace UI.Code {
                 this.st.Reveal = true
                 return
             }
+            if (this.Carets.Count == 1) { text = this.Reindented(text) }
             this.InsertText(text, 0)
         }
 
@@ -977,7 +978,44 @@ namespace UI.Code {
             return "\t"
         }
 
-        // Enter: a line break with the indentation of the line (one level more after '{'; a '}' right behind the caret goes onto a line of its own).
+        // Does the editor show code (a lexer of a language)? Brackets and `case` are read for the indentation only there - a `{` at the end everywhere.
+        bool IsCode { get { return !(this.lexer is of UI.Code.PlainLexer) } }
+        // The last character of the code of a line before `end` (blanks and a comment behind it left out); -1: none.
+        defined int LastCodeBefore(defined int line, defined int end) {
+            var start = this.Buffer.LineStart(line)
+            var p = end - 1
+            while (p >= start) {
+                var c = this.Buffer.CodeAt(p)
+                if (c != 32 && c != 9 && this.KindAt(p) != 5) { return p }
+                p = p - 1
+            }
+            return -1
+        }
+        bool BlankBefore(defined int offset) {
+            var start = this.Buffer.LineStart(this.Buffer.LineOf(offset))
+            for (var p = start; p < offset; p = p + 1) { if (this.Buffer.CodeAt(p) != 32 && this.Buffer.CodeAt(p) != 9) { return false } }
+            return true
+        }
+        static bool IsCase(string line) {
+            var t = line.Trim()
+            return t.StartsWith("case ") || t.StartsWith("default:") || t.StartsWith("default ")
+        }
+        // The line of the bracket that is open at `offset` (`{` 123, or with `any` also `(` and `[`; strings and comments do not count); -1: none.
+        defined int OpenLineAt(defined int offset, bool any) {
+            var depth = 0
+            for (var p = offset - 1; p >= 0; p = p - 1) {
+                var d = this.Buffer.CodeAt(p)
+                if (d != 123 && d != 125 && !(any && (d == 40 || d == 41 || d == 91 || d == 93))) { continue }
+                if (this.InTextOrComment(p)) { continue }
+                if (d == 125 || d == 41 || d == 93) { depth = depth + 1 }
+                else if (depth == 0) { return this.Buffer.LineOf(p) }
+                else { depth = depth - 1 }
+            }
+            return -1
+        }
+
+        // Enter: a line break with the indentation of the line - one level more after an opening bracket, `=>` and a `case ...:` (a closing bracket right behind
+        // the caret goes onto a line of its own); a documentation comment goes on with `///` (a line of it without text ends it).
         public undefined NewLine() {
             if (this.ReadOnly) { return }
             if (!this.AutoIndent || this.Carets.Count > 1) {
@@ -987,18 +1025,33 @@ namespace UI.Code {
             var caret = this.Caret
             var s = this.SelectionStart
             var line = this.Buffer.LineOf(s)
+            var start = this.Buffer.LineStart(line)
             var indent = this.IndentOf(line)
-            var before = s - 1
-            while (before >= this.Buffer.LineStart(line) && (this.Buffer.CodeAt(before) == 32 || this.Buffer.CodeAt(before) == 9)) { before = before - 1 }
-            var opens = before >= this.Buffer.LineStart(line) && this.Buffer.CodeAt(before) == 123
+            // (in front of the text of the line: it moves down as it is)
+            if (s - start < indent.Length) { indent = indent.Substring(0, s - start) }
+            var last = this.LastCodeBefore(line, s)
+            var c = last < 0 ? 0 : this.Buffer.CodeAt(last)
+            var code = this.IsCode
+            var text = this.Buffer.Sub(start, s - start)
+            if (code && last < 0 && text.Trim().StartsWith("///")) {
+                if (text.Trim() != "///") { this.InsertText("\n" + indent + "/// ", 0) }
+                else {
+                    // (a line without text ends the comment)
+                    this.Replace(start + indent.Length, s - start - indent.Length, "", 0)
+                    this.Done()
+                }
+                return
+            }
+            var opens = last >= 0 && !this.InTextOrComment(last) && (c == 123 || (code && (c == 40 || c == 91)))
+            var deeper = opens || (code && last >= 0 && !this.InTextOrComment(last) && ((c == 62 && last > start && this.Buffer.CodeAt(last - 1) == 61) || (c == 58 && UI.Code.CodeEditor.IsCase(text))))
             var e = UI.M.Max(caret, trust this.Anchors[this.primary])
-            var closes = opens && e < this.Buffer.Length && this.Buffer.CodeAt(e) == 125
-            if (!opens) {
+            var close = c == 123 ? 125 : (c == 40 ? 41 : 93)
+            if (!deeper) {
                 this.InsertText("\n" + indent, 0)
                 return
             }
             var inner = indent + this.IndentUnit()
-            if (closes) {
+            if (opens && e < this.Buffer.Length && this.Buffer.CodeAt(e) == close) {
                 this.BeginGroup()
                 this.InsertText("\n" + inner, 0)
                 var at = this.Caret
@@ -1008,6 +1061,92 @@ namespace UI.Code {
                 return
             }
             this.InsertText("\n" + inner, 0)
+        }
+
+        // A bracket that closes, typed as the first of its line, goes to the indentation of the line that opened it; the `:` behind a `case` puts that into
+        // the `switch`. One step of the history with the character.
+        undefined TypeIndented(string value) {
+            var caret = this.Caret
+            var line = this.Buffer.LineOf(caret)
+            var start = this.Buffer.LineStart(line)
+            var target = -1
+            var more = ""
+            if (value == ":") {
+                if (UI.Code.CodeEditor.IsCase(this.Buffer.Sub(start, caret - start) + ":") && !this.InTextOrComment(caret - 1)) {
+                    target = this.OpenLineAt(start, false)
+                    if (target >= 0 && this.Buffer.GetLine(target).IndexOf("switch") < 0) { target = -1 }
+                    more = this.IndentUnit()
+                }
+            } else if (this.BlankBefore(caret)) { target = this.OpenLineAt(start, true) }
+            if (target < 0) {
+                this.InsertText(value, 1)
+                return
+            }
+            var have = this.IndentOf(line)
+            var want = this.IndentOf(target) + more
+            if (have == want) {
+                this.InsertText(value, 1)
+                return
+            }
+            this.BeginGroup()
+            this.InsertText(value, 1)
+            this.Replace(start, have.Length, want, 0)
+            this.EndGroup()
+            this.Done()
+        }
+
+        // The columns an indentation takes.
+        defined int IndentWidth(string indent) {
+            var n = 0
+            for (var i = 0; i < indent.Length; i = i + 1) { n = indent.CharAt(i) == '\t' ? (n / this.TabSize + 1) * this.TabSize : n + 1 }
+            return n
+        }
+        string IndentText(defined int width) {
+            if (this.InsertSpaces) { return "".PadRight(width) }
+            return "".PadRight(width / this.TabSize, '\t') + "".PadRight(width % this.TabSize)
+        }
+        static string LeadingBlanks(string line) {
+            var n = 0
+            while (n < line.Length && (line.CharAt(n) == ' ' || line.CharAt(n) == '\t')) { n = n + 1 }
+            return line.Substring(0, n)
+        }
+        // Lines pasted at the start of a line (only blanks before the caret): they go as a block to the indentation of the place, as they stand to each other.
+        // Anything else is pasted as it is.
+        string Reindented(string text) {
+            var at = this.SelectionStart
+            if (!this.AutoIndent || !this.IsCode || text.IndexOf("\n") < 0 || !this.BlankBefore(at)) { return text }
+            var line = this.Buffer.LineOf(at)
+            var start = this.Buffer.LineStart(line)
+            if (start < at && this.InTextOrComment(start)) { return text }
+            var lines = text.Split("\n")
+            // how far in the block stands (the first line may have been copied from its first character on: then the others say it)
+            var inset = -1
+            for (var i = 0; i < lines.length; i = i + 1) {
+                var blanks = UI.Code.CodeEditor.LeadingBlanks(lines[i])
+                if (blanks.Length == lines[i].Length || (i == 0 && blanks == "")) { continue }
+                var w = this.IndentWidth(blanks)
+                if (inset < 0 || w < inset) { inset = w }
+            }
+            if (inset < 0) { inset = 0 }
+            var have = this.IndentWidth(this.Buffer.Sub(start, at - start))
+            var target = have
+            if (at == start) {
+                // (no indentation yet: that of the block around the place)
+                var open = this.OpenLineAt(start, true)
+                target = open < 0 ? 0 : this.IndentWidth(this.IndentOf(open)) + this.TabSize
+            }
+            var out = new StringBuilder()
+            for (var i = 0; i < lines.length; i = i + 1) {
+                var blanks = UI.Code.CodeEditor.LeadingBlanks(lines[i])
+                var rest = lines[i].Substring(blanks.Length)
+                if (i > 0) { out.Append("\n") }
+                if (rest == "") { continue }
+                var w = i == 0 && blanks == "" ? target : target + this.IndentWidth(blanks) - inset
+                if (i == 0) { w = w - have }
+                out.Append(this.IndentText(UI.M.Max(0, w)))
+                out.Append(rest)
+            }
+            return out.ToString()
         }
 
         // Tab: with a selection over several lines every line one level further in (Shift+Tab: back), else spaces to the next tab stop (or a tab).
@@ -1689,7 +1828,7 @@ namespace UI.Code {
                 return
             }
             list.Selected = 0
-            list.Top = 0
+            list.FirstRow = 0
             list.Fit(root)
             var x = this.TextLeft() + this.XInRow(root, this.completionStart) - this.Hbar.Offset - 4
             var y = this.RowY(this.RowOf(caret)) + this.LineH
@@ -1755,10 +1894,26 @@ namespace UI.Code {
                 this.CloseHover()
                 return
             }
+            this.HoverBox.SetText(root, text)
+            this.PlaceHover(root, offset)
+        }
+        // The same for a method with overloads: `items` (header and documentation of each), the one the place means first (`selected`). The box shows one of
+        // them and which ("1/3"); Up/Down, the wheel over the box and its arrows show the others. The box copies the items.
+        public undefined ShowHovers(List<UI.Code.SignatureItem> items, defined int selected = 0, defined int offset = -1) {
+            var root = this.Host
+            if (root == undefined) { return }
+            if (items.Count == 0) {
+                this.CloseHover()
+                return
+            }
+            this.HoverBox.SetItems(root, items, selected)
+            this.PlaceHover(root, offset)
+        }
+        undefined PlaceHover(UI.Root root, defined int offset) {
             if (offset < 0) { offset = this.st.HoverOffset }
             if (offset < 0) { offset = this.Caret }
+            this.st.HoverShown = offset
             var box = this.HoverBox
-            box.SetText(root, text)
             var x = this.TextLeft() + this.XInRow(root, offset) - this.Hbar.Offset
             var y = this.RowY(this.RowOf(offset)) + this.LineH + 2
             if (y + box.Height > root.Height && y - this.LineH - box.Height - 4 >= 0) { y = y - this.LineH - box.Height - 4 }
@@ -1767,6 +1922,31 @@ namespace UI.Code {
             else {
                 box.Left = x
                 box.Top = y
+            }
+        }
+        // Is the pointer still on the word the hover is for, or between it and the box?
+        bool OverHovered(UI.Root root, defined int px, defined int py) {
+            var at = this.st.HoverShown
+            if (at < 0 || at > this.Buffer.Length) { return false }
+            var top = this.RowY(this.RowOf(at))
+            if (py >= top && py < top + this.LineH) {
+                if (!this.InText(px, py)) { return false }
+                var here = this.OffsetAt(root, px, py, false)
+                if (here == at) { return true }
+                this.WordAt(at)
+                return here >= this.st.WordStart && here < this.st.WordEnd
+            }
+            var box = this.HoverBox
+            return px >= box.Left && px < box.Left + box.Width && py >= UI.M.Min(top, box.Top) && py < UI.M.Max(top + this.LineH, box.Top + box.Height)
+        }
+        // (the boxes: another overload was chosen) the box has another size; the signature chosen for a call stays chosen while it is typed
+        public undefined OverloadChosen(UI.Code.OverloadBox box) {
+            var root = this.Host
+            if (root == undefined) { return }
+            if (box == this.HoverBox) { this.PlaceHover(root, this.st.HoverShown) }
+            else {
+                this.st.SignatureChosen = box.Item.Label
+                this.PlaceSignature(root)
             }
         }
         public bool HoverOpen() {
@@ -1857,18 +2037,32 @@ namespace UI.Code {
         // (lines separated by "\n"). "" closes it. It stays while the caret is in the call (ShowSignature again with another active parameter as the
         // typing goes on); Escape closes it.
         public undefined ShowSignature(string label, string parameters[], defined int active = 0, string documentation = "") {
+            var items = new List<UI.Code.SignatureItem>()
+            if (label != "" && label != undefined) { items.Add(new UI.Code.SignatureItem(label, parameters, documentation)) }
+            this.ShowSignatures(items, 0, active)
+        }
+        // The same for a method with overloads: all of them, the one that fits what is typed first (`selected`). The box shows one and which ("1/3"); Up/Down,
+        // the wheel over the box and its arrows show the others - one that was chosen so stays while the caret is in the call. The box copies the items.
+        public undefined ShowSignatures(List<UI.Code.SignatureItem> items, defined int selected = 0, defined int active = 0) {
             var root = this.Host
             if (root == undefined) { return }
-            if (label == "" || label == undefined) {
+            if (items.Count == 0) {
                 this.CloseSignature()
                 return
             }
             var paren = this.CallAt(this.Caret)
             if (paren < 0) { paren = this.Caret }
+            if (!this.SignatureOpen() || paren != this.st.SignatureParen) { this.st.SignatureChosen = "" }
             this.st.SignatureParen = paren
+            if (this.st.SignatureChosen != "") {
+                for (var i = 0; i < items.Count; i = i + 1) { if (items[i].Label == this.st.SignatureChosen) { selected = i } }
+            }
+            this.SignatureBox.SetItems(root, items, selected, active)
+            this.PlaceSignature(root)
+        }
+        undefined PlaceSignature(UI.Root root) {
             var box = this.SignatureBox
-            box.Set(root, label, parameters, active, documentation)
-            var x = this.TextLeft() + this.XInRow(root, paren) - this.Hbar.Offset - 4
+            var x = this.TextLeft() + this.XInRow(root, this.st.SignatureParen) - this.Hbar.Offset - 4
             var rowY = this.RowY(this.RowOf(this.Caret))
             var y = rowY - box.Height - 2
             if (y < 0) { y = rowY + this.LineH + 2 }
@@ -2715,7 +2909,11 @@ namespace UI.Code {
             this.vbar.SetHover(this.OverVBar(px, py))
             this.Hbar.SetHover(this.OverHBar(px, py))
             if (px != this.st.HoverX || py != this.st.HoverY) {
-                if (this.HoverOpen()) { this.CloseHover() }
+                if (this.HoverOpen()) {
+                    // (on the word, and on the way to the box: it stays - its arrows can be reached)
+                    if (this.OverHovered(root, px, py)) { return }
+                    this.CloseHover()
+                }
                 this.st.HoverX = px
                 this.st.HoverY = py
                 this.st.HoverSince = root.ClickTime()
@@ -2763,11 +2961,19 @@ namespace UI.Code {
         }
 
         public override undefined KeyDown(UI.Root root, UI.Keys key, UI.KeyMods mod) {
-            this.CloseHover()
-            this.st.HoverAsked = true
             var shift = UI.Keyboard.Shift(mod)
             var ctrl = UI.Keyboard.Shortcut(mod)
             var alt = UI.Keyboard.Alt(mod)
+            // Up and Down choose among the overloads a box shows (the completion list comes first)
+            if ((key == UI.Keys.Up || key == UI.Keys.Down) && !shift && !ctrl && !alt && !this.CompletionOpen()) {
+                UI.Code.OverloadBox box = this.HoverOpen() && this.HoverBox.Items.Count > 1 ? this.HoverBox : this.SignatureBox
+                if ((box == this.HoverBox || this.SignatureOpen()) && box.Items.Count > 1) {
+                    box.Choose(key == UI.Keys.Up ? -1 : 1)
+                    return
+                }
+            }
+            this.CloseHover()
+            this.st.HoverAsked = true
             // the completion list has the keys that choose in it
             if (this.CompletionOpen()) {
                 var list = this.CompletionList
@@ -2844,7 +3050,8 @@ namespace UI.Code {
             this.st.Composition = ""
             value = UI.TextBuffer.Normalize(value)
             if (value == "") { return }
-            this.InsertText(value, 1)
+            if (this.AutoIndent && this.Carets.Count == 1 && (value == "}" || (this.IsCode && (value == ")" || value == "]" || value == ":")))) { this.TypeIndented(value) }
+            else { this.InsertText(value, 1) }
             // signature help after '(' and ','
             if (value == "(" || (value == "," && !this.SignatureOpen())) { this.RequestSignature() }
             // ask for completion: after a '.', at the first letter of a word
@@ -2952,6 +3159,10 @@ namespace UI.Code {
         public defined int KindVersion = -1
         // the '(' of the call the signature box is for (-1: none)
         public defined int SignatureParen = -1
+        // the header of the overload the user chose in it ("": the one that fits)
+        public string SignatureChosen = ""
+        // the place the hover box is for (-1: none)
+        public defined int HoverShown = -1
         // (WordWrap) an edit changed the number of rows of a line: everything is repainted
         public bool WrapChanged = false
     }

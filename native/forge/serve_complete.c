@@ -126,7 +126,7 @@ static float svMemberBaseScore(SvIndex* x, const SvMember* m, int depth) {
 
 static void svAddMemberItem(SvCompletion* q, const SvMember* m, const char* prefix, float baseScore, bool showOwner) {
     FcCtx* t = q->t;
-    const char* type = m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
+    const char* type = m->fullType ? m->fullType : m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
     const char* owner = showOwner ? fcFmt(t, "  [%s]", m->owner) : "";
     const char* modifiers = fcFmt(t, "%s%s", m->isStatic ? "static " : "", m->access == SA_PRIVATE ? "private " : m->access == SA_PROTECTED ? "protected " : "");
     SvItemKind kind = m->kind == SM_METHOD ? CK_METHOD : m->kind == SM_PROPERTY ? CK_PROPERTY : CK_FIELD;
@@ -258,7 +258,9 @@ static void svAddNamespaceMembers(SvCompletion* q, const char* ns, int dotOffset
 
 static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, const char* prefix) {
     SvIndex* x = q->x;
-    SvType receiver = svResolveReceiver(x, dotOffset);
+    int dotTok = svFindTokenIndex(x, dotOffset);
+    bool with = dotTok >= 2 && (SVTY(x, dotTok - 1) == TT_LBrace || (SVTY(x, dotTok - 1) == TT_Comma));   /* (`x with { .`: its fields and properties) */
+    SvType receiver = with ? svWithReceiver(x, dotTok) : svResolveReceiver(x, dotOffset);
     const char* fromClass = svEnclosingClassAt(x, offset);
     int i;
     switch (receiver.kind) {
@@ -278,7 +280,7 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
                 SvMemberAt* at = (SvMemberAt*)all->items[i];
                 SvMember* m = at->m;
                 bool staticOk;
-                if (!svIsListable(x, m) || !svMatchesPrefix(m->name, prefix) || !svIsVisible(x, m, fromClass)) continue;
+                if (!svIsListable(x, m) || !svMatchesPrefix(m->name, prefix) || !svIsVisible(x, m, fromClass) || (with && m->kind != SM_FIELD && m->kind != SM_PROPERTY)) continue;
                 staticOk = receiver.kind == TK_STATIC ? m->isStatic : (!m->isStatic || receiver.viaThis);
                 if (!staticOk) continue;
                 svAddMemberItem(q, m, prefix, svMemberBaseScore(x, m, at->depth), at->depth > 0);
@@ -310,7 +312,9 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
             }
             break;
         }
+        case TK_LAMBDA: break;   /* (a lambda has no members) */
         default:
+            if (with) break;
             svAddFallbackMembers(q, prefix, fromClass, false);
             if (q->items->count == 0 && prefix[0]) svAddFallbackMembers(q, prefix, fromClass, true);
             break;
@@ -441,6 +445,101 @@ static void svAddNamedArgumentSuggestions(SvCompletion* q, int beforeWord, const
     }
 }
 
+/* Is the offset inside a comment or the text of a string? *hole: it is in the `{ }` of a `$"..."` (or not in a string at all: -1) - the offset of the `$`,
+ * *end: where that string ends. Read as the lexer reads it; a string ends with its line at the latest. */
+static bool svInTextAt(const uint16_t* s, int len, int offset, int* hole, int* end) {
+    int i = 0, k, level;
+    *hole = -1; *end = -1;
+    while (i < offset) {
+        uint16_t c = s[i];
+        if (c == '/' && i + 1 < len && s[i + 1] == '/') {
+            while (i < len && s[i] != '\n') i++;
+            if (offset <= i) return true;
+        } else if (c == '/' && i + 1 < len && s[i + 1] == '*') {
+            i += 2;
+            while (i < len && !(s[i] == '*' && i + 1 < len && s[i + 1] == '/')) i++;
+            i += 2;
+            if (offset < i) return true;
+        } else if (c == '"' || c == '\'') {
+            i++;
+            while (i < len && s[i] != c && s[i] != '\n') i += s[i] == '\\' ? 2 : 1;
+            if (offset <= i) return true;
+            i++;
+        } else if (c == '$' && i + 1 < len && s[i + 1] == '"') {
+            int start = i, holeFrom = -1;
+            bool inside = false;
+            i += 2;
+            while (i < len && s[i] != '\n') {
+                if (holeFrom < 0) {
+                    if (s[i] == '"') break;
+                    if (s[i] == '\\') { i += 2; continue; }
+                    if (s[i] == '{') { if (i + 1 < len && s[i + 1] == '{') { i += 2; continue; } holeFrom = i; level = 1; }
+                    i++;
+                    continue;
+                }
+                if (s[i] == '"') {   /* (a string inside) */
+                    for (k = i + 1; k < len && s[k] != '"' && s[k] != '\n'; k++) if (s[k] == '\\') k++;
+                    if (offset > i && offset <= k) return true;
+                    if (k >= len || s[k] == '\n') break;   /* (the hole is not closed yet: this quote ends the whole) */
+                    i = k + 1;
+                    continue;
+                }
+                if (s[i] == '{') level++;
+                else if (s[i] == '}' && --level == 0) { if (offset > holeFrom && offset <= i) inside = true; holeFrom = -1; }
+                i++;
+            }
+            if (holeFrom >= 0 && offset > holeFrom && offset <= i) inside = true;
+            if (inside) { *hole = start; *end = i < len && s[i] == '"' ? i + 1 : i; return false; }
+            if (offset <= i) return true;
+            i++;
+        } else i++;
+    }
+    return false;
+}
+/* the text with the `$"..."` from `start` to `end` blank but for the hole around `offset` - the expression there reads like any other */
+static uint16_t* svHoleText(FcCtx* t, const uint16_t* s, int len, int start, int end, int offset) {
+    uint16_t* r = (uint16_t*)fcAlloc(t, sizeof(uint16_t) * (size_t)(len + 1));
+    int from, to, level = 0, i;
+    memcpy(r, s, sizeof(uint16_t) * (size_t)len);
+    r[len] = 0;
+    for (from = offset - 1; from > start; from--) { if (s[from] == '}') level++; else if (s[from] == '{' && level-- == 0) break; }
+    for (to = offset, level = 0; to < end; to++) { if (s[to] == '{') level++; else if (s[to] == '"' || (s[to] == '}' && level-- == 0)) break; }
+    for (i = start; i < end; i++) if (i <= from || i >= to) r[i] = ' ';
+    return r;
+}
+
+/* what fits where a value of a known type goes: the members of the enum (`Color.Red`), `true`/`false`, after `new` the class and those derived from it */
+static void svAddExpected(SvCompletion* q, int wordStart, const char* prefix, bool afterNew) {
+    SvIndex* x = q->x;
+    SvType want = svExpectedAt(x, wordStart);
+    FcList* context = svContextAt(x, wordStart);
+    int i;
+    if (afterNew) {
+        for (i = 0; i < q->items->count; i++) {
+            SvItem* it = (SvItem*)q->items->items[i];
+            const char* key = it->kind == CK_CLASS && want.kind == TK_INSTANCE ? svResolveClassKey(x, it->text, context, false) : NULL;
+            if (!key) continue;
+            if (strcmp(key, want.name) == 0) { it->score += 1.0f; if (want.args) { const char* full = svWrittenType(x, want); const char* dot = strchr(full, '<'); if (dot) it->text = fcFmt(q->t, "%s%s", it->text, dot); } }
+            else if (svDerivesFrom(x, key, want.name)) it->score += 0.5f;
+        }
+        return;
+    }
+    if (want.kind == TK_PRIMITIVE && want.name && strcmp(want.name, "bool") == 0) {
+        for (i = 0; i < q->items->count; i++) { SvItem* it = (SvItem*)q->items->items[i]; if (it->kind == CK_KEYWORD && (streq0(it->text, "true") || streq0(it->text, "false"))) it->score += 0.25f; }
+    }
+    if (want.kind == TK_PRIMITIVE && want.name && fcDictHas(&x->enumMembers, want.name)) {
+        FcList* members = (FcList*)fcDictGet(&x->enumMembers, want.name);
+        const char* shown = svAfterLastDot(want.name);
+        const char* r = svResolveEnumKey(x, shown, context);
+        if (!r || strcmp(r, want.name) != 0) shown = want.name;
+        for (i = 0; i < members->count; i++) {
+            const char* name = (const char*)members->items[i];
+            const char* text = fcFmt(q->t, "%s.%s", shown, name);
+            if (svMatchesPrefix(name, prefix) || svMatchesPrefix(text, prefix)) svAdd(q, text, CK_ENUMMEMBER, 2.0f - 0.001f * (float)i, fcFmt(q->t, "Enum %s", want.name), NULL);
+        }
+    }
+}
+
 /* `#using` typed so far: ^[ \t]*#using[ \t]+([A-Za-z0-9_.]*)$ (ignore case) on the text of the line before the cursor; NULL: no such line */
 static const char* svUsingTyped(SvCompletion* q, int lineStart, int offset) {
     const uint16_t* s = q->src;
@@ -513,7 +612,7 @@ static void svAddCastTypes(SvCompletion* q, int offset, const char* prefix, bool
     }
 }
 
-/* GetSuggestions; the items best first; *replaceStart: the start of the word at the cursor */
+/* GetSuggestions - nothing in a comment or the text of a string (svInTextAt); the items best first; *replaceStart: the start of the word at the cursor */
 static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceStart) {
     SvCompletion q;
     const uint16_t* s = x->src;
@@ -536,8 +635,10 @@ static FcList* svGetSuggestions(SvLang* S, SvIndex* x, int offset, int* replaceS
         else if (svIsAfterNew(s, start)) {
             svAddVisibleTypes(&q, offset, idPrefix, false, false);
             svAddTopLevelNamespaces(&q, idPrefix);
+            svAddExpected(&q, start + 1, idPrefix, true);
         } else {
             svGetIdentifierSuggestions(&q, offset, idPrefix);
+            svAddExpected(&q, start + 1, idPrefix, false);
             svDedupe(&q);   /* (before the named arguments are added: one that is also an identifier stays twice) */
             svAddNamedArgumentSuggestions(&q, start, idPrefix);
             for (i = 0; i < q.items->count; i++) ((SvItem*)q.items->items[i])->order = i;

@@ -388,6 +388,66 @@ static int svOtherWidths(const SvAnalyzer* A, int intWidth) {
     return w->floatWidth ? w->floatWidth : A->L->directiveFloatWidth != FC_NULL_INT ? A->L->directiveFloatWidth : w->targetFloat ? w->targetFloat : 64;
 }
 
+/* what the type checker says about a line with an error of the resolver follows from that one: it goes (`source`: where a diagnostic without an origin belongs) */
+static void svWithoutFollowers(FcCtx* c, FcList* diagnostics, int source) {
+    int i, k, n = 0;
+    for (i = 0; i < diagnostics->count; i++) {
+        const FcDiagnostic* d = (const FcDiagnostic*)diagnostics->items[i];
+        bool follows = false;
+        for (k = 0; k < c->resolveErrors->count && !follows; k++) {
+            const FcError* e = (const FcError*)c->resolveErrors->items[k];
+            const char* file = NULL;   /* (of the resolver: the line of the text after the preprocessor; an `#include` moves it) */
+            int line = e->source < 0 ? e->line : fcLineOrigin(c, e->source, e->line, NULL, &file);
+            follows = line == d->line && streq0(file ? file : "", d->file ? d->file : "") && (e->source < 0 || e->source == (d->origin > 0 ? d->origin - 1 : source));
+        }
+        if (!follows) diagnostics->items[n++] = diagnostics->items[i];
+    }
+    diagnostics->count = n;
+}
+/* does the message name one of the names (`'x'`)? */
+static bool svNamesOneOf(const char* message, const FcList* names) {
+    int i;
+    for (i = 0; i < names->count; i++) {
+        const char* name = (const char*)names->items[i];
+        size_t n = strlen(name);
+        const char* p = message;
+        while ((p = strstr(p, name)) != NULL) {
+            if (p > message && (p[-1] == '\'' || p[-1] == '.') && (p[n] == '\'' || p[n] == '(' || p[n] == '.')) return true;
+            p += n;
+        }
+    }
+    return false;
+}
+/* The errors the parser went on behind (FcCtx.recovered), and without what only follows from them: what names a declaration that was left out, and the
+ * warnings of the member an error is in (it was read only in part). */
+static void svWithRecovered(FcCtx* c, FcList* diagnostics, int source) {
+    int i, k, n = 0;
+    for (i = 0; i < diagnostics->count; i++) {
+        const FcDiagnostic* d = (const FcDiagnostic*)diagnostics->items[i];
+        bool follows = false;
+        for (k = 0; k < c->recovered->count && !follows; k++) {
+            const FcRecovered* r = (const FcRecovered*)c->recovered->items[k];
+            const char* file;
+            if (svNamesOneOf(d->message, r->names)) follows = true;
+            else if (r->source == source && r->memberFrom > 0 && d->severity == FC_SEV_WARNING && !d->file && d->line >= fcLineOrigin(c, source, r->memberFrom, NULL, &file) && d->line <= fcLineOrigin(c, source, r->memberTo, NULL, &file)) follows = true;
+        }
+        if (!follows) diagnostics->items[n++] = diagnostics->items[i];
+    }
+    diagnostics->count = n;
+    for (k = 0, n = 0; k < c->recovered->count && n < 20; k++) {
+        const FcRecovered* r = (const FcRecovered*)c->recovered->items[k];
+        FcError e = r->error;
+        FcList* d;
+        if (r->source != source) continue;
+        e.file = NULL;
+        for (i = 0; i < k; i++) { const FcRecovered* b = (const FcRecovered*)c->recovered->items[i]; if (b->source == source && b->error.line == e.line) break; }
+        if (i < k) continue;   /* (one a line: the second follows from the first) */
+        d = fcDiagnosticsOf(c, &e, NULL);
+        for (i = 0; i < d->count; i++) fcListAdd(c, diagnostics, d->items[i]);
+        n++;
+    }
+}
+
 /* Analyze(source, extraImports, basePath, plan, otherFiles) - not allFiles */
 static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, bool withOthers) {
     FcList* volatile diagnostics = fcListNew(c);
@@ -449,16 +509,22 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
             fcRethrow(c);
         } FC_END_TRY;
         floatWidth = svOtherWidths(&A, intWidth);
+        c->resolveAll = true;   /* (an unknown name does not hide what the type checker finds elsewhere) */
         resolved = fcResolve(c, program, &L->natives);
+        c->resolveAll = false;
         c->lastSourceOnly = true;   /* (only what lies in the document is reported) */
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, documentSource, documentSource, intWidth, floatWidth, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
-        /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
-        if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved, true);
-        c->lastSourceOnly = hasOthers;   /* (without other files the errors of the libraries count too, below) */
-        fcCompile(c, program, resolved, &L->registry, false);
+        if (c->resolveErrors || (c->recovered && c->recovered->count > 0)) {
+            if (c->resolveErrors) { c->err = *(const FcError*)c->resolveErrors->items[0]; c->err.list = c->resolveErrors; svWithoutFollowers(c, diagnostics, documentSource); fcRethrow(c); }
+        } else {
+            /* E6004 (driverwarn.c): a program's - not a library's -, with all its files (not the document alone of a project with other files) */
+            if (!in->ownImport && (hasOthers || in->nothers == 0)) fcDriverCheck(c, L, processed, program, resolved, true);
+            c->lastSourceOnly = hasOthers;   /* (without other files the errors of the libraries count too, below) */
+            fcCompile(c, program, resolved, &L->registry, false);
+        }
     } FC_CATCH(c) {
         FcError* e = &c->err;
         if (e->kind == FC_ERR_INTERNAL && e->source == SV_OTHER_FILE_BROKEN) otherBroken = true;
@@ -476,6 +542,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         }
     } FC_END_TRY;
     c->directiveHook = NULL;
+    c->resolveAll = false;
     if (otherBroken) return NULL;   /* the caller analyses the document alone */
     /* Sorted: the warnings of the document (and of the libraries), not those of the other files */
     for (i = 0; i < c->diags->count; i++) {
@@ -486,6 +553,7 @@ static FcList* svAnalyze(FcCtx* c, const char* preludePath, const char* storeRoo
         if (!other) fcListAdd(c, diagnostics, w);
     }
     svLibraryPaths(c, diagnostics, libraryPaths);
+    if (c->recovered && c->recovered->count > 0) svWithRecovered(c, diagnostics, documentSource);
     svSortDiags(diagnostics);
     return diagnostics;
 }
@@ -556,13 +624,16 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         program = fcParseMultiple(c, arr, processed->count);
         SV_SAFE_POINT();
         floatWidth = svOtherWidths(&A, intWidth);
+        c->resolveAll = true;
         resolved = fcResolve(c, program, &L->natives);
+        c->resolveAll = false;
         SV_SAFE_POINT();
         {
             FcList* found = fcTypeCheck(c, program, resolved, in->strict, firstOwn, firstOwn, intWidth, floatWidth, fcNativeReturnTypes(L));
             for (i = 0; i < found->count; i++) fcListAdd(c, diagnostics, found->items[i]);
         }
         SV_SAFE_POINT();
+        if (c->resolveErrors) { c->err = *(const FcError*)c->resolveErrors->items[0]; c->err.list = c->resolveErrors; svWithoutFollowers(c, diagnostics, -1); fcRethrow(c); }
         /* E6004 (driverwarn.c): a program's, not a library's */
         if (!in->ownImport) fcDriverCheck(c, L, processed, program, resolved, true);
         fcCompile(c, program, resolved, &L->registry, false);
@@ -581,6 +652,7 @@ static FcList* svAnalyzeAll(FcCtx* c, const char* preludePath, const char* store
         } else whole = false;
     } FC_END_TRY;
     c->directiveHook = NULL;
+    c->resolveAll = false;
     if (!whole) return NULL;
     for (i = 0; i < c->diags->count; i++) fcListAdd(c, diagnostics, c->diags->items[i]);
     svLibraryPaths(c, diagnostics, libraryPaths);
@@ -732,6 +804,7 @@ static FcList* svAnalyzeOnce(FcCtx* out, const char* preludePath, const char* st
     FcList* r = NULL;
     int i;
     if (in->seen) { w->filesSeen = fcListNew(w); w->fileSeen = svFileSeen; }
+    w->recovered = fcListNew(w);   /* (an error does not hide the others) */
     found = svAnalyze(w, preludePath, storeRoot, in, extraImports, withOthers);
     if (in->seen) svSeenAdd(in->seen, w->filesSeen);
     if (found) {

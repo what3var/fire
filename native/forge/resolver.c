@@ -882,10 +882,12 @@ static FcResolveResult* fcResolve(FcCtx* c, FcList* program, FcDict* nativeNames
     OrderStaticInits(r);
     if (r->errors->count > 0) {
         FcError* first = (FcError*)r->errors->items[0];
+        if (c->resolveAll) { c->resolveErrors = r->errors; goto all; }
         c->err = *first;
         c->err.list = r->errors;
         fcRethrow(c);
     }
+all:
     res = (FcResolveResult*)fcAlloc(c, sizeof *res);
     res->references = fcDictCopy(c, &r->refs);
     res->classes = fcDictCopy(c, &r->classes);

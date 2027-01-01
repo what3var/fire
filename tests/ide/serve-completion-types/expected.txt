@@ -1,0 +1,77 @@
+== 2
+Dye
+Friend
+Name
+Paint
+== 3
+Friend
+== 4
+Dye
+Friend
+Name
+Paint
+== 5
+Dye
+Friend
+Name
+Paint
+== 6
+Dye
+Friend
+Name
+Paint
+== 7
+Dye
+Friend
+Name
+Paint
+== 8
+Dye
+Friend
+Name
+Paint
+== 9
+Dye
+Friend
+Name
+Paint
+== 10
+Dye
+Friend
+Name
+Paint
+== 11
+Message
+== 12
+Dye
+Friend
+Name
+Paint
+== 13
+X
+Y
+== 14
+X
+Y
+== 15
+Color.Red
+Color.Green
+Color.Blue
+c: 
+== 16
+Color.Red
+Color.Green
+Color.Blue
+c
+== 17
+Person
+Point
+AccessDeniedException
+ArgumentException
+== 18
+Dye
+Friend
+Name
+Paint
+== 19
+== 20
