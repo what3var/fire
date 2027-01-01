@@ -3,7 +3,7 @@ class Animal { public string name; construct(string n) { this.name = n } }
 class Dog : Animal { construct(string n) : base(n) { } }
 class Cat : Animal { construct(string n) : base(n) { } }
 class Sq : IShape { float s; construct(float s) { this.s = s } public float Area() { return this.s * this.s } }
-record Pt { public int x; public int y; construct(int x, int y) { this.x = x; this.y = y } }
+frozen Pt { public int x; public int y; construct(int x, int y) { this.x = x; this.y = y } }
 enum Color { Red, Green, Blue }
 class Zoo {
     public Dog dogs[]
@@ -53,4 +53,4 @@ any petsAny = pets
 try { Cat cats[] = petsAny } catch (ArgumentException e) { print("E10 " + e.Message) }
 pets = new Dog[1]
 try { pets[0] = cat } catch (ArgumentException e) { print("E11 " + e.Message) }
-//# name: Arrays mit jedem Typ (SPEC 8.4.2): Klassen (auch Unterklassen), Interfaces, Records, string, Enums, als Feld und Parameter; falsche Elemente und Arrays einer anderen Klasse sind eine ArgumentException, defined string beginnt bei "", ein defined Enum beim ersten Wert, ein defined Klassen-Array nur mit allen Elementen
+//# name: Arrays mit jedem Typ (SPEC 8.4.2): Klassen (auch Unterklassen), Interfaces, frozen Objekte, string, Enums, als Feld und Parameter; falsche Elemente und Arrays einer anderen Klasse sind eine ArgumentException, defined string beginnt bei "", ein defined Enum beim ersten Wert, ein defined Klassen-Array nur mit allen Elementen

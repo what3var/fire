@@ -27,7 +27,7 @@ namespace Spark.Services {
         construct() { this.Declarations = new List<string>() }
     }
 
-    /// <summary>The plan of a split. Ok: there is something to do (Files, Rest). Not Ok: Reason says why - "none" (no class, interface, record, actor, enum or
+    /// <summary>The plan of a split. Ok: there is something to do (Files, Rest). Not Ok: Reason says why - "none" (no class, interface, frozen, actor, enum or
     /// unit in the file), "single" (all of it would go into one file: nothing to separate), "conditional" (the file has #if lines: which declarations are
     /// in cannot be told), "stay" (what there is stays where it is: its file name is the one of the file). Rest is the text of the original file after
     /// the move; RestEmpty: nothing but whitespace and the head lines (#import ...) is left - the file may be emptied or deleted. Collisions: the names of files

@@ -1,0 +1,5 @@
+// The old word of an unchangeable class names the new one; 'frozen' and 'record' stay names.
+int frozen = 1
+int record = 2
+print(frozen + record)
+record Point { public int X = 1 }

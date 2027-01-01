@@ -7,7 +7,7 @@ class Pen : IPaint { public int[32] Paint(int[32] c = 0xFF000000) { return c }
   public int[32] operator[](int[32] k) { return k & 0xFF00FFFF }
   public int[32] operator&(int[32] k) { return k }
   public static int[32] Two(int[32] a, int[32] b = 0x80000000) { return a # b } }
-record Style { public int[32] Fore; public int[32] Back; construct(int[32] f, int[32] b = 0xFFEEEEEE) { this.Fore = f; this.Back = b } }
+frozen Style { public int[32] Fore; public int[32] Back; construct(int[32] f, int[32] b = 0xFFEEEEEE) { this.Fore = f; this.Back = b } }
 enum F { Hi = 0x80000000, Lo = 1 }
 print(Type.Of<A>().FindAttribute("Color").Args[0] + " " + Type.Of<B>().FindAttribute("Color").Args[0])
 var p = new Pen()

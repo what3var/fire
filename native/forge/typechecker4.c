@@ -1670,7 +1670,7 @@ static FcDict* FieldCandidates(FcTC* t) {
             if (member->kind == SK_PropertyDecl && !(((FcPropertyDecl*)member)->type && ((FcPropertyDecl*)member)->type->nonNull)) { fcSetAdd(&t->otherFieldNames, ((FcPropertyDecl*)member)->name); continue; }
             if (member->kind != SK_FieldDecl) continue;
             fd = (FcFieldDecl*)member;
-            candidate = (decl->h.source >= t->firstUserSource || fcInferDefinedClass(decl)) && (fcInferDefinedClass(decl) || !fcReflectionUsed(t)) && !decl->isRecord && fd->arrayRanks->count == 0
+            candidate = (decl->h.source >= t->firstUserSource || fcInferDefinedClass(decl)) && (fcInferDefinedClass(decl) || !fcReflectionUsed(t)) && !decl->isFrozen && fd->arrayRanks->count == 0
                 && fd->type && !fd->type->nonNull && fd->type->pointerDepth == 0 && fd->type->arrayRank == 0 && fd->type->lambdaSignature == NULL && fd->type->typeArgs == NULL
                 && (streq0(fd->type->baseName, "int") || streq0(fd->type->baseName, "float") || streq0(fd->type->baseName, "bool"))
                 && (fd->initializer == NULL ? fcInferUninitializedDefined() && SetBeforeRead(t, decl, fd) : IsConstantValue(fd->initializer));

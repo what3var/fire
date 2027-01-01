@@ -658,7 +658,7 @@
     "noServe": "El servicio de lenguaje (forge serve) no se está ejecutando.",
     "failed": "La división no funcionó: {reason}",
     "done": "{file}: {moved} declaraciones en {n} archivos nuevos.",
-    "nothing.none": "{file} no tiene ninguna clase, interfaz, record, actor, enum ni unidad que mover.",
+    "nothing.none": "{file} no tiene ninguna clase, interfaz, actor, enum ni unidad que mover.",
     "nothing.single": "{file}: todo iría a un solo archivo - nada que dividir.",
     "nothing.stay": "{file}: las declaraciones se llaman como el archivo - nada que dividir.",
     "nothing.conditional": "{file} tiene líneas #if: no se puede saber qué declaraciones están activas, no se cambió nada."

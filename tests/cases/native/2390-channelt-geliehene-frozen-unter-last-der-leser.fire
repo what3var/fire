@@ -1,8 +1,8 @@
-    record Tag {
+    frozen Tag {
         public string label
         construct(string l) { this.label = l }
     }
-    record Item {
+    frozen Item {
         public string name
         public int n
         public Tag tag
@@ -36,4 +36,4 @@
     }
     ch.Close()
     print("seen " + done.Receive())
-//# name: Channel<T>: geliehene Records unter Last - der Leser liest in Schleifen, waehrend der Besitzer sie zerstoert: der laufende Zugriff endet, der naechste ist die DestroyedException (nativ: der Speicher geht erst, wenn kein Leser mehr hinsehen kann)
+//# name: Channel<T>: geliehene frozen Objekte unter Last - der Leser liest in Schleifen, waehrend der Besitzer sie zerstoert: der laufende Zugriff endet, der naechste ist die DestroyedException (nativ: der Speicher geht erst, wenn kein Leser mehr hinsehen kann)

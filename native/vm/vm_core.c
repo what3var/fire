@@ -917,7 +917,7 @@ static void vmPushCall(Vm* vm, VmProto* p, int argc, int drop, Value self, uint8
     f->retMode = RM_PUSH;
     f->after = Undef();
     f->rec = NULL;
-    f->recInit = NULL;
+    f->frzInit = NULL;
     f->nfin = vm->nfin;
     f->nheld = nheld;
     f->holdTo = vm->holdNext;
@@ -1021,13 +1021,13 @@ static void vmFreeStepped(Vm* vm, int32_t from) {
     }
 }
 
-/* The end of a frame of a record's constructor: the record is no longer being constructed. */
-static void vmRecInitEnd(VmFrame* f) {
-    RecInit** p;
-    if (!f->recInit) return;
-    for (p = &g_recInit; *p; p = &(*p)->next) if (*p == f->recInit) { *p = f->recInit->next; break; }
-    free(f->recInit);
-    f->recInit = NULL;
+/* The end of a frame of a frozen object's constructor: the frozen object is no longer being constructed. */
+static void vmFrzInitEnd(VmFrame* f) {
+    FrzInit** p;
+    if (!f->frzInit) return;
+    for (p = &g_frzInit; *p; p = &(*p)->next) if (*p == f->frzInit) { *p = f->frzInit->next; break; }
+    free(f->frzInit);
+    f->frzInit = NULL;
 }
 
 /* The scope of a catch block dies after the scopes of the throw site (SPEC 2.3, like a native build: CppGenerator DeferCatchRelease): what its handler
@@ -1086,7 +1086,7 @@ static bool vmReturn(Vm* vm, Value r, int32_t base) {
     vm->sp = f->spBase;
     vm->nfin = f->nfin;
     if (FIRE_UNLIKELY(g_acc.top > f->accBase) && f->kind != FR_CATCH) g_acc.top = f->accBase;   /* (what the call remembered of its accessors' `this`) */
-    vmRecInitEnd(f);
+    vmFrzInitEnd(f);
     vmLeaveTo(vm, f, stop);
     vm->nframes--;
     switch (kind) {
@@ -1287,7 +1287,7 @@ static void vmCatchFn(void* ctx, uint32_t ci, Value e) {
     f->retMode = RM_PUSH;
     f->after = Undef();
     f->rec = rec;
-    f->recInit = NULL;
+    f->frzInit = NULL;
     f->nfin = vm->nfin;
     f->nheld = 0;
     f->holdTo = NULL;
@@ -1316,13 +1316,13 @@ static void vmUnhandledFn(void* ctx, uint32_t ci, Value e) {
     if (!first) excDiscard(e);   /* (dropped: its destructor runs and what it owns goes, the unwinding of the destructor that threw goes on afterwards) */
 }
 
-/* ---- records (step 9 of the native backend): `==` by content, the hash of a key by content - the descriptor's callbacks get the value, so the class ---- */
+/* ---- frozen objects (step 9 of the native backend): `==` by content, the hash of a key by content - the descriptor's callbacks get the value, so the class ---- */
 static bool vmRecEq(Value a, Value b) {
     Obj* x = asObj(a);
     Obj* y = asObj(b);
     uint32_t i;
     if (x->cls != y->cls) return false;
-    for (i = 0; i < x->nfields; i++) if (!recFieldEq(objFields(x)[i], objFields(y)[i])) return false;
+    for (i = 0; i < x->nfields; i++) if (!frzFieldEq(objFields(x)[i], objFields(y)[i])) return false;
     return true;
 }
 static int64_t vmRecHash(Value a) {
@@ -1339,7 +1339,7 @@ static bool vmRecCheck(Value a) {
     VmClass* c = vmClassOf(vm, x->cls);
     uint32_t i;
     for (i = 0; c && i < x->nfields && i < c->nlayout; i++)
-        if (!recFieldOk(objFields(x)[i])) return recordFieldError(a, c->layout[i], objFields(x)[i]);
+        if (!frzFieldOk(objFields(x)[i])) return frozenFieldError(a, c->layout[i], objFields(x)[i]);
     return true;
 }
 
@@ -1408,7 +1408,7 @@ static void vmDescribeClass(Vm* vm, VmClass* c, FireClassDesc* d) {
     d->flags = 0;
     for (k = c; k; k = k->base) if (k->flags & VC_NOCOPY) d->flags = 1;
     if (c->isException) d->flags |= 2;   /* (its text is `Class: message`, docs/spec/STACKTRACE.md) */
-    if (c->flags & VC_RECORD) { d->recEq = vmRecEq; d->recHash = vmRecHash; d->recCheck = vmRecCheck; }
+    if (c->flags & VC_FROZEN) { d->frzEq = vmRecEq; d->frzHash = vmRecHash; d->frzCheck = vmRecCheck; }
 }
 static void vmRegisterClasses(Vm* vm) {
     VmProgram* p = vm->prog;
@@ -1779,7 +1779,7 @@ static bool vmRawAdd(Vm* vm, VmProto* p, int drop, Value self) {
         const uint8_t* at = p->chunk->code + 1;
         VmClass* c = p->declaring ? p->declaring : p->owner;
         int32_t items = c ? vmFieldIndex(c, p->chunk->kname[at[0] | (at[1] << 8)]) : -1, n = c ? vmFieldIndex(c, p->chunk->kname[at[2] | (at[3] << 8)]) : -1;
-        if (items < 0 || n < 0 || items > 0xFFFF || n > 0xFFFF || (c->flags & VC_RECORD)) { p->aside &= (uint8_t)~2; return false; }
+        if (items < 0 || n < 0 || items > 0xFFFF || n > 0xFFFF || (c->flags & VC_FROZEN)) { p->aside &= (uint8_t)~2; return false; }
         p->rawAt[0] = (uint16_t)items;
         p->rawAt[1] = (uint16_t)n;
         p->aside |= 4;

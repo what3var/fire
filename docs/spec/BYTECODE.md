@@ -135,8 +135,8 @@ Instruktion nichts.
 | `SetFieldAccessor` | u16 Name, u8 im Getter | `SetField` im Accessor einer Property: ein Objekt, das dem Accessor gehört, bekommt den Halter als Besitzer |
 | `GetStaticField`, `SetStaticField`, `SetStaticFieldOnInit` | u16 Klasse, u16 Name | statische Felder; das letzte im Initialisierer (darf `readonly` schreiben; es nimmt seinen Wert vom Stapel, `SetStaticField` lässt ihn als Wert der Zuweisung liegen) |
 | `HasMember` | u16 Name | oben ist das Objekt; legt hin, ob es das Mitglied hat (`x?.name` ohne bekannten Typ) |
-| `InitNext` | – | das nächste `SetField` darf ein Record schreiben, das gerade entsteht (`with`) |
-| `RecordCheck` | u8 | 1: der Wert oben muss ein Record sein; 0: das neue Record ist gültig (seine Prüfungen laufen) |
+| `InitNext` | – | das nächste `SetField` darf ein frozen Objekt schreiben, das gerade entsteht (`with`) |
+| `FrozenCheck` | u8 | 1: der Wert oben muss ein frozen Objekt sein; 0: das neue frozen Objekt ist gültig (seine Prüfungen laufen) |
 
 ### Besitz
 
@@ -449,7 +449,7 @@ Programm  := mode:u8 (0 Debug, 1 Release, 2 Performance)  floatWidth:u8  intWidt
                                                             -- die Typrelation der VM folgt ihnen
 
 Klasse    := name:str  base:uint (0 = keine, sonst Index + 1 in classes)
-             flags (actor, record, reflectionHelper, keep, notSerializable, noCopy)
+             flags (actor, frozen, reflectionHelper, keep, notSerializable, noCopy)
              meta:u8 (0 = keine) [ members:list< Member >  baseNames:list<str>  Attribute  declaredInterfaces:list<str> ]
              interfaces:list<str>  baseTypeArgs:opt list<str>  keptMembers:opt list<str>
                                                             -- ein Interface mit Typargumenten: "IEnumerable\x05$0", die Texte durch \x06 getrennt

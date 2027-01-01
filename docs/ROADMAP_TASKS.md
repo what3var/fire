@@ -93,15 +93,15 @@ Decided by the user; built, rule 10 included:
     `copy` or `take`, a fresh one none), and a method call on a global object runs in the main program - unless the method only reads. `(taking g)` gives a copy,
     `handover g` is a compile error. `sync global { }` makes several steps one.
 
-### Step 9 - records, `with`, channels
+### Step 9 - frozen objects, `with`, channels
 
 Decided by the user; built:
 
-* **Records** never change after their construction, `==` compares the content; they have an owner like objects. A transfer does not kill the other references: the sender may
-  go on reading as long as the record lives.
-* **`with`**: `copy r with { .x = 1 }`, for records also `r with { ... }`, for objects with `copy` or `flat`. The constructor does not run.
-* **`Channel<T>`**, `Channel.Pair<A, B>()` and `Net.Channel<T>`: an object goes only fresh, copied or taken; a record without a word is lent. A destroyed lent record is dead at
-  once, and its memory goes when every strand that reads lent records has passed a safe point (the user: "möglichst streng").
+* **Frozen objects** never change after their construction, `==` compares the content; they have an owner like objects. A transfer does not kill the other references: the sender may
+  go on reading as long as the frozen object lives.
+* **`with`**: `copy r with { .x = 1 }`, for frozen objects also `r with { ... }`, for objects with `copy` or `flat`. The constructor does not run.
+* **`Channel<T>`**, `Channel.Pair<A, B>()` and `Net.Channel<T>`: an object goes only fresh, copied or taken; a frozen object without a word is lent. A destroyed lent frozen object is dead at
+  once, and its memory goes when every strand that reads lent frozen objects has passed a safe point (the user: "möglichst streng").
 * **No shared objects** (the user): an object stays where it lives; other threads reach it only through calls of lambdas bound to it, jobs, `await on` and actors.
 * **The end of the program** (the user: "Stillstand + Zeitlimit"): when every thread that is left waits in a channel or for a socket, the channels the main program made
   close; `#endwait` (60 s without a directive) ends the threads that are still there. "Ein Warten in process zählt wie ein Warten in einem Kanal."

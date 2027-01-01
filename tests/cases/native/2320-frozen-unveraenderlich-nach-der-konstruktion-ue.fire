@@ -1,22 +1,22 @@
     #import "json"
     #import "reflection"
     #import "time"
-    record Point {
+    frozen Point {
         public int x
         public int y
         construct(int x, int y) { this.x = x; this.y = y }
         public int Sum() { return this.x + this.y }
     }
-    record Line {
+    frozen Line {
         public Point a
         public Point b
         public string name = "line"
         construct(Point a, Point b) { this.a = take a; this.b = take b }
     }
-    record Base { public int id = 1 }
-    record Derived : Base { public int extra = 2 }
+    frozen Base { public int id = 1 }
+    frozen Derived : Base { public int extra = 2 }
     class Box { public int v }
-    record Bad {
+    frozen Bad {
         public any held
         construct(any h) { this.held = take h }
     }
@@ -55,4 +55,4 @@
     }
     while (step < 1) { Sleep(1ms) }
     print("main " + got.x + " " + (got == new Point(1, 2)))
-//# name: Records: unveraenderlich nach der Konstruktion (ueber any die AccessDeniedException, auch per Reflect.Set), == und Dictionary-Schluessel nach Inhalt, Feldpruefung am Ende des Konstruktors, copy, JSON, Reflect.New, Vererbung, in einem Thread
+//# name: frozen Objekte: unveraenderlich nach der Konstruktion (ueber any die AccessDeniedException, auch per Reflect.Set), == und Dictionary-Schluessel nach Inhalt, Feldpruefung am Ende des Konstruktors, copy, JSON, Reflect.New, Vererbung, in einem Thread

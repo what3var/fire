@@ -577,7 +577,7 @@ static void vmDbgPluginSources(const char* plugin, int32_t first, uint32_t n, co
     if (!g_vmDbgStarted || !g_vmDbgMain || (g_vmCur && g_vmCur->top && g_vmCur->top != g_vmDbgMain)) return;
     fire_dbgVmSources(plugin, first, n, (const char* const*)files, (const char* const*)hashes);
 }
-/* `set` of a field: like `obj.name = value` in the program (its unit, kind, type, a record, the probes). */
+/* `set` of a field: like `obj.name = value` in the program (its unit, kind, type, a frozen object, the probes). */
 void fire_dbgSetField(Value o, uint32_t index, Value x) {
     Vm* vm = g_vmCur;
     VmClass* c = vm ? vmClassOfValue(vm, o) : NULL;

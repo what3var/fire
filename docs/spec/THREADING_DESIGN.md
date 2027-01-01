@@ -509,11 +509,11 @@ gilt die Regel der Sektionen nicht:
 - **Garantiert: Speichersicherheit.** Grenzen werden geprüft wie immer; der Speicher eines Puffers wird nie freigegeben oder wiederverwendet, solange
   ein Thread noch mitten in einem Zugriff darauf sein kann. Nativ ohne GIL: zerstört das Hauptprogramm (oder eine Sektion) einen solchen Puffer,
   während Fire-Threads laufen, ist er sofort tot (neue Generation des Handles: der nächste Zugriff überall ist die `DestroyedException`), sein
-  Speicher aber ein **Grab** der Epochen der verliehenen Records (`g_lentGraves`, `lentReclaim`): freigegeben, wenn jeder Fire-Strang (alle sind
+  Speicher aber ein **Grab** der Epochen der verliehenen frozen Objekte (`g_lentGraves`, `lentReclaim`): freigegeben, wenn jeder Fire-Strang (alle sind
   Leser, `lentJoin` in `threadRecBegin`) seitdem einen sicheren Punkt passiert hat oder wartet. Ein Zugriff ist Prüfung der Generation und Zugriff
   ohne sicheren Punkt dazwischen; ein Strang meldet seine Epoche alle 4096 sicheren Punkte und bei jedem Warten (drei atomare Operationen). Ein
   Elementzugriff kostet nichts zusätzlich. Betroffen sind nur Puffer, die das Hauptprogramm zerstört, und solche mit dem Flag des geteilten
-  Bereichs (oder solange verliehene Records leben); die eigenen Puffer eines Threads gehen sofort. Mit der GIL (also in der VM) liest niemand, während der Zerstörer
+  Bereichs (oder solange verliehene frozen Objekte leben); die eigenen Puffer eines Threads gehen sofort. Mit der GIL (also in der VM) liest niemand, während der Zerstörer
   läuft: sofort frei.
 - **Was die Adresse länger als einen Zugriff hält:** ein Native eines Pakets, das einen Puffer des Bereichs bekommt, läuft mit der Leseseite
   (`fire_natArg`: das Flag `F_SHARED`, das Puffer des Bereichs jetzt tragen) - das Hauptprogramm hält die Schreibseite, solange es läuft, zerstört

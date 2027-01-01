@@ -407,7 +407,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
 /* ---- fields ---- */
 /* A field name of a module: its description `fd_` (FireFieldDesc, fire_rt.h - data: where the field of each class lies, its type, who may use it), which the runtime
  * reads and writes by (fireFieldGet, fireFieldSet, fireFieldPtrOf: one function for all fields). The rows of the member tables and the module's own call sites
- * (`gf_`/`sf_`/`fp_`) name it. A name with something data does not describe - a property, a unit, a record - has the functions `fget_`/`fset_`/`fptr_`. */
+ * (`gf_`/`sf_`/`fp_`) name it. A name with something data does not describe - a property, a unit, a frozen object - has the functions `fget_`/`fset_`/`fptr_`. */
 
 /* The function that checks a value for a field of a class, lambda or array type - one for each type (`what`: the text of the field for the
  * messages). */
@@ -464,7 +464,7 @@ static const char* FieldSlots(FgGen* g, const char* name, FcList* classes, int* 
             if ((get && !get->isStatic) || (set && !set->isStatic)) return NULL;
             continue;
         }
-        if (cls->rc->isRecord || fgFieldRequiredUnit(cls->rc, name)) return NULL;
+        if (cls->rc->isFrozen || fgFieldRequiredUnit(cls->rc, name)) return NULL;
         FieldPlace(g, cls->rc, index, &slot, &half);
         raw = RawTypeAt(g, cls->rc, index);
         if (raw == 0 && half >= 0) return NULL;

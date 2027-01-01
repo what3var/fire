@@ -93,7 +93,7 @@ static const FgInstr* RawAddOf(FgGen* gg, FgFunc* fn, int* items, FgCField* coun
     const FcRtClass* rc = fn->chunk->ownerClass;
     FgCode code;
     int n;
-    if (!rc || rc->isRecord || !fgHasSelf(fn) || fgParamCount(fn) != 1) return NULL;
+    if (!rc || rc->isFrozen || !fgHasSelf(fn) || fgParamCount(fn) != 1) return NULL;
     code = fgDecodedOf(gg, fn->chunk);
     if (code.n == 0 || code.p[0].op != OP_RawAdd) return NULL;
     add = &code.p[0];

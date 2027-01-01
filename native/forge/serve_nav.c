@@ -949,7 +949,7 @@ static void svFolding(SvIndex* x, FcBuf* b) {
  * `namespace` are searched, the bodies of classes and functions are jumped over.
  *   {"items":[{"kind","name","start","commentStart","end","namespaces":[{"name","start","open","close"}]}],
  *    "directives":[{"name","start","end"}], "conditional":bool}
- * kind: class, actor, record, interface, enum, unit, extension (`class extends X {}`, name ""). start: the first token of the declaration - its attributes
+ * kind: class, actor, frozen, interface, enum, unit, extension (`class extends X {}`, name ""). start: the first token of the declaration - its attributes
  * `[Keep]`, `flag`, `prefixed` too; commentStart: where the comment lines directly above it begin (no empty line between; start when there are none); end:
  * after the closing `}` (a unit without a body: after its symbol). namespaces: the blocks around it, the outermost first - `start` the `namespace` keyword,
  * `open` the `{`, `close` the `}`, offsets in UTF-16 units. directives: the lines `#import`, `#include`, `#using`, `#define`, `#undef` outside of every
@@ -965,8 +965,8 @@ static bool svDeclHead(SvIndex* x, int j, bool top, const char** kind, int* name
     if (j >= x->ntok) return false;
     if (SVTY(x, j) == TT_Class && j + 1 < x->ntok && SVTY(x, j + 1) == TT_Extends) { *kind = "extension"; k = j + 1; }
     else if (SVTY(x, j) == TT_Class || SVTY(x, j) == TT_Actor || SVTY(x, j) == TT_Interface || SVTY(x, j) == TT_Enum
-             || (svDeclWord(x, j, "record") && j + 2 < x->ntok && SVTY(x, j + 1) == TT_Identifier && (SVTY(x, j + 2) == TT_LBrace || SVTY(x, j + 2) == TT_Colon || SVTY(x, j + 2) == TT_Lt))) {
-        *kind = SVTY(x, j) == TT_Class ? "class" : SVTY(x, j) == TT_Actor ? "actor" : SVTY(x, j) == TT_Interface ? "interface" : SVTY(x, j) == TT_Enum ? "enum" : "record";
+             || (svDeclWord(x, j, "frozen") && j + 2 < x->ntok && SVTY(x, j + 1) == TT_Identifier && (SVTY(x, j + 2) == TT_LBrace || SVTY(x, j + 2) == TT_Colon || SVTY(x, j + 2) == TT_Lt))) {
+        *kind = SVTY(x, j) == TT_Class ? "class" : SVTY(x, j) == TT_Actor ? "actor" : SVTY(x, j) == TT_Interface ? "interface" : SVTY(x, j) == TT_Enum ? "enum" : "frozen";
         if (j + 1 >= x->ntok || SVTY(x, j + 1) != TT_Identifier) return false;
         *nameTok = j + 1;
         k = j + 1;

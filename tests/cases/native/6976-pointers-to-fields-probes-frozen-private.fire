@@ -1,7 +1,7 @@
 #nowarn TC019
 class P { public int v = 1; public defined int[8] w = 1; public defined float:m len = 1m; private int xs[] = [1]
     public undefined Show() { print(this.xs.Length) } }
-record R { public int a = 1 }
+frozen R { public int a = 1 }
 class Go {
     public static undefined To(string what, any p, any x) { try { unsafe { *p = x } print(what + ": stored") } catch (e) { print(what + ": " + e.Message) } }
     public static undefined Ref(ref int a) { a = 7 }
@@ -22,4 +22,4 @@ p.Show()
 Go.Ref(p.v); print(p.v)
 int lambda<int> f = (int x) => x
 unsafe { Go.To("f", &f, 5); Go.To("f", &f, undefined) }
-//# name: A write through a pointer to a field runs its probes and keeps to private, records, widths and units
+//# name: A write through a pointer to a field runs its probes and keeps to private, frozen, widths and units

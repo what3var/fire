@@ -1,5 +1,5 @@
 #import "net.channel"
-record Note {
+frozen Note {
     public string text
     construct(string t) { this.text = t }
 }
@@ -49,4 +49,4 @@ if (true) {
 foreach (s in finished) { print(s) }
 listener.Close()
 print("done")
-//# name: Net.Channel<T>: ein Kanal ueber TCP wie Channel<T> - Werte als JSON, Objekte nur frisch/copy/take (ArgumentException), ein Record ohne Wort wird geliehen (take verwehrt, stirbt er beim Besitzer, ist er auch drueben tot - in der Reihenfolge der Verbindung), Close: undefined nach dem Rest
+//# name: Net.Channel<T>: ein Kanal ueber TCP wie Channel<T> - Werte als JSON, Objekte nur frisch/copy/take (ArgumentException), ein frozen Objekt ohne Wort wird geliehen (take verwehrt, stirbt er beim Besitzer, ist er auch drueben tot - in der Reihenfolge der Verbindung), Close: undefined nach dem Rest

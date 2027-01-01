@@ -1552,7 +1552,7 @@ static FgStep StepCore4(FgSC* x) {
             }
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
                 const char* s = S(d - 1);
-                g->deadPasses = true;   /* (also one that another thread destroys while the guard looks at it: a record lent through a channel) */
+                g->deadPasses = true;   /* (also one that another thread destroys while the guard looks at it: a frozen object lent through a channel) */
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, WhatText(g, Str(ins->a[1])), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
                 g->deadPasses = false;
                 Check();

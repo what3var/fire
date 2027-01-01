@@ -2313,7 +2313,7 @@ FIRE_ALWAYS_INLINE FIRE_FN bool vmPushQuick(Vm* vm, VmFrame* fr, VmProto* p, uin
     f->catchEnded = 0;
     f->retMode = RM_PUSH;
     f->nheld = 0;
-    f->recInit = NULL;
+    f->frzInit = NULL;
     f->rec = NULL;
     f->nfin = vm->nfin;
     f->accBase = g_acc.top;
@@ -2321,10 +2321,10 @@ FIRE_ALWAYS_INLINE FIRE_FN bool vmPushQuick(Vm* vm, VmFrame* fr, VmProto* p, uin
     if (FIRE_UNLIKELY(pollSignals())) f->ip = g_vmUnwindStub;   /* (the safe point at a function's entry) */
     return true;
 }
-/* May the frame `fr` end the quick way: a call or a constructor without a `try`, an accessor or a record on the way, called from the bytecode of this run? */
+/* May the frame `fr` end the quick way: a call or a constructor without a `try`, an accessor or a frozen object on the way, called from the bytecode of this run? */
 FIRE_ALWAYS_INLINE FIRE_FN bool vmReturnsQuick(const Vm* vm, const VmFrame* fr, int32_t base) {
     const Handler* h = g_handlers;
-    return (fr->kind == FR_CALL || fr->kind == FR_CTOR) && vm->nframes - 1 > base && fr->nheld == 0 && fr->recInit == NULL && vm->dead == NULL && g_acc.top <= fr->accBase
+    return (fr->kind == FR_CALL || fr->kind == FR_CTOR) && vm->nframes - 1 > base && fr->nheld == 0 && fr->frzInit == NULL && vm->dead == NULL && g_acc.top <= fr->accBase
         && !(h && h->fn == vmCatchFn && ((const VmHandlerRec*)h)->frame >= vm->nframes - 1);
 }
 
@@ -2343,7 +2343,7 @@ enum { VD_CALL, VD_GET, VD_SET, VD_AT, VD_PUT };
 #define VD_IS(o) ((uint32_t)(b - q->code) < q->ncode && vmPlainOp(*b) == (o))
 #define VD_16(at) ((uint32_t)(b[at] | (b[(at) + 1] << 8)))
 /* Is the code of `p` the one of a getter (VD_GET), a setter (VD_SET), `return this.f[i]` (VD_AT) or `this.f[i] = v` (VD_PUT)? The index of its field; `guard`: the kind
- * its value is checked for. A field its own class may not read, one of a record that is written: no. */
+ * its value is checked for. A field its own class may not read, one of a frozen object that is written: no. */
 static int32_t vmDirectField(VmClass* c, VmProto* p, int what, uint8_t* guard, VmFieldInfo** field) {
     const VmChunk* q = p->chunk;
     const uint8_t* b = q->code;
@@ -2397,7 +2397,7 @@ static int32_t vmDirectField(VmClass* c, VmProto* p, int what, uint8_t* guard, V
     if (!VD_IS(OP_Return)) return -1;
     at = vmFieldIndex(c, name);
     fi = at < 0 ? NULL : (VmFieldInfo*)vmFieldInfo(c, name, &declaring);
-    if (at < 0 || (fi && fi->access && !vmAccessAllowed(p->chunk, declaring, fi->access)) || ((what == VD_SET || what == VD_PUT) && (c->flags & VC_RECORD))) return -1;
+    if (at < 0 || (fi && fi->access && !vmAccessAllowed(p->chunk, declaring, fi->access)) || ((what == VD_SET || what == VD_PUT) && (c->flags & VC_FROZEN))) return -1;
     if (index && (!fi || !fi->arrayOfParam)) return -1;   /* (`T items[]`: the array itself holds values of the type argument only, the check of the result is done) */
     *field = fi;
     return at;
@@ -3441,7 +3441,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 exitReturn(&fr->rec->h, r);
                 goto unwind;
             }
-            if (FIRE_UNLIKELY(fr->recInit != NULL)) { recordCtorEnd(fr->self, asObj(fr->self)->cls); CHECK(); }
+            if (FIRE_UNLIKELY(fr->frzInit != NULL)) { frozenCtorEnd(fr->self, asObj(fr->self)->cls); CHECK(); }
             if (!vmReturn(vm, r, base)) return;
             RELOAD();
             goto afterReturn;
@@ -3767,13 +3767,13 @@ static void vmRun(Vm* vm, int32_t base) {
                 objSetTArgs(asObj(o), vm->pendingTArgs);
                 vm->pendingTArgs = NULL;
             }
-            if (!(c->flags & (VC_RECORD | VC_ACTOR)) && vmPushQuick(vm, fr, ctor, argc, op == OP_NewObjectOwned ? 1 : 0, o, FR_CTOR)) { ENTER(); NEXT; }
+            if (!(c->flags & (VC_FROZEN | VC_ACTOR)) && vmPushQuick(vm, fr, ctor, argc, op == OP_NewObjectOwned ? 1 : 0, o, FR_CTOR)) { ENTER(); NEXT; }
             vmPushCall(vm, ctor, (int)argc, op == OP_NewObjectOwned ? 1 : 0, o, FR_CTOR);
-            if (c->flags & VC_RECORD) {
-                RecInit* ri = (RecInit*)fire_malloc(sizeof(RecInit));
+            if (c->flags & VC_FROZEN) {
+                FrzInit* ri = (FrzInit*)fire_malloc(sizeof(FrzInit));
                 if (!ri) outOfMemory();
-                ri->o = asObj(o); ri->next = g_recInit; g_recInit = ri;
-                vm->frames[vm->nframes - 1].recInit = ri;
+                ri->o = asObj(o); ri->next = g_frzInit; g_frzInit = ri;
+                vm->frames[vm->nframes - 1].frzInit = ri;
             }
             if (g_unwind.active) goto unwind;
             RELOAD();
@@ -3948,7 +3948,7 @@ static void vmRun(Vm* vm, int32_t base) {
             {   /* (kept for the class: the index of a field without checks, else what the field declares - its FieldInfo, with the index in it) */
                 void* seen = vmIc(fr->chunk, at, asObj(v)->cls, prog, &hit);
                 idx = (int32_t)(intptr_t)seen;
-                if (hit) vm->initNext = false;   /* (`with` on an object that is no record) */
+                if (hit) vm->initNext = false;   /* (`with` on an object that is no frozen object) */
                 if (hit && (uintptr_t)seen >= VM_IC_INDEXES && ((uintptr_t)seen & 1)) {   /* (a property: its setter, or the field it writes) */
                     VmDirect* d = (VmDirect*)((uintptr_t)seen - 1);
                     if (d->field >= 0 && !g_vmLook.any && !g_isThread && !VM_OWNABLE(x) && (!d->guard || vmGuardFits(&x, d->guard)) && (!d->fi || vmFieldFits(vm, d->fi, x))) {
@@ -4009,11 +4009,11 @@ static void vmRun(Vm* vm, int32_t base) {
                     bool checks = fi && (fi->requiredUnit || fi->requiredKind || fi->width || fi->requiredType || fi->requiredArray || fi->arrayOfParam);
                     if (!PERF && fi && fi->access && !vmAccessAllowed(fr->chunk, declaring, fi->access)) { vmAccessDenied("Field", name, declaring, fi->access, "accessed"); goto setFailed; }
                     if (!vmFieldStore(vm, &x, fi, name, v, &fr->scope->temp, false)) goto setFailed;
-                    if ((c->flags & VC_RECORD) && !recInit(asObj(v)) && !vm->initNext) { recordWriteError(asObj(v), name); goto setFailed; }
+                    if ((c->flags & VC_FROZEN) && !frzInit(asObj(v)) && !vm->initNext) { frozenWriteError(asObj(v), name); goto setFailed; }
                     vm->initNext = false;
-                    /* (not a field of a record: whether it may be written depends on the object. A field has one index in its class and in all that derive
+                    /* (not a field of a frozen object: whether it may be written depends on the object. A field has one index in its class and in all that derive
                      * from it: their layout begins with that of the base) */
-                    if (c->flags & VC_RECORD) {}
+                    if (c->flags & VC_FROZEN) {}
                     else if (!checks) vmIcSet(fr->chunk, at, asObj(v)->cls, (void*)(intptr_t)idx);
                     else {
                         if (!fi->index) fi->index = (uint32_t)idx + 1;
@@ -4367,7 +4367,7 @@ static void vmRun(Vm* vm, int32_t base) {
             if (vmFirstPlain(vm, targ + 1, &v)) { PUSH(v); break; }
             { char shown[300]; vmTArgDisplay(targ, shown, sizeof shown); fireNoFirstValue(shown); RAISE(0, Undef()); }   /* (an object has none) */
         }
-        case OP_RecordCheck: { uint32_t m = *ip++; SYNC(); if (m == 1) recordRequire(sp[-1]); else (void)recordCheckV(sp[-1]); CHECK(); break; }
+        case OP_FrozenCheck: { uint32_t m = *ip++; SYNC(); if (m == 1) frozenRequire(sp[-1]); else (void)frozenCheckV(sp[-1]); CHECK(); break; }
         case OP_InitNext: vm->initNext = true; break;
 
         /* ---- arrays ---- */
@@ -5142,7 +5142,7 @@ static int vmUnwind(Vm* vm, int32_t base) {
         vm->sp = f->spBase;
         vm->nfin = f->nfin;
         if (FIRE_UNLIKELY(g_acc.top > f->accBase) && f->kind != FR_CATCH) g_acc.top = f->accBase;
-        vmRecInitEnd(f);
+        vmFrzInitEnd(f);
         vmDropHandlers(vm, vm->nframes - 1);
         if (FIRE_UNLIKELY(vm->stepped != NULL)) vmFreeStepped(vm, vm->nframes - 1);
         if (f->kind == FR_CATCH && f->scope != f->rec->scope && !(g_unwind.kind == UW_RESUME && g_unwind.token == f->rec->token)) {

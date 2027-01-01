@@ -9,7 +9,7 @@
     "enum": "+ Enum",
     "enum.tip": "Ein neues Enum",
     "type": "+ Typ",
-    "type.tip": "Ein neuer Typ (ein Record, als JSON gespeichert)",
+    "type.tip": "Ein neuer Typ (eine frozen-Klasse, als JSON gespeichert)",
     "field": "+ Feld",
     "field.tip": "Ein neues Feld der gewählten Entität oder des Typs (ein Wert eines Enums)",
     "up": "Feld nach oben",

@@ -1820,17 +1820,17 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
             fcSetAdd(set, walk);
         }
         rc->isActor = isActor;
-        rc->isRecord = rc->decl->isRecord;
+        rc->isFrozen = rc->decl->isFrozen;
     }
     FC_DICT_EACH(classes, e) {
         FcRtClass* rc = (FcRtClass*)e->value;
-        bool baseIsRecord;
+        bool baseIsFrozen;
         if (rc->base == NULL) continue;
-        baseIsRecord = rc->base->decl ? rc->base->decl->isRecord : rc->base->isRecord;
-        if (rc->decl->isRecord && !baseIsRecord)
-            fcCompAddError(cm, fcFmt(c, "The record '%s' cannot derive from the class '%s': a record derives only from a record.", rc->name, rc->base->name), rc->decl->h.line, rc->decl->h.source);
-        else if (!rc->decl->isRecord && baseIsRecord)
-            fcCompAddError(cm, fcFmt(c, "The class '%s' cannot derive from the record '%s': only a record derives from a record.", rc->name, rc->base->name), rc->decl->h.line, rc->decl->h.source);
+        baseIsFrozen = rc->base->decl ? rc->base->decl->isFrozen : rc->base->isFrozen;
+        if (rc->decl->isFrozen && !baseIsFrozen)
+            fcCompAddError(cm, fcFmt(c, "The frozen class '%s' cannot derive from the class '%s': a frozen class derives only from a frozen class.", rc->name, rc->base->name), rc->decl->h.line, rc->decl->h.source);
+        else if (!rc->decl->isFrozen && baseIsFrozen)
+            fcCompAddError(cm, fcFmt(c, "The class '%s' cannot derive from the frozen class '%s': only a frozen class derives from a frozen class.", rc->name, rc->base->name), rc->decl->h.line, rc->decl->h.source);
     }
     cm->sh->knownClassNames = fcDictNew(c, FC_KEY_STR);
     FC_DICT_EACH(classes, e) fcSetAdd(cm->sh->knownClassNames, e->key);
@@ -2752,7 +2752,7 @@ static int EmitResultLeft(FcComp* cm, const FcBlockStmt* body, bool derived) {
 #define RAWADD_ANY 0xFF
 #define RAWADD_TYPED 0xFE
 static void EmitRawAdd(FcComp* cm, const FcRtClass* rc, const FcMethodDecl* add) {
-    const FcFieldDecl* items = rc->decl->isRecord ? NULL : fcRawAddField(rc->decl);
+    const FcFieldDecl* items = rc->decl->isFrozen ? NULL : fcRawAddField(rc->decl);
     const FcLambdaParam* param = (const FcLambdaParam*)add->params->items[0];
     const FcTypeRef* type = param->type;
     int k = RAWADD_TYPED;
@@ -3607,7 +3607,7 @@ static void CompileExprStmt(FcComp* cm, FcExpr* expr) {
     EmitReleaseTemps(cm, expr);
 }
 
-/* ResolvedRef.Equals (a record: by value) */
+/* ResolvedRef.Equals (a frozen object: by value) */
 static bool fcRefEquals(const FcResolvedRef* a, const FcResolvedRef* b) {
     if (a == b) return true;
     if (!a || !b || a->kind != b->kind) return false;

@@ -1,5 +1,5 @@
 enum Color { Red, Green, Blue }
-record R {
+frozen R {
     int a
     construct(int a) { this.a = a }
 }
@@ -61,4 +61,4 @@ try { string strict[] = literal; print("no exception") } catch (ArgumentExceptio
 string typed[] = copy!string[] literal
 print(typed[0] + typed[1] + typed[2] + " " + (typed[1] is of string))
 print(new Q().ToString() + " " + 4.ToString() + " " + Color.Red.ToString() + " " + 3m.ToString() + " " + true.ToString() + " " + 'z'.ToString() + " " + "s".ToString())
-//# name: Eine string-Deklaration haelt den Text des Werts (DECISIONS D14): Variable, Zuweisung, Feld, statisches Feld, Property, Parameter, Rueckgabe, Element eines string-Arrays, List<string>; Zahl, Einheit, Enum, Record, Array, Objekt mit und ohne ToString, undefined, defined string, ToString wirft
+//# name: Eine string-Deklaration haelt den Text des Werts (DECISIONS D14): Variable, Zuweisung, Feld, statisches Feld, Property, Parameter, Rueckgabe, Element eines string-Arrays, List<string>; Zahl, Einheit, Enum, frozen Objekt, Array, Objekt mit und ohne ToString, undefined, defined string, ToString wirft

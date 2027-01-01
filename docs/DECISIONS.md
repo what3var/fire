@@ -3659,6 +3659,10 @@ erlaubt. Ist die Methode vor dem Aufruf nicht bekannt (Empfänger `any`), kommt 
 (SPEC 8.6, Fälle 6990, 6991). Das Verhalten bleibt, die Fehlertexte nennen die abgeleiteten Klassen; `ref` im abgeleiteten Konstruktor gilt genauso.
 
 **Besitzer, 01.01.2027** (wörtlich): **"Haben wir tatsächlich schon records in der sprache? immutables standen ja eigentlich noch als todo auf der liste. wenn wir da schon einen ansatz haben, ist das ja ein guter startpunkt"** Stand: Records gibt
-es ([08-classes](language/08-classes.md#records)): flach und tief unveränderlich, gleich nach Inhalt, `r with { ... }`. Es fehlen unveränderliche Arrays und Listen; ein Record nimmt deshalb keine auf (TC027). Noch nichts entschieden.
+es ([08-classes](language/08-classes.md#frozen-objects)): flach und tief unveränderlich, gleich nach Inhalt, `r with { ... }`. Es fehlen unveränderliche Arrays und Listen; ein Record nimmt deshalb keine auf (TC027). Noch nichts entschieden.
 
 **Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Entwurf schreiben"** Stand: Der Entwurf für unveränderliche Arrays steht in [IMMUTABLE_ARRAYS](spec/IMMUTABLE_ARRAYS.md); gebaut ist nichts, die vier Fragen in Abschnitt 9 sind offen.
+
+**Antwort des Besitzers, 01.01.2027** (wörtlich): **"Deine Empfehlungen finde ich prinzipiell gut. Benutzen wir records schon an vielen stellen? Ich würde das wording tatsächlich gerne in frozen umstellen, da das deutlich klarer ist. Dann aber überall. Auch die objekte heißen dann frozen und nicht mehr record"**
+Stand: Das Wort heißt überall `frozen`: `frozen Point { ... }` statt `record Point { ... }`, in Meldungen, Dokumentation, Datenmodell (`"frozen": true`; alte Dateien mit `"record"` werden gelesen) und im Code von forge und VM. `record Point {` ist E3220 und nennt das neue
+Wort. Danach werden die Arrays nach den vier Empfehlungen gebaut, als `frozen int xs[]`.

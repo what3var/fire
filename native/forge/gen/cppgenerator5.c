@@ -483,9 +483,9 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             if (st->handlerCount > 0 && st->handlers[st->handlerCount - 1].region->outer == st->region) xOomPoll(x);   /* (a `return` out of a `try` block is its end) */
             isCtor = f->kind == FK_Ctor;
             if (!isCtor) JoinVarType(g, ReturnKey(g, f), Ty(d - 1));
-            if (isCtor && f->chunk->ownerClass && f->chunk->ownerClass->isRecord) {
-                FgClassInfo* recordClass = (FgClassInfo*)fcDictGet(g->classes, f->chunk->ownerClass->name);
-                if (recordClass) { E("recordCtorEnd(self, %s);", ClassIdExpr(g, recordClass)); Check(); }
+            if (isCtor && f->chunk->ownerClass && f->chunk->ownerClass->isFrozen) {
+                FgClassInfo* frozenClass = (FgClassInfo*)fcDictGet(g->classes, f->chunk->ownerClass->name);
+                if (frozenClass) { E("frozenCtorEnd(self, %s);", ClassIdExpr(g, frozenClass)); Check(); }
             }
             for (i = 0; i < st->scopeCount && !anything; i++) {
                 FcList* vars;

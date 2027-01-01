@@ -1057,7 +1057,7 @@
     "noServe": "The language service (forge serve) is not running.",
     "failed": "The split did not work: {reason}",
     "done": "{file}: {moved} declarations in {n} new files.",
-    "nothing.none": "{file} has no class, interface, record, actor, enum or unit to move.",
+    "nothing.none": "{file} has no class, interface, actor, enum or unit to move.",
     "nothing.single": "{file}: everything would go into one file - nothing to split.",
     "nothing.stay": "{file}: the declarations are named like the file - nothing to split.",
     "nothing.conditional": "{file} has #if lines: which declarations are in cannot be told, nothing was changed."

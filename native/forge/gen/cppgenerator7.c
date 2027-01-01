@@ -88,9 +88,9 @@ static FgStep xOverloadedCall(FgSC* x, const FcRtClass* rc, const char* method, 
         g->pendingNewTArgs = NULL; g->pendingNewTArgsText = NULL;
         {
             const char* make = NewObjectCall(g, newClass, ownerExpr);
-            const char* enter = RecInitEnter(newClass);
+            const char* enter = FrzInitEnter(newClass);
             const char* owner = OwnerList();
-            const char* leave = RecInitLeave(newClass);
+            const char* leave = FrzInitLeave(newClass);
             E("{ Value o = %s; %s%s%s%s(o%s, &%s); %sctorEnd(o); %s = o; }", make, typeArgsSet, newClass->rc->isActor ? "markActor(o); " : "", enter, selector->name, args, owner, leave, S(slot));
         }
         ArgsAfter(argc, mask, S(slot));
@@ -388,7 +388,7 @@ static FgStep xSetField(FgSC* x) {
     field = Str(ins->a[0]);
     fcSetAdd(g->fieldNames, field);
     sfObj = SR(d - 2); sfValue = SR(d - 1);
-    initOpen = InitOpen(g, sfObj); initClose = *initOpen ? " g_recInit = wi_.next; }" : "";
+    initOpen = InitOpen(g, sfObj); initClose = *initOpen ? " g_frzInit = wi_.next; }" : "";
     onSelf = IsThis(sfObj) && fgHasSelf(f);
     gives = false;
     if ((direct = xDirectSetField(x, field, sfObj, onSelf && st->selfAlive)) != NULL) {
@@ -430,7 +430,7 @@ static bool xStoreField(FgSC* x, const char* field, const char* obj, const char*
     const char* store = xFieldStore(x, field, obj, v, direct, setter);
     bool gives = !direct && !setter && !xValueDropped(x);
     if (gives) { g->usesFieldGives = true; store = fcFmt(g->c, "g_unwind.gave = %s; %s", v, store); }
-    if (*init) store = fcFmt(g->c, "%s%s g_recInit = wi_.next; }", init, store);
+    if (*init) store = fcFmt(g->c, "%s%s g_frzInit = wi_.next; }", init, store);
     if (direct || (!setter && !HasProperty(g, field))) {
         ES(store);
         Check();
@@ -581,8 +581,8 @@ static FgStep xNewObject(FgSC* x) {
     g->pendingNewTArgs = NULL; g->pendingNewTArgsText = NULL;
     {
         const char* make = NewObjectCall(g, cls, ownerExpr);
-        const char* enter = RecInitEnter(cls);
-        const char* leave = RecInitLeave(cls);
+        const char* enter = FrzInitEnter(cls);
+        const char* leave = FrzInitLeave(cls);
         const char* t = T(slot);
         E("{ Value o = %s; %s%s%s%s%s(o%s%s); %sctorEnd(o); %s = o; }", make, typeArgsSet, cls->rc->isActor ? "markActor(o); " : "", dpre, enter, target->name, ctorArgs, dargs, leave, t);
     }

@@ -4,7 +4,7 @@
 #import "i18n"
 
 namespace SparkApp {
-    // Refactor > Split into class files: the declarations of a code file (class, interface, record, actor, enum, unit) go into files of their own, named
+    // Refactor > Split into class files: the declarations of a code file (class, interface, frozen, actor, enum, unit) go into files of their own, named
     // like them, in the same folder - with their comments, attributes, namespace blocks and the head lines (#import ...) of the file. forge serve says where
     // the declarations stand (`declarations`), Spark.Services.ClassSplitter makes the plan (a pure function, nothing is changed); the dialog shows the files
     // and the options (the enums and the units of the file each in ONE file, what happens to the original), then the files are written - a file that exists

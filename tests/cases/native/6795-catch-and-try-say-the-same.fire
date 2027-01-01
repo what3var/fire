@@ -1,7 +1,7 @@
 // Every kind of value through `catch expr` and through the `try` that says the same (SPEC 7.7): made by a script, each line compares the two.
 class Bad : Exception { construct(string m) : base(m) { } }
 enum Mode { A, B, C }
-record Point { public int x; public int y; construct(int x, int y) { this.x = x; this.y = y } }
+frozen Point { public int x; public int y; construct(int x, int y) { this.x = x; this.y = y } }
 interface IThing { int N() }
 class A : IThing {
     public static int alive = 0

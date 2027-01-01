@@ -417,7 +417,7 @@ namespace Data {
             return value
         }
 
-        // The rows as objects of the class or record `typeName` (`db.QueryList("Person", "select * from person")`): a column goes to the field of the same name
+        // The rows as objects of the class (frozen or not) `typeName` (`db.QueryList("Person", "select * from person")`): a column goes to the field of the same name
         // (the case of the letters and `_` do not count: `full_name` is `fullName`), converted to its type; a column without a field is left out, a field
         // without a column stays undefined. The objects are made without their constructors (like Json.Deserialize).
         public List<any> QueryList(string typeName, string sql, any args = undefined) {
@@ -538,7 +538,7 @@ namespace Data {
             this.driver.Exec("CREATE " + kind + " " + d.Quote(name) + " ON " + d.Quote(table) + " (" + d.Quote(column) + ")" + d.IndexSuffix(d.Quote(column), unique))
         }
 
-        // Writes a new row of the object; the generated key goes into the object's key field (a class; a record keeps its fields) and is returned.
+        // Writes a new row of the object; the generated key goes into the object's key field (a class; a frozen object keeps its fields) and is returned.
         public any Insert(any obj) {
             this.Check()
             var map = this.MapOf(obj)
@@ -562,7 +562,7 @@ namespace Data {
             any key = Reflect.Get(obj, map.Key.Field)
             if (map.Key.Generated && (key == undefined || key == 0)) {
                 key = this.driver.LastId()
-                try { Reflect.Set(obj, map.Key.Field, key) } catch (e) { }   // (a record keeps its fields: the key is the result)
+                try { Reflect.Set(obj, map.Key.Field, key) } catch (e) { }   // (a frozen object keeps its fields: the key is the result)
             }
             return key
         }
@@ -2805,7 +2805,7 @@ namespace Data {
         public string Field
         public string Column
         public string TypeName
-        // int, float, string, bool, bytes, time (DateTime), enum, json ([Json]: a record or class as JSON text)
+        // int, float, string, bool, bytes, time (DateTime), enum, json ([Json]: an object as JSON text)
         public string Kind
         public bool Key
         public bool Generated
@@ -2958,7 +2958,7 @@ namespace Data {
 
     /// <summary>How a class maps to a table: the name of the class (`[Table "people"]` changes it), the key (the field with `[Key]`, else `id`; an `int` key
     /// is generated unless `[Key "manual"]`), a column per field of a type the database stores (`[Column "full_name"]`, `[Ignore]`, `[Unique]`, `[Index]`,
-    /// `[Required]`, `[Length 100]`, `[Json]` for a record or class as JSON text).</summary>
+    /// `[Required]`, `[Length 100]`, `[Json]` for an object as JSON text).</summary>
     class EntityMap {
         public string TypeName
         public string Table
@@ -3187,7 +3187,7 @@ namespace Data {
             }
         }
 
-        // An object of the row (made from JSON: without the constructor, also a record).
+        // An object of the row (made from JSON: without the constructor, also a frozen object).
         public any Make(any values) {
             var json = "{"
             var first = true

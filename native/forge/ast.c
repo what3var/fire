@@ -430,7 +430,7 @@ static void dStmt(FcDumper* d, int ind, const char* label, const FcStmt* s) {
         case SK_ClassDecl: {
             const FcClassDecl* x = (const FcClassDecl*)s;
             dStr(d, k, "Name", x->name); dTypeRefList(d, k, "BaseRefs", x->baseRefs); dStmtList(d, k, "Members", x->members); dTypeParams(d, k, "TypeParams", x->typeParams);
-            dBool(d, k, "IsActor", x->isActor); dAttributes(d, k, "Attributes", x->attributes); dBool(d, k, "IsRecord", x->isRecord);
+            dBool(d, k, "IsActor", x->isActor); dAttributes(d, k, "Attributes", x->attributes); dBool(d, k, "IsFrozen", x->isFrozen);
             break;
         }
         case SK_InterfaceDecl: {

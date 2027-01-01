@@ -408,11 +408,11 @@ The tests of the owner (6) are narrower: `x is from this` asks the object alone,
 - **Destroyed objects.** A destroyed object is **dead** when the destruction that destroyed it is over (the scope is left, `delete` returned): using it - a field, a method, a property - throws a catchable
   `DestroyedException`, like an array (2.5). A **declaration with a type** is a type check like `is of` (6), so storing a dead object into one throws the same `DestroyedException`: a variable, a parameter
   (also of a property setter), a field (`obj.f = x`), a return value, an element of a typed array (`Dog ds[]`, also an array typed by a type argument, `new T[n]` of a `List<Dog>`) and a parameter
-  or variable of a type parameter whose type argument is a class, an interface or a record (`List<Dog>.Add(x)`). Also where the static type proves the class (`Dog d = otherDog`: a check of the generation
+  or variable of a type parameter whose type argument is a class (frozen or not) or an interface (`List<Dog>.Add(x)`). Also where the static type proves the class (`Dog d = otherDog`: a check of the generation
   only). `undefined` stays allowed where the declaration allows it; `var`, `any`, an untyped declaration and a type parameter whose type argument is not known (or `any`) take the reference as it is - only its
   use throws. A **field or a return value of a type parameter** (`T value`, `T Get()`, also when the type argument is a class) passes a dead object on: that is what a generic container keeps and hands
   out - **holding** a dead object is allowed (a field, an element, a return value of `T` take and give the reference as it is), **using** it is not (a field, a method, a property, `is of` a class,
-  `!`, `throw`, printing it: the `DestroyedException`). A **parameter or a variable of `T`** whose type argument is a class, an interface or a record checks like a declaration of that class and throws
+  `!`, `throw`, printing it: the `DestroyedException`). A **parameter or a variable of `T`** whose type argument is a class (frozen or not) or an interface checks like a declaration of that class and throws
   (`List<Dog>.Add(dead)`, `T x = dead` in a `Box<Dog>`). `== undefined` of a dead object is `false` (the reference is still there; `==` compares references), `is of class` is `true`; the test that
   does not throw is `x is alive` (6).
 - **Dead objects in the containers of the prelude.** An element of a `List`, a key or value of a `Dictionary`, an element of a `HashSet` that dies after it went in stays in. Lookups pass over it without
@@ -1194,7 +1194,7 @@ stored, as at a property, a parameter or a variable: `Field 'F' is of type (int 
 
 ### 5.1.1 Access: `public`, `private`, `protected`
 
-- A **field, property or method** of a class (also a `record`, an `actor`, a `class extends`; static ones too) **without an access modifier is
+- A **field, property or method** of a class (also a `frozen`, an `actor`, a `class extends`; static ones too) **without an access modifier is
   private**: only the code of its own class uses it. `public` makes it usable everywhere, `protected` in its class and the classes derived from it
   (an object of the class or of a derived one). The rule is about the code, not the object: a method of `Account` may use the private members of
   another `Account`; a lambda written in a method is code of that class - also one bound with `on target`: the members of the target it reaches
@@ -1372,7 +1372,7 @@ Util.Add10(arr[3])     // a variable, a field (`obj.n`, a bare field name in a c
 ```
 
 - The call needs **no marker**: when the parameter is declared `ref`, the passing is implicitly by reference. The argument has to be a **variable, a
-  field - also a static one, `Class.field` - or an element of an array or buffer** (`a`, `obj.field`, `a[i]`); what is `readonly` is an error, since the method may write it (31.12.2026) - a field, also a static one, is `E4052`, a variable `E4051`, a field of a record `TC026`; a constructor may give a `readonly` field of its own object (8.6), and where the method is not known before the call the `readonly` thing goes there as a value; a value (`Util.Add10(5)`) is an `ArgumentException` when the function starts ("Parameter 'x'
+  field - also a static one, `Class.field` - or an element of an array or buffer** (`a`, `obj.field`, `a[i]`); what is `readonly` is an error, since the method may write it (31.12.2026) - a field, also a static one, is `E4052`, a variable `E4051`, a field of a frozen object `TC026`; a constructor may give a `readonly` field of its own object (8.6), and where the method is not known before the call the `readonly` thing goes there as a value; a value (`Util.Add10(5)`) is an `ArgumentException` when the function starts ("Parameter 'x'
   is declared 'ref'", catchable in the VM and natively). A `ref` argument can be handed on to another `ref` parameter. `copy x`/`flat x` do not combine with `ref`.
 - **`ref` is invariant:** the variable has exactly the type of the parameter; every other known one is the error `TC002`, in `lax` too. The method reads the variable and writes it, so neither a narrower nor a
   wider type is safe:
@@ -3070,7 +3070,7 @@ the bounds are exact in the VM and in the native backend alike; one to a field (
 `&` was taken of, also through `any` (`any p = &i; *p = "x"`: `The variable the pointer leads to is an int, not String.`): converted into its kind and its unit, a number
 that does not fit its width is the `OverflowException`, `undefined` for a `defined` one the `ArgumentException`; an array, an object, an enum value or a lambda of another
 type too (`any p = &this.ys; *p = "text"` for an `int ys[]`). A write to a field is the assignment `obj.x = v`: its probes run, a private field takes it only from
-code that may write it, and the field of a finished record refuses it. In generic code the type arguments count that hold where the
+code that may write it, and the field of a frozen object that is made refuses it. In generic code the type arguments count that hold where the
 address is taken (`T v`, `T a[]`, `List<T> l`). Who owns the value does not change: an object made for the write belongs to where it was made (SPEC 6). An `extern` function gets the
 address of the value the pointer points to; what it writes there is stored back when it returns.
 
@@ -3192,9 +3192,9 @@ or call that declares an array of numbers), the `ArgumentException` of that text
 declaration takes it. An array of a width, a unit or a float is made by the declaration with its size: `int[8] b[n]`, `float:m c[3]` (a local or a global; a field with a size `int[8] f[4]` is made with its object; to
 give an `int[8]` array of a size known only later to a field, make it in a local `int[8] tmp[n]` and hand it over with `take`). `new int[n]` is an array of the program's `int` (no width, no unit) and goes where that is declared.
 
-**Arrays of classes, interfaces, records, strings and enums.** `Dog pets[]`, `IShape shapes[]`, `Pt ps[]`, `string names[]`, `Color cs[]`
+**Arrays of classes (frozen or not), interfaces, strings and enums.** `Dog pets[]`, `IShape shapes[]`, `Pt ps[]`, `string names[]`, `Color cs[]`
 (variable, field, parameter, global) type the array the same way: an element takes an object of that class (or of a class derived from it), of a
-class that implements the interface, the record, a string, a value of the enum - or `undefined`; any other value is an `ArgumentException`
+class that implements the interface, the frozen class, a string, a value of the enum - or `undefined`; any other value is an `ArgumentException`
 (`An element of an array of Dog must be of type Dog (or undefined), not Cat.`), through any reference. The elements stay values (no packing). An array
 typed with another class does not go into such a declaration (`An array of Dog cannot be stored where an array of Cat is declared.`). Arrays are invariant
 ([TYPING](TYPING.md) 3.4, since phase 2): an array of a derived class goes neither where one of its base class or of an interface it implements is
@@ -3884,7 +3884,7 @@ var pet = new Pet(mother, "Max")                    // Rex Bella
   converted into the field's unit and checked like an assignment (undefined is the `ArgumentException`).
 * **JSON and reflection** keep the promise: `Json.Deserialize` leaves a `defined` field that is not in the text at zero (reading JSON runs no
   initializers) and a `null` for it is an `ArgumentException` (`$.n is an int and never undefined.`); `Reflect.Set` checks like an assignment, the width of the field too (300 in a `byte`: `OverflowException`).
-* **Strings, enums and objects** (`defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record) are never undefined
+* **Strings, enums and objects** (`defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a frozen object) are never undefined
   the same way, with the same messages ("Field 'pet' is of type Dog and never undefined."): at a parameter, a field, a property, a return value, a
   variable, through reflection and in JSON. A string without an initializer starts at `""`, an enum at its first value. An **object has none**: a field or an auto property needs an
   initializer or is set in the first statements of every constructor (above), a static field and a local variable need their value (`defined Dog d` alone is

@@ -167,7 +167,7 @@ typedef struct VmCands { const char* name; int32_t argc; VmProto** protos; VmCla
 /* The operators an object on the left can have as a method with one parameter (VmClass.noOps: a bit each, at most 32); their names: vmOperatorNames */
 enum { VOP_ADD, VOP_SUB, VOP_MUL, VOP_DIV, VOP_MOD, VOP_POW, VOP_AND, VOP_OR, VOP_XOR, VOP_SHL, VOP_SHR, VOP_USHR, VOP_EQ, VOP_NE, VOP_LT, VOP_LE, VOP_GT, VOP_GE, VOP_COUNT_ };
 
-enum { VC_ACTOR = 1, VC_RECORD = 2, VC_REFLHELPER = 4, VC_KEEP = 8, VC_NOTSER = 16, VC_NOCOPY = 32 };
+enum { VC_ACTOR = 1, VC_FROZEN = 2, VC_REFLHELPER = 4, VC_KEEP = 8, VC_NOTSER = 16, VC_NOCOPY = 32 };
 
 struct VmClass {
     const char* name;
@@ -318,7 +318,7 @@ typedef struct VmFrame {
     uint8_t retMode;        /* what the caller gets on return: RM_PUSH the result, RM_VALUE `after` instead (a setter, SetIndex), RM_DROP nothing */
     Value after;
     uint32_t opJump;
-    RecInit* recInit;       /* a constructor of a record: the record counts as being constructed while it runs (fire_rt.h recInit) */        /* an operator of an object stood for a JumpIfNot (catchEnded bit 1): where its false result jumps to */
+    FrzInit* frzInit;       /* a constructor of a frozen object: the frozen object counts as being constructed while it runs (fire_rt.h frzInit) */        /* an operator of an object stood for a JumpIfNot (catchEnded bit 1): where its false result jumps to */
     VmHandlerRec* rec;      /* a catch block: the handler it belongs to */
     uint32_t nfin;          /* the finally blocks this frame is in (their records on the VM's stack of finally records) */
     uint32_t accBase;       /* property accessors (SPEC 2.2): g_acc.top when the call began - what its `this` took over in it lies above */
@@ -400,7 +400,7 @@ typedef struct Vm {
     const char* ovErrorName;    /* ... the name of the method */
     struct VmProto* ovErrorFor; /* ... the candidate the choice gave in its place (vmPushCall raises when it is called) */
     const char* pendingExact;   /* OverloadHint "\x02..." (a method reference, SPEC 4.2.2): the next call goes exactly to the overload of this signature */
-    bool initNext;          /* InitNext (`with`): the store that follows writes a record that is being made */ /* ArgNames: the names of the next call's arguments */
+    bool initNext;          /* InitNext (`with`): the store that follows writes a frozen object that is being made */ /* ArgNames: the names of the next call's arguments */
     VmHandlerRec* dead;     /* handlers whose catch block was left by another exception (the runtime may still read them until its throwValue returns) */
     VmHandlerRec* stepped;  /* handlers a throw stepped over: they have no catch block for it, one further out runs (vmStepOver) */
     jmp_buf* exitJump;      /* the runtime's exitNow (FIRE_VM): back to the runner of the script */

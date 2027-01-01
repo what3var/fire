@@ -9,7 +9,7 @@
     "enum": "+ Enumeración",
     "enum.tip": "Una nueva enumeración",
     "type": "+ Tipo",
-    "type.tip": "Un nuevo tipo (un record guardado como JSON)",
+    "type.tip": "Un nuevo tipo (una clase frozen guardada como JSON)",
     "field": "+ Campo",
     "field.tip": "Un nuevo campo de la entidad o del tipo seleccionado (un valor de una enumeración)",
     "up": "Campo arriba",

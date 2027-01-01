@@ -1,8 +1,8 @@
-    record Tag {
+    frozen Tag {
         public string name
         construct(string n) { this.name = n }
     }
-    record Note {
+    frozen Note {
         public string text
         Tag tag
         construct(string t, string n) { this.text = t; this.tag = new Tag(n) }
@@ -43,4 +43,4 @@
     go.Send(2)
     foreach (s in back) { print(s) }
     print("other " + other.Receive().text)
-//# name: Channel<T>: ein Record ohne Wort wird geliehen - der Besitzer behaelt ihn, der Empfaenger liest (Methoden, ==, copy), take ist ihm verwehrt (AccessDeniedException); stirbt er beim Besitzer, ist der naechste Zugriff die DestroyedException, gibt der Besitzer ihn weiter (take), enden die Leihen
+//# name: Channel<T>: ein frozen Objekt ohne Wort wird geliehen - der Besitzer behaelt ihn, der Empfaenger liest (Methoden, ==, copy), take ist ihm verwehrt (AccessDeniedException); stirbt er beim Besitzer, ist der naechste Zugriff die DestroyedException, gibt der Besitzer ihn weiter (take), enden die Leihen

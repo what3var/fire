@@ -204,16 +204,16 @@ namespace Spark.Services {
 
         // ---- the class of a file (the explorer's entries) ----
 
-        /// The type declarations of a scan (class, interface, enum, record, actor).
+        /// The type declarations of a scan (class, interface, enum, frozen, actor).
         public static List<DeclarationInfo> Types(Declarations scan) {
             var types = new List<DeclarationInfo>()
             foreach (d in scan.Items) {
-                if (d.Kind == "class" || d.Kind == "interface" || d.Kind == "enum" || d.Kind == "record" || d.Kind == "actor") { types.Add(d) }
+                if (d.Kind == "class" || d.Kind == "interface" || d.Kind == "enum" || d.Kind == "frozen" || d.Kind == "actor") { types.Add(d) }
             }
             return types
         }
 
-        /// The declaration the explorer's refactoring entries are for: the only class, interface, enum, record or actor of the scan, or - with several - the one
+        /// The declaration the explorer's refactoring entries are for: the only class, interface, enum, frozen class or actor of the scan, or - with several - the one
         /// named like the file. undefined: none (no type, several and none named like the file, a file with #if lines).
         public static DeclarationInfo Primary(Declarations scan, string path) {
             if (!scan.Ok || scan.Conditional) { return undefined }
@@ -233,7 +233,7 @@ namespace Spark.Services {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
         }
 
-        /// The offset of the name of a declaration in the text it was scanned from (the name after its keyword - class, interface, enum, record, actor -,
+        /// The offset of the name of a declaration in the text it was scanned from (the name after its keyword - class, interface, enum, frozen, actor -,
         /// not one in an attribute before it); -1 when it is not found.
         public static defined int NameOffset(string text, DeclarationInfo d) {
             var from = d.Start

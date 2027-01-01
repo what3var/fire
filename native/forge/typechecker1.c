@@ -26,8 +26,8 @@
 #define TC_ImplicitCaptureCode "TC023"
 #define TC_TakeIntoCopyCode "TC024"
 #define TC_NeverMemberCode "TC025"
-#define TC_RecordWriteCode "TC026"
-#define TC_RecordFieldCode "TC027"
+#define TC_FrozenWriteCode "TC026"
+#define TC_FrozenFieldCode "TC027"
 #define TC_WithWordCode "TC028"
 #define TC_ChannelWordCode "TC029"
 #define TC_ExpressionTreeCode "TC030"
@@ -4151,18 +4151,18 @@ static bool RefFits(FcTC* t, const FcST* given, const FcST* declared, const FcEx
 }
 static const char* ReceiverClass(FcTC* t, FcExpr* access);
 static bool IsLocal(FcTC* t, const char* name);
-static FcClassDecl* RecordOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver);
+static FcClassDecl* FrozenOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver);
 static FcClassDecl* ReadonlyOwner(FcTC* t, const FcST* target, const char* name, FcExpr* receiver);
 static const FcST* ThisClass(FcTC* t);
-/* The class whose `readonly` field (record: false) or record field (true) the variable `ae` is, where it must not be written; NULL: it may be written, or
+/* The class whose `readonly` field (frozen: false) or field of a frozen object (true) the variable `ae` is, where it must not be written; NULL: it may be written, or
  * nothing is known. `everywhere`: the receiver is not known, but every member of this name is a `readonly` field. */
-static FcClassDecl* ReadonlyFieldOf(FcTC* t, FcExpr* ae, bool* record, bool* everywhere) {
+static FcClassDecl* ReadonlyFieldOf(FcTC* t, FcExpr* ae, bool* frozen, bool* everywhere) {
     const FcResolvedRef* r = (const FcResolvedRef*)fcDictGet(t->refs, ae);
     const FcST* target;
     const char* name;
     FcExpr* receiver = NULL;
     FcClassDecl* d;
-    *record = *everywhere = false;
+    *frozen = *everywhere = false;
     if (ae->kind == EK_IdentifierExpr) {
         if (r == NULL || r->kind != RR_ImplicitThisMember || t->cls == NULL) return NULL;
         name = ((FcIdentifierExpr*)ae)->name;
@@ -4177,7 +4177,7 @@ static FcClassDecl* ReadonlyFieldOf(FcTC* t, FcExpr* ae, bool* record, bool* eve
         *everywhere = target != NULL && stIsDynamic(target) && fcReadonlyEverywhere(t->classes, name);
         return NULL;
     }
-    if ((d = RecordOf(t, target, name, receiver)) != NULL) { *record = true; return d; }
+    if ((d = FrozenOf(t, target, name, receiver)) != NULL) { *frozen = true; return d; }
     return ReadonlyOwner(t, target, name, receiver);
 }
 static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, FcExpr* ae, const char* parameter, const char* what, const char* who) {
@@ -4202,11 +4202,11 @@ static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, F
             }
         }
         {
-            bool record, everywhere;
-            const FcClassDecl* d = ReadonlyFieldOf(t, ae, &record, &everywhere);
+            bool frozen, everywhere;
+            const FcClassDecl* d = ReadonlyFieldOf(t, ae, &frozen, &everywhere);
             if (d != NULL || everywhere) {
                 const char* field = d != NULL ? TF(t, "%s.%s", PlainName(t, d->name), name) : name;
-                ReportError(t, record ? TC_RecordWriteCode : TC_ReadonlyWriteCode, TF(t, record ? "'%s' is a field of a record, so it cannot be passed to %s: the %s may write it - copy the value to a variable"
+                ReportError(t, frozen ? TC_FrozenWriteCode : TC_ReadonlyWriteCode, TF(t, frozen ? "'%s' is a field of a frozen object, so it cannot be passed to %s: the %s may write it - copy the value to a variable"
                     : "'%s' is 'readonly', so it cannot be passed to %s: the %s may write it - copy the value to a variable", field, parameter, who), ae->line);
                 return;
             }
@@ -4296,8 +4296,8 @@ static bool NoteRefArgs(FcTC* t, const char* name, const FcList* args) {   /* tr
         if (!IsRefVariable(a)) continue;
         any = true;
         {
-            bool record, everywhere;
-            if (ReadonlyFieldOf(t, a, &record, &everywhere) != NULL || everywhere) fcSetAdd(t->rr->refReadonly, a); else fcDictRemove(t->rr->refReadonly, a);
+            bool frozen, everywhere;
+            if (ReadonlyFieldOf(t, a, &frozen, &everywhere) != NULL || everywhere) fcSetAdd(t->rr->refReadonly, a); else fcDictRemove(t->rr->refReadonly, a);
         }
         type = RefVariableType(t, (const FcST*)fcDictGet(&t->exprTypes, a), a);
         if (type == NULL || type->silent || type->typeParam != NULL || type->kind == STK_Dynamic || type->kind == STK_Undefined || type->kind == STK_Lambda) { fcDictRemove(t->rr->refArgTypes, a); continue; }

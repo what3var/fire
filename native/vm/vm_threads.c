@@ -232,7 +232,7 @@ static FIRE_NOINLINE bool vmSectReads(const Vm* vm, const uint8_t* ip, const Val
         case OP_GetStaticField: case OP_AddressOfStatic: return true;
         case OP_GetField: case OP_HasMember: case OP_ForeachBegin: case OP_CopyValue: case OP_FormatValue: case OP_AddressOfField: n = 1; break;
         case OP_ArrayGet: case OP_AddressOfIndex: case OP_Add: case OP_ArithChecked: n = 2; break;
-        case OP_Eq: case OP_NotEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq:   /* (two objects: a record compares what it holds) */
+        case OP_Eq: case OP_NotEq: case OP_JumpIfNotEq: case OP_JumpIfNotNotEq:   /* (two objects: a frozen object compares what it holds) */
             if (sp[-1].kind != K_Class || sp[-2].kind != K_Class) return false;
             n = 2; break;
         case OP_ForeachItem: return sharedValue(sp[-3]);

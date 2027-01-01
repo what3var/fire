@@ -298,7 +298,7 @@ static FcRtClass* prClass(FcPfReader* r, int* baseRef) {
     *baseRef = prCount(r);
     flags = prU8(r);
     rc = fcRtClassNew(c, name, NULL);
-    rc->isActor = (flags & 1) != 0; rc->isRecord = (flags & 2) != 0; rc->isReflectionHelper = (flags & 4) != 0; rc->keep = (flags & 8) != 0;
+    rc->isActor = (flags & 1) != 0; rc->isFrozen = (flags & 2) != 0; rc->isReflectionHelper = (flags & 4) != 0; rc->keep = (flags & 8) != 0;
     rc->notSerializable = (flags & 16) != 0; rc->noCopy = (flags & 32) != 0;
     if (prBool(r)) {
         FcClassMeta* meta = (FcClassMeta*)fcAlloc(c, sizeof *meta);

@@ -658,7 +658,7 @@
     "noServe": "Le service de langage (forge serve) ne tourne pas.",
     "failed": "La scission a échoué : {reason}",
     "done": "{file} : {moved} déclarations dans {n} nouveaux fichiers.",
-    "nothing.none": "{file} n'a ni classe, ni interface, ni record, ni actor, ni enum, ni unité à déplacer.",
+    "nothing.none": "{file} n'a ni classe, ni interface, ni actor, ni enum, ni unité à déplacer.",
     "nothing.single": "{file} : tout irait dans un seul fichier - rien à scinder.",
     "nothing.stay": "{file} : les déclarations portent le nom du fichier - rien à scinder.",
     "nothing.conditional": "{file} contient des lignes #if : impossible de savoir quelles déclarations sont actives, rien n'a été modifié."

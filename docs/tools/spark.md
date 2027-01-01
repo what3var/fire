@@ -1145,7 +1145,7 @@ on the name of the class or member. Without a class the box says *(no classes)*.
 *Edit > Refactor > Rename Symbol...* (F2; also in the right-click menu of a code file) and *Edit > Refactor > Move to Namespace...* open one dialog. The new name (or the namespace; empty
 = the global namespace) goes in the text field, *Preview* asks `forge serve` (`rename`, `move`: it changes nothing; the busy popup shows that it works), *Apply* writes.
 
-**What is renamed:** namespaces (the segment under the caret, also in `#using` and qualified names), classes, interfaces, records, actors, enums, units, and their members (fields,
+**What is renamed:** namespaces (the segment under the caret, also in `#using` and qualified names), classes (frozen or not), interfaces, actors, enums, units, and their members (fields,
 properties, methods, enum members, parameters), each with every use - unqualified, qualified, in `#using`, and in `.fxml` files (the handler names `On...="Name"` of a class that
 derives from the file's `Class`, types in `{Expr ...}`, `namespace="..."`). A new name that exists already (a type, a namespace, a member of the same owner, a member of the same enum)
 is a **conflict**: the dialog says so and nothing is written. Names of the standard library or of a library outside the scope are refused with the reason.
@@ -1194,7 +1194,7 @@ An open markup file is edited in its designer's text (unsaved, one undo step the
 Each is one *Undo Refactoring*. A code-behind without a class of the old name (its class is called differently) gets only `ABase` -> `BBase`; with `Base="..."` the generated name does not change and only
 the class is renamed. The file names stay (renaming a file keeps its class, renaming a class keeps its files: `X.fxml.fire` is not named like the class).
 
-*Edit > Refactor > Split into Class Files...* (also in the right-click menu of a code file in the editor and of a file in the solution explorer) puts every declaration of a code file - `class` (also generic), `interface`, `record`, `actor`,
+*Edit > Refactor > Split into Class Files...* (also in the right-click menu of a code file in the editor and of a file in the solution explorer) puts every declaration of a code file - `class` (also generic), `interface`, `frozen`, `actor`,
 `enum` and `flag enum`, `unit` - into a file of its own in the same folder: `Name.fire` (a generic class without its type parameters in the name). Each file gets, character for character, what stood with the declaration -
 the comment lines directly above it (no empty line between), its attributes (`[Keep]`), its `namespace` blocks (as written, also nested or with two different ones in one file) - and the `#import`, `#include`, `#using`, `#define` and `#undef`
 lines of the head of the original. The text is not reformatted; the line breaks (also `\r\n`) and a byte order mark stay. The text of the file is the one in its editor (unsaved changes count). The language itself reads where the

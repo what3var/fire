@@ -69,7 +69,7 @@ class Lookup {
     public static int Adults(Data.Connection qdb, int lowest) { return qdb.From<Resident>().Where(p => p.age >= taking lowest).Count() }
 }
 enum Level { Low, Mid, High }
-record Address {
+frozen Address {
     public string city
     string zip
     construct(string city, string zip) { this.city = city; this.zip = zip }
@@ -95,7 +95,7 @@ class Customer {
         this.level = Level.Mid
     }
 }
-record Tag {
+frozen Tag {
     construct(string code, string label) { this.code = code; this.label = label }
     [Key] public string code
     public string label
@@ -104,7 +104,7 @@ class Revision {
     public int number
     public string note
 }
-record Person {
+frozen Person {
     public int id
     public string name
     public int age
@@ -421,4 +421,4 @@ ju.Remove(jfirst)
 print("removed " + ju.Save() + " pairs " + jdb.Scalar("select count(*) from post_label"))
 List<Post> jplain = jdb.From<Post>().Include(jx => jx.labels2).OrderBy(jx => jx.id).ToList()
 print("no session labels2 " + jplain[0].labels2.Count + " " + jplain[0].labels2[0].label)
-//# name: Data/SQLite: Execute, Query (Zeilen nacheinander), Rows, Scalar, QueryList/QueryOne auf Records und Klassen, Unicode, NULL, BLOB, Fehlerarten, Transaktionen mit Savepoints, :memory:, await, Threads mit eigenen Verbindungen, handover; Mapping mit Attributen, Ensure, Insert/Update/Delete/Save/Find/All, Enum nach Namen, DateTime, [Json]; Abfragen mit Ausdrucksbaeumen als SQL; Sessions; Beziehungen
+//# name: Data/SQLite: Execute, Query (Zeilen nacheinander), Rows, Scalar, QueryList/QueryOne auf frozen Objekte und Klassen, Unicode, NULL, BLOB, Fehlerarten, Transaktionen mit Savepoints, :memory:, await, Threads mit eigenen Verbindungen, handover; Mapping mit Attributen, Ensure, Insert/Update/Delete/Save/Find/All, Enum nach Namen, DateTime, [Json]; Abfragen mit Ausdrucksbaeumen als SQL; Sessions; Beziehungen

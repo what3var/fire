@@ -531,7 +531,7 @@ static void ftIndent(FcCtx* c, FtText* t) {
             if (f->type == TT_LBrace && !f->list) {
                 bool starts = f->fresh || p->first || before->type == TT_RBrace;
                 if (starts || p->type == TT_LBrace) f->decl = false;
-                if (p->type == TT_Class || p->type == TT_Interface || p->type == TT_Enum || p->type == TT_Actor || (starts && p->type == TT_Identifier && strcmp(p->word, "record") == 0)) f->decl = true;
+                if (p->type == TT_Class || p->type == TT_Interface || p->type == TT_Enum || p->type == TT_Actor || (starts && p->type == TT_Identifier && strcmp(p->word, "frozen") == 0)) f->decl = true;
                 f->fresh = false;
                 if (f->isSwitch && (p->type == TT_Case || p->type == TT_Default) && (starts || p->first)) f->inCase = f->caseOpen = true;
                 else if (p->type == TT_Colon && f->caseOpen && !(p->flags & FT_TERNARY)) { f->caseOpen = false; f->fresh = true; }

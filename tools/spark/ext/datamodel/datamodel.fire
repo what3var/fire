@@ -1096,7 +1096,7 @@ namespace SparkData {
                 if (e != undefined) {
                     this.Row(set, "table", "text", e.Table, "category.box", "table")
                     this.Row(set, "set", "text", e.Set, "category.box", "set")
-                    this.Flag(set, "record", e.Record, "category.box", "record")
+                    this.Flag(set, "frozen", e.Frozen, "category.box", "frozen")
                     this.Row(set, "comment", "text", e.Comment, "category.box", "boxComment")
                     this.Row(set, "view", "text", e.View, "category.database", "view")
                     this.Row(set, "checks", "text", "; ".Join(e.Checks), "category.database", "checks")
@@ -1190,7 +1190,7 @@ namespace SparkData {
                 } else if (e != undefined) {
                     if (key == "table") { e.Table = value.Trim() }
                     else if (key == "set") { e.Set = value.Trim() }
-                    else if (key == "record") { e.Record = yes }
+                    else if (key == "frozen") { e.Frozen = yes }
                     else if (key == "view") { e.View = value }
                     else if (key == "checks") {
                         e.Checks.Clear()

@@ -6,7 +6,7 @@
 
 | Step | What |
 |---|---|
-| 1 | `data` and `data.sqlite`: connection, bound parameters, `Query`/`Execute`, rows as records and classes, transactions, errors; awaitable |
+| 1 | `data` and `data.sqlite`: connection, bound parameters, `Query`/`Execute`, rows as objects, frozen or not, transactions, errors; awaitable |
 | 2 | the mapping: attributes, convention, in code (`Data.Mapping.Entity<T>()`), `Ensure`, `Insert/Update/Delete/Save` per object, `Data.Entity` for `p.Save(db)` |
 | 3 | `data.memory`, with a subset of SQL (decided by the user: the same code as with a real database) |
 | 4 | the query builder on [expression trees](ROADMAP_EXPRESSIONS.md): `Data.Query<T>`, `ToSql`, `Include`, `Select`, `GroupBy`, `Join`/`LeftJoin` |
@@ -32,7 +32,7 @@ Tests: every driver runs the same suite - SQLite and memory in the normal tests 
 - A connection belongs to the thread that opened it, like any object; two tasks never use the same connection at once. A network driver waits in the poller, SQLite
   marks its worker as blocked - so `await` and `fire` scale without a thread per query.
 - The connection is a class (`new Data.Connection(url)`), not a function `Data.Open(url)`: a namespace has no functions of its own.
-- Records have only the writes per object: they do not change, so a session has nothing to track.
+- Frozen objects have only the writes per object: they do not change, so a session has nothing to track.
 - `data.memory`: `memory:name` is shared by the connections of the program (a transaction locks it for the others); threads open their own.
 - What forge generates from a `.fdata` is not edited by hand; own methods come in an extension (`extension Person { ... }`).
 

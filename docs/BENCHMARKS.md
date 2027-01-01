@@ -453,7 +453,7 @@ strings in a method and a store into a string field, 100 000; `ldef` = `Add` and
 3. *The check of a lambda's types remembers the lambda that passed last* (fire_rt.h `lamTypesSeen`; the VM in its inline cache). A method with a parameter `int lambda<int>`
    compared the texts of both signatures at every call. Each place keeps one pointer, the types of the last lambda that fitted; another lambda is checked as before. A
    declaration with a type parameter (`T lambda<T>`) and a lambda with a `ref` parameter are always checked.
-4. *Two strings are compared first of all* (fire_rt.h `opEq`): `==` asked for records, words, chars and numbers before.
+4. *Two strings are compared first of all* (fire_rt.h `opEq`): `==` asked for frozen objects, words, chars and numbers before.
 5. *The memory kept for an OutOfMemoryException is touched once per page* (fire_rt.h `fire_reserveTake`) instead of filled: 1 of the 1.45 million instructions of an empty program.
    The megabyte belongs to the program as before.
 

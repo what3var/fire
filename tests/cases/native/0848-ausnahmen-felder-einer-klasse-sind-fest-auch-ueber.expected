@@ -11,7 +11,7 @@
 8: no exception
 9: Exception: Access to a destroyed object.
 10: MissingMemberException: Field 'b' does not exist on an instance of 'P' (and there is no 'set_b' property either).
-11: Exception: The record 'P' is unchangeable: its field 'a' is written only while it is constructed - a changed copy is 'copy r with { .a = ... }'.
+11: Exception: 'P' is frozen: its field 'a' is written only while it is constructed - a changed copy is 'copy r with { .a = ... }'.
 12: ArgumentException: Field assignment on a value of type String which is not an object.
 13: ArgumentException: Field assignment on a value of type Array which is not an object.
 after the assignment

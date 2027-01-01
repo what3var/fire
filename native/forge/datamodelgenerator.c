@@ -1,5 +1,5 @@
 /* native/forge/datamodelgenerator.c - the generator of data models: a data model (`.fdata`: JSON, json.c)
- * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and records, `Model` and `Context`.
+ * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and frozen objects, `Model` and `Context`.
  * A value of another kind than the field wants (a text for a number) is reported as an internal error. */
 
 #define FM_DATA_CURRENT_FORMAT 1
@@ -8,7 +8,7 @@ static const char* const fmDataKeywords[] = {
     "class", "var", "int", "float", "bool", "string", "char", "any", "undefined", "true", "false", "if", "else", "while", "for", "foreach", "in", "of", "from", "is",
     "return", "new", "delete", "namespace", "using", "func", "on", "off", "copy", "take", "replace", "try", "catch", "finally", "throw", "break", "continue", "switch", "case",
     "default", "static", "construct", "destruct", "fire", "sync", "unit", "enum", "interface", "extern", "native", "byte", "word", "do", "readonly", "flat", "override",
-    "record", "actor", "this", "base", "where", "to", "lambda", "await", "process", "taking", "handover", "defined", "trust", "terminate", "leave", "print",
+    "frozen", "actor", "this", "base", "where", "to", "lambda", "await", "process", "taking", "handover", "defined", "trust", "terminate", "leave", "print",
     NULL
 };
 static const char* const fmDataScalars[] = { "int", "float", "bool", "string", "char", "bytes", "DateTime", NULL };
@@ -17,7 +17,7 @@ typedef struct FmField {
     const char* name; const char* type; const char* column; bool key, generated, required; int length; bool unique, index, version, json;
     const char* comment; int line; const char* check; const char* dbType;
 } FmField;
-typedef struct FmEntity { const char* name; const char* table; bool record; const char* set; const char* comment; FcList* fields; int line; const char* view; FcList* checks; } FmEntity;
+typedef struct FmEntity { const char* name; const char* table; bool frozen; const char* set; const char* comment; FcList* fields; int line; const char* view; FcList* checks; } FmEntity;
 typedef struct FmTypeDecl { const char* name; FcList* fields; const char* comment; int line; } FmTypeDecl;
 typedef struct FmEnumDecl { const char* name; FcList* values; const char* comment; int line; } FmEnumDecl;
 typedef struct FmRelation {
@@ -399,7 +399,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             }
         en->view = fmJsonStr(e, "view");
         if (en->view && fmTrim(c, en->view)[0] == 0) en->view = NULL;
-        en->record = fmDataBool(e, "record");
+        en->frozen = fmDataBool(e, "frozen") || fmDataBool(e, "record");   /* ("record": its name until 1.1.2027) */
         en->set = fmJsonStr(e, "set");
         en->comment = fmJsonStr(e, "comment");
         en->fields = fmDataReadFields(c, e, lines, it->path);
@@ -518,9 +518,9 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
     for (i = 0; i < types->count; i++) {
         FmTypeDecl* t = (FmTypeDecl*)types->items[i];
         fmDataComment(c, &sb, t->comment, "    ");
-        fcBufFmt(&sb, "    record %s {\n", t->name);
+        fcBufFmt(&sb, "    frozen %s {\n", t->name);
         for (k = 0; k < t->fields->count; k++) fcBufFmt(&sb, "        %s\n", fmDataFieldLine(c, (FmField*)t->fields->items[k], columnNaming, false));
-        /* (a record is written in its constructor: one parameter per field) */
+        /* (a frozen object is written in its constructor: one parameter per field) */
         fcBufStr(&sb, "        construct(");
         for (k = 0; k < t->fields->count; k++) {
             FmField* fd = (FmField*)t->fields->items[k];
@@ -549,7 +549,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             fcBufFmt(&sb, "    [Check %s]\n", fmDataLit(c, check));
         }
         /* (a class writes itself: p.Save(db), p.Delete(db), p.Reload(db) - Data.Entity) */
-        fcBufFmt(&sb, "%s%s%s", e->record ? "    record " : "    class ", e->name, e->record ? " {\n" : " : Data.Entity {\n");
+        fcBufFmt(&sb, "%s%s%s", e->frozen ? "    frozen " : "    class ", e->name, e->frozen ? " {\n" : " : Data.Entity {\n");
         for (k = 0; k < e->fields->count; k++) {
             FmField* fd = (FmField*)e->fields->items[k];
             if (fd->comment) fcBufFmt(&sb, "        // %s\n", fmReplace(c, fd->comment, "\n", " "));

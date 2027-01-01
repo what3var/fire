@@ -263,7 +263,7 @@ static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec
         for (k = 0; k < rc->interfaces->count; k++) fcBufFmt(&sb, "%s%s", k ? "," : "", (const char*)rc->interfaces->items[k]);
         fcBufStr(&sb, "] <");
         if (rc->baseTypeArgs) for (k = 0; k < rc->baseTypeArgs->count; k++) fcBufFmt(&sb, "%s%s", k ? "," : "", (const char*)rc->baseTypeArgs->items[k]);
-        fcBufFmt(&sb, ">%s%s%s%s\n", rc->isActor ? " actor" : "", rc->isRecord ? " record" : "", rc->notSerializable ? " ns" : "", rc->noCopy ? " nc" : "");
+        fcBufFmt(&sb, ">%s%s%s%s\n", rc->isActor ? " actor" : "", rc->isFrozen ? " frozen" : "", rc->notSerializable ? " ns" : "", rc->noCopy ? " nc" : "");
         fcBufStr(&sb, " layout ");
         for (k = 0; k < names->count; k++) fcBufFmt(&sb, "%s%s", k ? "," : "", (const char*)names->items[k]);
         fcBufChar(&sb, '\n');

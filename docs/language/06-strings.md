@@ -32,7 +32,7 @@ Every value can be converted: numbers (with their unit: `"" + 5mm` is `"5mm"`), 
 
 **`ToString()`** gives that text as a method: every value has it - `5.ToString()` is `"5"`, `5m.ToString()` `"5m"`, `Color.Blue.ToString()`
 `"Blue"`, `true.ToString()` `"True"`, `[1, 2].ToString()` `"<array>"`, `"x".ToString()` the string itself - and every object (its class's own
-`ToString()`, otherwise `"<object Name>"`, a record too). `x.ToString()` and `"" + x` give the same text; only a byte buffer differs:
+`ToString()`, otherwise `"<object Name>"`, a frozen object too). `x.ToString()` and `"" + x` give the same text; only a byte buffer differs:
 `buffer.ToString()` is its bytes as characters, `"" + buffer` is `<buffer n bytes>`. `undefined` has no methods (`"" + undefined` is `"undefined"`).
 A value that goes into a `string` declaration becomes this text (see [Types](02-types.md#string-holds-a-text)): `string s = 5` holds `"5"`.
 

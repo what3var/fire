@@ -15,4 +15,4 @@ try {
 }
 var fresh = new Exception("never thrown")
 print("[" + fresh.StackTrace + "] " + fresh.Frames.Length)
-//# name: Trace: e.Frames als StackFrame-Records, print(e) und ToString ohne Trace, eine nie geworfene Ausnahme hat keinen
+//# name: Trace: e.Frames als StackFrame-frozen Objekte, print(e) und ToString ohne Trace, eine nie geworfene Ausnahme hat keinen

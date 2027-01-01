@@ -1,4 +1,4 @@
-/* native/forge/typechecker3.c - third part: conditional access, members, access modifiers, records, lambdas, joins, calls,
+/* native/forge/typechecker3.c - third part: conditional access, members, access modifiers, frozen objects, lambdas, joins, calls,
  * `new`, TC031 (included by typechecker2.c). */
 
 typedef enum FcProof { PR_Proven, PR_Unprovable, PR_Absent } FcProof;
@@ -56,7 +56,7 @@ static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* acce
 static const char* StaticClassRef(FcTC* t, FcExpr* target);
 static void CheckAccess(FcTC* t, const FcST* receiver, const char* name, FcMemberUse use, int argc, int line, bool isStatic, bool exact);
 static void CheckInterfaceAccessor(FcTC* t, const FcST* receiver, const char* name, FcMemberUse use, int line);
-static void CheckRecordWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line);
+static void CheckFrozenWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line);
 static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line);
 static const char* InterfaceMissingText(FcTC* t, const FcST* receiver, const char* name, const char* what) {
     return TF(t, "'%s' has no %s '%s' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName')", S_(t, receiver), what, name);
@@ -519,7 +519,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
     if (!isStatic) NoteTwinUse(t, target, &m->name);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
-    if (use == MU_Write && !isStatic) { CheckRecordWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
+    if (use == MU_Write && !isStatic) { CheckFrozenWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
         /* (a member that a fully known class or interface does not have is always an error, read or assigned - an object has exactly the members its class
          * declares, and an interface type reaches only what the interface declares; only through 'any' is a member looked up at run time) */
@@ -938,7 +938,7 @@ static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse u
     NoteImplicitTwinUse(t, id);
     if (t->cls != NULL && !t->inBoundLambda && (r = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && r->kind == RR_ImplicitThisMember && !IsLocal(t, id->name)) {
         CheckAccess(t, ThisClass(t), id->name, use, 0, id->h.line, false, false);
-        if (use == MU_Write) { CheckRecordWrite(t, ThisClass(t), id->name, NULL, id->h.line); CheckReadonlyWrite(t, ThisClass(t), id->name, NULL, id->h.line); }
+        if (use == MU_Write) { CheckFrozenWrite(t, ThisClass(t), id->name, NULL, id->h.line); CheckReadonlyWrite(t, ThisClass(t), id->name, NULL, id->h.line); }
     }
 }
 
@@ -947,8 +947,8 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
     int i;
     if (with->copy == UOP__NONE && source->kind == STK_Class && source->cls) {
         FcList* chain = Chain(t, source);
-        if (chain->count > 0 && !((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord)
-            ReportError(t, TC_WithWordCode, TF(t, "'with' without 'copy' or 'flat' is for records - '%s' is a class: write 'copy x with { ... }' (a deep copy) or 'flat x with { ... }'", ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->name), with->h.line);
+        if (chain->count > 0 && !((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen)
+            ReportError(t, TC_WithWordCode, TF(t, "'with' without 'copy' or 'flat' is for frozen objects - '%s' is not frozen: write 'copy x with { ... }' (a deep copy) or 'flat x with { ... }'", ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->name), with->h.line);
     }
     for (i = 0; i < with->sets->count; i++) {
         FcWithSet* set = (FcWithSet*)with->sets->items[i];
@@ -975,15 +975,15 @@ static bool fcChainHasClass(FcTC* t, FcList* chain, const char* name) {
     for (i = 0; i < chain->count; i++) if (streq0(((FcClassDecl*)((FcChainEntry*)chain->items[i])->decl)->name, name)) return true;
     return false;
 }
-/* the record whose field `name` is, where it must not be written; NULL: it is none, or its constructor writes it */
-static FcClassDecl* RecordOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver) {
+/* the frozen object whose field `name` is, where it must not be written; NULL: it is none, or its constructor writes it */
+static FcClassDecl* FrozenOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver) {
     FcList* chain;
     FcClassDecl* first;
     bool has = false;
     int i, k;
     if (target->kind != STK_Class || target->cls == NULL) return NULL;
     chain = Chain(t, target);
-    if (chain->count == 0 || !(first = (FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord) return NULL;
+    if (chain->count == 0 || !(first = (FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen) return NULL;
     for (i = 0; i < chain->count && !has; i++) {
         FcClassDecl* d = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
         for (k = 0; k < d->members->count; k++) { FcStmt* m = (FcStmt*)d->members->items[k]; if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name) && !((FcFieldDecl*)m)->isStatic) has = true; }
@@ -1025,15 +1025,15 @@ static FcClassDecl* ReadonlyOwner(FcTC* t, const FcST* target, const char* name,
     }
     return NULL;
 }
-static void CheckRecordWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
-    const FcClassDecl* first = RecordOf(t, target, name, receiver);
-    if (first != NULL) ReportError(t, TC_RecordWriteCode, TF(t, "'%s' is a field of the record '%s': a record is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .%s = ... }'", name, first->name, name), line);
+static void CheckFrozenWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+    const FcClassDecl* first = FrozenOf(t, target, name, receiver);
+    if (first != NULL) ReportError(t, TC_FrozenWriteCode, TF(t, "'%s' is a field of the frozen class '%s': a frozen object is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .%s = ... }'", name, first->name, name), line);
 }
 static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
     const FcClassDecl* decl = ReadonlyOwner(t, target, name, receiver);
     if (decl != NULL) ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of its class or of a class derived from it", PlainName(t, decl->name), name), line);
 }
-static void CheckRecordDecl(FcTC* t, FcClassDecl* decl) {
+static void CheckFrozenDecl(FcTC* t, FcClassDecl* decl) {
     int i;
     for (i = 0; i < decl->members->count; i++) {
         FcStmt* m = (FcStmt*)decl->members->items[i];
@@ -1048,12 +1048,12 @@ static void CheckRecordDecl(FcTC* t, FcClassDecl* decl) {
             case STK_Dynamic: case STK_Bool: case STK_Int: case STK_Float: case STK_Char: case STK_String: case STK_Lambda: case STK_Enum: case STK_Word: case STK_Undefined: ok = true; break;
             case STK_Class: {
                 FcList* chain = type->cls ? Chain(t, type) : NULL;
-                ok = chain && chain->count > 0 && ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord;
+                ok = chain && chain->count > 0 && ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen;
                 break;
             }
             default: ok = false; break;
         }
-        if (!ok) ReportError(t, TC_RecordFieldCode, TF(t, "The field '%s' of the record '%s' is a '%s': a record holds only what does not change - numbers, texts, enums, records, lambdas", f->name, decl->name, S_(t, type)), f->h.line);
+        if (!ok) ReportError(t, TC_FrozenFieldCode, TF(t, "The field '%s' of the frozen class '%s' is a '%s': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas", f->name, decl->name, S_(t, type)), f->h.line);
     }
 }
 static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int line) {
@@ -3474,9 +3474,9 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         }
         if (i == 0 && c->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)c->callee)->name, "Send") && calleeTarget && calleeTarget->kind == STK_Class && streq0(calleeTarget->cls, "Channel")
             && c->args->count == 1 && (arg->kind == STK_Class || arg->kind == STK_Object || arg->kind == STK_Array) && !IsFreshOrWorded(ae)) {
-            bool record = false;
-            if (arg->kind == STK_Class && arg->cls) { FcList* ch = Chain(t, arg); record = ch->count > 0 && ((FcClassDecl*)((FcChainEntry*)ch->items[0])->decl)->isRecord; }
-            if (!record) ReportError(t, TC_ChannelWordCode, "An object goes into a channel only with a word: 'Send(copy x)' (a copy) or 'Send(take x)' (moved) - or fresh ('new', 'new T[n]', an array literal, the result of a call)", c->h.line);
+            bool frozen = false;
+            if (arg->kind == STK_Class && arg->cls) { FcList* ch = Chain(t, arg); frozen = ch->count > 0 && ((FcClassDecl*)((FcChainEntry*)ch->items[0])->decl)->isFrozen; }
+            if (!frozen) ReportError(t, TC_ChannelWordCode, "An object goes into a channel only with a word: 'Send(copy x)' (a copy) or 'Send(take x)' (moved) - or fresh ('new', 'new T[n]', an array literal, the result of a call)", c->h.line);
         }
     }
     if (open) {

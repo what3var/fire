@@ -486,8 +486,8 @@ typedef struct Zombies { Owned* head; int32_t depth; uint32_t nleaves, capLeaves
 typedef struct AccEntry { Owned* o; uint32_t slot; FireGen gen; } AccEntry;
 /* (objects with probes, SPEC 4.2: `refused`, the value the last store into one did not take - nobody claims it for the object; `took`: what `o.f = take x` moved to one before that store) */
 typedef struct AccState { AccEntry* items; uint32_t top, cap; OwnList* handOff; AccEntry refused, took; } AccState;
-/* A record that is being constructed (its writes are allowed): the chain of `new` on the running task (step 9). */
-typedef struct RecInit { struct Obj* o; struct RecInit* next; } RecInit;
+/* A frozen object that is being constructed (its writes are allowed): the chain of `new` on the running task (step 9). */
+typedef struct FrzInit { struct Obj* o; struct FrzInit* next; } FrzInit;
 #ifdef __cplusplus
 #define FIRE_ZERO_INIT {}
 #else
@@ -527,7 +527,7 @@ typedef struct SlotCache { uint32_t n; uint32_t slot[FIRE_SLOT_CACHE]; } SlotCac
     X(uint8_t, g_domHeld, 0)     /* ... it holds it (until its next safe point) */ \
     X(fire_mutex*, g_pkgHeld, NULL)   /* the lock of the package whose native runs on this thread (see FIRE_PKG_ENTER) */ \
     X(uint8_t, g_natDom, 0)      /* a fire thread in a native that got something of the shared domain: it keeps the read side for it (fire_natBegin) */ \
-    X(struct LentReader*, g_lentRd, NULL)  /* this strand reads records lent to it (see the lent records): its epoch */
+    X(struct LentReader*, g_lentRd, NULL)  /* this strand reads frozen objects lent to it (see the lent frozen objects): its epoch */
 #else
 #define FIRE_SLOT_THREAD_VARS(X)
 #endif
@@ -622,7 +622,7 @@ FIRE_COLD FIRE_RT_FN void objPoolLeave(void);   /* the end of a strand: its part
     X(BridgeError, g_deviceError, FIRE_ZERO_INIT)  /* the device bridge */ \
     X(BridgeError, g_gfxError, FIRE_ZERO_INIT)     /* the graphics bridge: the message of the last failed image function */ \
     X(AccState, g_acc, FIRE_ZERO_INIT)             /* property accessors: what their `this` took over, the hand-over to a setter */ \
-    X(RecInit*, g_recInit, NULL)                   /* the records that are being constructed (step 9) */ \
+    X(FrzInit*, g_frzInit, NULL)                   /* the frozen objects that are being constructed (step 9) */ \
     X(FireTFrame*, g_traceTop, NULL)               /* stack traces: the innermost frame of a fire function on this strand (NULL: none, or `#stacktrace off`) */ \
     X(char*, g_traceTrailer, NULL)                 /* ... a fire thread: the line that ends its traces (`in thread 'Fire #1', started at main.fire:40`) */ \
     X(const char*, g_traceStartAt, NULL)           /* ... where the `fire` that starts a thread right now stands (set right before fireThread) */ \
@@ -751,7 +751,7 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define g_deviceError FIRE_TLV(g_deviceError)
 #define g_gfxError FIRE_TLV(g_gfxError)
 #define g_acc FIRE_TLV(g_acc)
-#define g_recInit FIRE_TLV(g_recInit)
+#define g_frzInit FIRE_TLV(g_frzInit)
 #define g_traceTop FIRE_TLV(g_traceTop)
 #define g_traceTrailer FIRE_TLV(g_traceTrailer)
 #define g_traceStartAt FIRE_TLV(g_traceStartAt)
@@ -1959,7 +1959,7 @@ FIRE_FN void ownListInit(OwnList* l, uint32_t mark, Owned* holder) {
 /* The element types of typed arrays (`int a[]`, `int[8] a[]`, `float[32] a[]`, `bool a[]`, `char a[]`, `byte a[]`; SPEC 8.4.2) - the same numbers as
  * Values.ArrayElem of the VM. */
 enum { E_None, E_I8, E_I16, E_I32, E_I64, E_F8, E_F16, E_F32, E_F64, E_Bool, E_Char, E_U8 };
-/* An array of a class, an interface, a record, a string or an enum (`Dog pets[]`, ROADMAP 19; Values.ArrayElem.Class): the elements stay Values; with TU_CLASS
+/* An array of a class, an interface, a frozen object, a string or an enum (`Dog pets[]`, ROADMAP 19; Values.ArrayElem.Class): the elements stay Values; with TU_CLASS
  * the `unit` of its ArrTyped is the 1-based index of its entry in g_arrClasses (what fits, the name, what a defined one starts with). */
 enum { E_CLASS = 13 };
 /* `int[64] a[]` where the program's `int` is narrower (feature level 17): 64 bits per element, INT64_MIN stands for `undefined`; the numbers keep their width
@@ -2401,7 +2401,7 @@ FIRE_FN void leafSet(Value* r, const Owned* h) {
 /* (docs/ROADMAP_TASKS.md 1e) A fire thread that touches an object, array or buffer of the shared domain (flag 64, the global scope of the main program) takes the
  * read side of the globals' lock first; it keeps it until its next safe point. The main program and a thread that holds it pay one test of a flag. */
 FIRE_FN void domReadEnter(void);
-/* (the flags are read atomically: a record lent to this thread may be destroyed by its owner meanwhile - see the lent records) */
+/* (the flags are read atomically: a frozen object lent to this thread may be destroyed by its owner meanwhile - see the lent frozen objects) */
 #if defined(__GNUC__) || defined(__clang__)
 #define FIRE_FLAGS_READ(h) __atomic_load_n(&((Owned*)(h))->flags, __ATOMIC_RELAXED)
 #define FIRE_FLAGS_OR(h, bits) ((void)__atomic_fetch_or(&((Owned*)(h))->flags, (uint8_t)(bits), __ATOMIC_RELAXED))
@@ -3875,12 +3875,12 @@ FIRE_FN bool eq(Value a, Value b) {
         default: return a.p == b.p;
     }
 }
-FIRE_FN bool recordEq(Value a, Value b);
-/* Value.OperatorEquals - the `==` of the language: numbers compare by value (`1 == 1.0`), compatible units are converted (`1m == 100cm`); two records by their
+FIRE_FN bool frozenEq(Value a, Value b);
+/* Value.OperatorEquals - the `==` of the language: numbers compare by value (`1 == 1.0`), compatible units are converted (`1m == 100cm`); two frozen objects by their
  * content (step 9). */
 FIRE_FN bool opEq(Value a, Value b) {
     if (a.kind == K_String && b.kind == K_String) return strEq(a, b);   /* (nothing below asks for two strings) */
-    if (a.kind == K_Class && b.kind == K_Class && recordEq(a, b)) return true;
+    if (a.kind == K_Class && b.kind == K_Class && frozenEq(a, b)) return true;
     if (FIRE_UNLIKELY(a.kind != b.kind) && (fire_codeOperand(a) || fire_codeOperand(b))) charOperands(&a, &b);   /* (`c == 97`: the code, like `1 == 1.0`) */
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word) && (isNumeric(a) || a.kind == K_Word) && (isNumeric(b) || b.kind == K_Word)) {
         /* a word and a number by value: an int taken as a word (`w == -1` for the largest word), a float by its value */
@@ -4286,7 +4286,7 @@ typedef struct FireSlot {
     uint32_t ownerClass;   /* (its number in the module, 0x80000000: a class of another module) */
     Value (*check)(Value x, Obj* o, const char* what);
 } FireSlot;
-/* `first`, `count`: the classes of the module; what a row does not describe (a property, a unit, a record) has functions instead of rows. */
+/* `first`, `count`: the classes of the module; what a row does not describe (a property, a unit, a frozen object) has functions instead of rows. */
 typedef struct FireFieldDesc {
     const char* name;
     const char* what;   /* (for the messages of the checks) */
@@ -4314,10 +4314,10 @@ typedef struct FireClassDesc {
 #endif
     uint32_t flags;   /* 1: `[NoCopy]` on the class or a base class - flat/copy refuse to duplicate it; 2: `Exception` or derived from it (its text, STACKTRACE.md);
                        * 4: derived from a class with `[RawList]` with a GetEnumerator, an operator[] or a [RawList] of its own - `foreach` asks its enumerator (foreachRawClass) */
-    /* a record (step 9, NULL: no record): `==` by content, the hash of a key by content, the check at the end of its construction (what it holds) */
-    bool (*recEq)(Value a, Value b);
-    int64_t (*recHash)(Value a);
-    bool (*recCheck)(Value a);
+    /* a frozen object (step 9, NULL: no frozen object): `==` by content, the hash of a key by content, the check at the end of its construction (what it holds) */
+    bool (*frzEq)(Value a, Value b);
+    int64_t (*frzHash)(Value a);
+    bool (*frzCheck)(Value a);
 } FireClassDesc;
 extern FIRE_RT_DATA const FireClassDesc* g_classDescs;
 extern FIRE_RT_DATA uint32_t g_classDescCount;
@@ -4469,58 +4469,58 @@ FIRE_FN Obj* asObj(Value v) {
 }
 /* (the class a message of the domain runs as: its private members too; 0xFFFFFFFF: no object - an array, a string) */
 FIRE_FN uint32_t selfClass(Value self) { return self.kind == K_Class ? asObj(self)->cls : 0xFFFFFFFFu; }
-/* ---- Records (docs/ROADMAP_TASKS.md step 9): unchangeable after their construction; `==` and the hash of a key by content (the VM: RecordValues) ---- */
-FIRE_FN const FireClassDesc* recordDesc(Value v) {
+/* ---- Frozen objects (docs/ROADMAP_TASKS.md step 9): unchangeable after their construction; `==` and the hash of a key by content (the VM: RecordValues) ---- */
+FIRE_FN const FireClassDesc* frozenDesc(Value v) {
     if (v.kind != K_Class || !leafAlive(v)) return NULL;
-    return g_classDescs[asObj(v)->cls].recEq ? &g_classDescs[asObj(v)->cls] : NULL;
+    return g_classDescs[asObj(v)->cls].frzEq ? &g_classDescs[asObj(v)->cls] : NULL;
 }
-FIRE_FN bool recordEq(Value a, Value b) {
-    const FireClassDesc* d = recordDesc(a);
-    if (!d || !recordDesc(b)) return false;
+FIRE_FN bool frozenEq(Value a, Value b) {
+    const FireClassDesc* d = frozenDesc(a);
+    if (!d || !frozenDesc(b)) return false;
     if (sameLeaf(a, b)) return true;
     if (asObj(a)->cls != asObj(b)->cls) return false;
-    return d->recEq(a, b);
+    return d->frzEq(a, b);
 }
-/* (a field of two records: records by their content, the rest as `==`) */
-FIRE_FN bool recFieldEq(Value a, Value b) { return (recordDesc(a) && recordDesc(b)) ? recordEq(a, b) : opEq(a, b); }
-FIRE_FN bool recInit(const Obj* o) {
-    RecInit* r;
-    for (r = g_recInit; r; r = r->next) if (r->o == o) return true;
+/* (a field of two frozen objects: frozen objects by their content, the rest as `==`) */
+FIRE_FN bool frzFieldEq(Value a, Value b) { return (frozenDesc(a) && frozenDesc(b)) ? frozenEq(a, b) : opEq(a, b); }
+FIRE_FN bool frzInit(const Obj* o) {
+    FrzInit* r;
+    for (r = g_frzInit; r; r = r->next) if (r->o == o) return true;
     return false;
 }
 FIRE_FN Value accessDenied(const char* text);
-FIRE_COLD FIRE_FN void recordWriteError(const Obj* o, const char* field) {
+FIRE_COLD FIRE_FN void frozenWriteError(const Obj* o, const char* field) {
     char text[400];
-    snprintf(text, sizeof text, "The record '%s' is unchangeable: its field '%s' is written only while it is constructed - a changed copy is 'copy r with { .%s = ... }'.",
+    snprintf(text, sizeof text, "'%s' is frozen: its field '%s' is written only while it is constructed - a changed copy is 'copy r with { .%s = ... }'.",
         g_classDescs[o->cls].name, field, field);
     accessDenied(text);
 }
-/* What a record may hold (checked at the end of its construction): numbers, texts, chars, bools, enums, undefined, records, lambdas without captures. */
-FIRE_FN bool recFieldOk(Value v);
-FIRE_COLD FIRE_FN bool recordFieldError(Value rec, const char* field, Value v) {
+/* What a frozen object may hold (checked at the end of its construction): numbers, texts, chars, bools, enums, undefined, frozen objects, lambdas without captures. */
+FIRE_FN bool frzFieldOk(Value v);
+FIRE_COLD FIRE_FN bool frozenFieldError(Value rec, const char* field, Value v) {
     char text[400], what[160];
     if (v.kind == K_Class) snprintf(what, sizeof what, "an object of the class '%s'", g_classDescs[asObj(v)->cls].name);
     else snprintf(what, sizeof what, "%s", v.kind == K_Array ? "an array" : v.kind == K_Buffer ? "a buffer" : "a lambda with captures");
-    snprintf(text, sizeof text, "The field '%s' of the record '%s' holds %s: a record holds only what does not change - numbers, texts, enums, records, lambdas without captures.",
+    snprintf(text, sizeof text, "The field '%s' of the frozen class '%s' holds %s: a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas without captures.",
         field, g_classDescs[asObj(rec)->cls].name, what);
     fireError("ArgumentException", text);
     return false;
 }
-/* The end of `copy x with { ... }` (step 9): what a record holds; `r with { ... }` without a word: r must be a record (an object of a class needs `copy`/`flat`). */
-FIRE_FN bool recordCheckV(Value v) {
-    const FireClassDesc* d = recordDesc(v);
-    return !d || d->recCheck(v);
+/* The end of `copy x with { ... }` (step 9): what a frozen object holds; `r with { ... }` without a word: r must be a frozen object (an object of a class needs `copy`/`flat`). */
+FIRE_FN bool frozenCheckV(Value v) {
+    const FireClassDesc* d = frozenDesc(v);
+    return !d || d->frzCheck(v);
 }
-FIRE_FN void recordRequire(Value v) {
-    if (v.kind == K_Class && leafAlive(v) && !recordDesc(v))
-        fireError("ArgumentException", "'with' without 'copy' or 'flat' is for records: write 'copy x with { ... }' (a deep copy) or 'flat x with { ... }'.");
+FIRE_FN void frozenRequire(Value v) {
+    if (v.kind == K_Class && leafAlive(v) && !frozenDesc(v))
+        fireError("ArgumentException", "'with' without 'copy' or 'flat' is for frozen objects: write 'copy x with { ... }' (a deep copy) or 'flat x with { ... }'.");
 }
-/* The end of a constructor of class `cls`: the check of the record, when it is the class of the object (not a base constructor that runs first). */
-FIRE_FN bool recordCtorEnd(Value self, uint32_t cls) {
+/* The end of a constructor of class `cls`: the check of the frozen object, when it is the class of the object (not a base constructor that runs first). */
+FIRE_FN bool frozenCtorEnd(Value self, uint32_t cls) {
     const FireClassDesc* d;
     if (g_unwind.active || self.kind != K_Class || !leafAlive(self) || asObj(self)->cls != cls) return true;
     d = &g_classDescs[cls];
-    return !d->recCheck || d->recCheck(self);
+    return !d->frzCheck || d->frzCheck(self);
 }
 /* The object of a value the generator proved to be one (an object of a known class). */
 FIRE_FN Obj* objAt(Value v) { return (Obj*)leafOf(v); }
@@ -4754,7 +4754,7 @@ FIRE_FN void originFree(Obj* o);   /* flags 4 (has `taking` copies) and 32 (is o
 #endif
 
 #ifdef FIRE_THREADS
-extern FIRE_RT_DATA fire_atomic32 g_lentCount;   /* (the lent records that live: see the lent records) */
+extern FIRE_RT_DATA fire_atomic32 g_lentCount;   /* (the lent frozen objects that live: see the lent frozen objects) */
 FIRE_FN bool lentRetire(Obj* o);
 #ifdef FIRE_NO_GIL
 extern FIRE_RT_DATA fire_atomic32 g_lentReaderN;   /* (the fire strands that announce epochs: every one, see "Global buffers") */
@@ -4787,8 +4787,8 @@ FIRE_FN void batchEnd(void) {
         Value* f = objFields(obj);
         uint32_t i;
 #ifdef FIRE_THREADS
-        /* (a lent record: dead from now on as well - its memory waits for the threads that may be reading it) */
-        if (FIRE_UNLIKELY(fire_atomic_load(&g_lentCount) != 0) && g_classDescs[obj->cls].recEq && lentRetire(obj)) { o = next; continue; }
+        /* (a lent frozen object: dead from now on as well - its memory waits for the threads that may be reading it) */
+        if (FIRE_UNLIKELY(fire_atomic_load(&g_lentCount) != 0) && g_classDescs[obj->cls].frzEq && lentRetire(obj)) { o = next; continue; }
 #endif
         for (i = 0; i < obj->nfields; i++) releaseQ(f[i]);
         slotRelease(&obj->h);   /* from now on a Value of this object is dead: using it is a DestroyedException */
@@ -5055,8 +5055,8 @@ FIRE_FN bool lentForeign(Value v);
 FIRE_FN Owned* ownedOf(Value v) {
 #ifdef FIRE_THREADS
     if (v.kind == K_Class) {
-        /* (a record lent to this strand is its owner's: nothing here moves it - not even while it has no owner for a moment, on its way out of a call
-         * of the owner or while the owner destroys it. The count first, then the generation: a count without the record says that it is dead - lentRetire) */
+        /* (a frozen object lent to this strand is its owner's: nothing here moves it - not even while it has no owner for a moment, on its way out of a call
+         * of the owner or while the owner destroys it. The count first, then the generation: a count without the frozen object says that it is dead - lentRetire) */
         bool lent = fire_atomic_loadAcquire(&g_lentCount) != 0;
         if (!leafAlive(v)) return NULL;
         if (FIRE_UNLIKELY(lent) && lentForeign(v)) return NULL;
@@ -5233,7 +5233,7 @@ FIRE_FN Value strCross(Value v) {
 FIRE_FN void strCrossAt(Value* p) {
 #ifdef FIRE_STR_CROSS
     Value n;
-    if (p->kind == K_String && (refOf(*p)->type & R_SHARED)) return;   /* (counted atomically already: a string of the globals, of a lent record) */
+    if (p->kind == K_String && (refOf(*p)->type & R_SHARED)) return;   /* (counted atomically already: a string of the globals, of a lent frozen object) */
     n = strCross(*p);
     if (n.p != p->p) { retain(n); release(*p); *p = n; }
 #else
@@ -7963,7 +7963,7 @@ FIRE_FN int64_t keyHash(Value x) {
         case K_Undefined: return 0;
         case K_Word: return (int64_t)fire_mixHash((uint64_t)x.w);   /* (like an int with the same bits: `==` takes them as equal) */
         case K_Char: case K_Bool: return (int64_t)fire_mixHash((uint64_t)x.i ^ ((uint64_t)x.kind << 56));
-        case K_Class: if (recordDesc(x)) return recordDesc(x)->recHash(x);   /* (a record: by its content) */
+        case K_Class: if (frozenDesc(x)) return frozenDesc(x)->frzHash(x);   /* (a frozen object: by its content) */
             /* fall through */
         case K_Array: case K_Buffer: return (int64_t)fire_mixHash((uint64_t)leafKey(x));
         case K_PtrObj: return (int64_t)fire_mixHash((x.w >> 20) ^ ((uint64_t)x.unit << 32));
@@ -13506,7 +13506,7 @@ FIRE_FN bool takeAlive(Value v) {
     if ((v.kind == K_Class || v.kind == K_Array || v.kind == K_Buffer) && !leafAlive(v)) { destroyedError(v); return false; }
 #ifdef FIRE_THREADS
     if (FIRE_UNLIKELY(!lentTakeOk(v))) {
-        accessDenied("A lent record belongs to the thread that sent it: 'take' is for its owner - 'copy r' makes one of your own.");
+        accessDenied("A lent frozen object belongs to the thread that sent it: 'take' is for its owner - 'copy r' makes one of your own.");
         return false;
     }
 #endif
@@ -13927,10 +13927,10 @@ FIRE_COLD FIRE_FN bool ownValueType(int method, Value self, int argc, bool isTry
 }
 
 /* `x.TakeLocal()`, `x.TakeUpwards()`, `x.TakeGlobal()`, `x.TakeTo(obj)` on an object, an array or a buffer (SPEC 2.2). */
-/* (`Take...` of a value that is no longer this strand's to move: a destroyed one - the DestroyedException -, a record lent to it - access denied) */
+/* (`Take...` of a value that is no longer this strand's to move: a destroyed one - the DestroyedException -, a frozen object lent to it - access denied) */
 FIRE_COLD FIRE_FN void ownGoneError(Value self) {
     if ((self.kind == K_Class || self.kind == K_Array || self.kind == K_Buffer) && leafAlive(self))
-        accessDenied("A lent record belongs to the thread that sent it: 'Take...' is for its owner - 'copy r' makes one of your own.");
+        accessDenied("A lent frozen object belongs to the thread that sent it: 'Take...' is for its owner - 'copy r' makes one of your own.");
     else ownDestroyedError(self.kind == K_Class ? "object" : self.kind == K_Array ? "array" : self.kind == K_Buffer ? "buffer" : "lambda");
 }
 FIRE_FN void ownMethod(int method, Value self, Value arg, OwnList* here) {
@@ -14932,16 +14932,16 @@ FIRE_FN void ptrVecPush(PtrVec* v, void* p) {
     v->items[v->count++] = p;
 }
 
-/* ---- Lent records (docs/ROADMAP_TASKS.md step 9): `ch.Send(r)` of a record without a word lends it - its owner keeps it, the receivers read it in their
- * threads (nobody can change it). g_lentOwner: the lent records that live, each with its owner's strand (FIRE_LENT_STRAND) - only the owner
+/* ---- Lent frozen objects (docs/ROADMAP_TASKS.md step 9): `ch.Send(r)` of a frozen object without a word lends it - its owner keeps it, the receivers read it in their
+ * threads (nobody can change it). g_lentOwner: the lent frozen objects that live, each with its owner's strand (FIRE_LENT_STRAND) - only the owner
  * moves one (`take`); NULL: handed on (the readers' references are dead). When the owner destroys one, its next use anywhere is the DestroyedException; a
- * read that is under way in another thread ends first. Without the GIL that needs the epochs: the memory of a destroyed lent record (a grave) goes only
- * when every strand that reads lent records (a LentReader: it joined when it received one) has passed a safe point or waits since. A read is a check of
+ * read that is under way in another thread ends first. Without the GIL that needs the epochs: the memory of a destroyed lent frozen object (a grave) goes only
+ * when every strand that reads lent frozen objects (a LentReader: it joined when it received one) has passed a safe point or waits since. A read is a check of
  * the generation and the access right after it - no safe point between them - and a reader announces the epoch at its safe points. */
 extern FIRE_RT_DATA fire_mutex g_lentM;
 extern FIRE_RT_DATA PtrMap g_lentOwner;
-/* What has to happen when the lending of a record ends - it dies or its owner moves it: a text goes into a channel (a Net.Channel tells the other side;
- * `__chan_watch`). g_lentWatch: record -> its LentWatch list (under g_lentM). */
+/* What has to happen when the lending of a frozen object ends - it dies or its owner moves it: a text goes into a channel (a Net.Channel tells the other side;
+ * `__chan_watch`). g_lentWatch: frozen object -> its LentWatch list (under g_lentM). */
 typedef struct LentWatch { void* node; Value text; struct LentWatch* next; } LentWatch;
 extern FIRE_RT_DATA PtrMap g_lentWatch;
 FIRE_FN void lentWatchFire(LentWatch* w);
@@ -14958,7 +14958,7 @@ FIRE_FN void lentWatchFire(LentWatch* w);
 #define lentAddSC(a, x) fire_atomic_addAcqRel(a, (uint32_t)(x))
 #endif
 typedef struct LentReader { fire_atomic32 seen; struct LentReader* next; } LentReader;   /* seen: the epoch it announced last, 0 while it waits */
-/* (a grave: a lent record, or a buffer - see "Global buffers" at bufRetire) */
+/* (a grave: a lent frozen object, or a buffer - see "Global buffers" at bufRetire) */
 typedef struct LentGrave { Owned* o; uint32_t epoch; struct LentGrave* next; } LentGrave;
 extern FIRE_RT_DATA fire_atomic32 g_lentEpoch, g_lentGraveN, g_lentReaderN;
 extern FIRE_RT_DATA LentReader* g_lentReaders;
@@ -15008,7 +15008,7 @@ FIRE_FN void lentReclaim(bool all) {
     fire_mutex_unlock(&g_lentM);
     while (free_) { LentGrave* next = free_->next; lentFree(free_->o); free(free_); free_ = next; }
 }
-/* A reader at a safe point (and when it joins, and after a wait): from now on it sees every record destroyed before - it holds none of the older ones.
+/* A reader at a safe point (and when it joins, and after a wait): from now on it sees every frozen object destroyed before - it holds none of the older ones.
  * Not while a native of a package that got something of the shared domain runs below (g_natDom: a callback of it, a wait in it): the native may still
  * hold the address of a buffer of the domain - its memory has to wait for the native. */
 FIRE_FN void lentAnnounce(void) {
@@ -15025,7 +15025,7 @@ FIRE_FN void lentAnnounce(void) {
 FIRE_FN void lentQuiet(void) { if (!g_natDom) lentStoreSC(&g_lentRd->seen, 0); }
 #define FIRE_LENT_SAFE() do { if (FIRE_UNLIKELY(g_lentRd != NULL)) lentAnnounce(); } while (0)
 #define FIRE_LENT_QUIET() do { if (FIRE_UNLIKELY(g_lentRd != NULL)) lentQuiet(); } while (0)
-/* This strand reads lent records from now on (before it looks at the first one). */
+/* This strand reads lent frozen objects from now on (before it looks at the first one). */
 FIRE_FN void lentJoin(void) {
     LentReader* r;
     if (g_lentRd) return;
@@ -15060,7 +15060,7 @@ FIRE_FN void lentLeave(void) {}
 #endif
 /* (who a strand is: the address of a variable of its state - its own for every strand, a task too) */
 #define FIRE_LENT_STRAND() ((void*)&g_unwind)
-/* Is this a lent record (the map: under g_lentM)? */
+/* Is this a lent frozen object (the map: under g_lentM)? */
 FIRE_FN bool lentIs(Value v) {
     bool lent;
     if (!fire_atomic_load(&g_lentCount) || v.kind != K_Class || !leafAlive(v)) return false;
@@ -15069,7 +15069,7 @@ FIRE_FN bool lentIs(Value v) {
     fire_mutex_unlock(&g_lentM);
     return lent;
 }
-/* `ch.Send(r)` of a record without a word: r and the records it holds are lent - its strings and lambdas are counted atomically from now on (other
+/* `ch.Send(r)` of a frozen object without a word: r and the frozen objects it holds are lent - its strings and lambdas are counted atomically from now on (other
  * threads count them too). The owner is this strand, unless one lent it before. */
 FIRE_FN void lentMarkObj(Obj* o) {
     Value* f = objFields(o);
@@ -15083,7 +15083,7 @@ FIRE_FN void lentMarkObj(Obj* o) {
 #ifdef FIRE_STR_CROSS
         if (isRef(x) && refOf(x)->rc != IMMORTAL && !(refOf(x)->type & R_SHARED)) refShareSlow(refOf(x));
 #endif
-        if (x.kind == K_Class && leafAlive(x) && g_classDescs[asObj(x)->cls].recEq) lentMarkObj(asObj(x));
+        if (x.kind == K_Class && leafAlive(x) && g_classDescs[asObj(x)->cls].frzEq) lentMarkObj(asObj(x));
     }
 }
 FIRE_FN void lentMark(Value v) {
@@ -15091,11 +15091,11 @@ FIRE_FN void lentMark(Value v) {
     lentMarkObj(asObj(v));
     fire_mutex_unlock(&g_lentM);
 }
-/* A record lent to this strand by another one (the owner's ownership: ownedOf). */
+/* A frozen object lent to this strand by another one (the owner's ownership: ownedOf). */
 FIRE_FN bool lentForeign(Value v) {
     void** owner;
     bool foreign;
-    if (!g_classDescs[asObj(v)->cls].recEq) return false;
+    if (!g_classDescs[asObj(v)->cls].frzEq) return false;
     fire_mutex_lock(&g_lentM);
     owner = ptrMapFind(&g_lentOwner, asObj(v));
     /* (no longer in the map and destroyed: its owner retired it since this strand looked at its generation) */
@@ -15103,11 +15103,11 @@ FIRE_FN bool lentForeign(Value v) {
     fire_mutex_unlock(&g_lentM);
     return foreign;
 }
-/* `take r` of a lent record: only its owner (anyone once it was handed on). */
+/* `take r` of a lent frozen object: only its owner (anyone once it was handed on). */
 FIRE_FN bool lentTakeOk(Value v) {
     void** owner;
     bool ok = true;
-    if (!fire_atomic_load(&g_lentCount) || v.kind != K_Class || !leafAlive(v) || !g_classDescs[asObj(v)->cls].recEq) return true;
+    if (!fire_atomic_load(&g_lentCount) || v.kind != K_Class || !leafAlive(v) || !g_classDescs[asObj(v)->cls].frzEq) return true;
     fire_mutex_lock(&g_lentM);
     owner = ptrMapFind(&g_lentOwner, asObj(v));
     if (owner ? *owner && *owner != FIRE_LENT_STRAND() : (FIRE_FLAGS_READ(&asObj(v)->h) & 1) != 0) ok = false;   /* (see lentForeign) */
@@ -15133,7 +15133,7 @@ FIRE_FN void lentHandedOn(Owned* const* parts, uint32_t count) {
     fire_mutex_unlock(&g_lentM);
     while (fired) { LentWatch* next = fired->next; lentWatchFire(fired); fired = next; }
 }
-/* The end of a lent record's batch (batchEnd): false when it is not lent (it is freed as usual). Without the GIL: dead now, freed when no reader can be
+/* The end of a lent frozen object's batch (batchEnd): false when it is not lent (it is freed as usual). Without the GIL: dead now, freed when no reader can be
  * looking at it any more; with the GIL nobody reads it while this runs - freed right away. */
 FIRE_FN bool lentRetire(Obj* o) {
     void** watch;
@@ -15177,7 +15177,7 @@ FIRE_FN bool lentRetire(Obj* o) {
  * (leafAlive), the bounds and the byte(s) right after it, with no safe point in between (the generated code, arrayGet/arraySet, ptrRead/ptrWrite, the
  * copies). The elements are not protected - a race gives old or mixed bytes, as in C - but the memory is: when such a buffer is destroyed (`delete`,
  * a reassignment that destroys the old value, the end of its owner) while fire threads run, it is dead at once for everybody (the generation: the next
- * access anywhere is the DestroyedException), but its memory is a grave of the epochs of the lent records - freed when every fire strand (they are all
+ * access anywhere is the DestroyedException), but its memory is a grave of the epochs of the lent frozen objects - freed when every fire strand (they are all
  * readers, lentJoin in threadRecBegin) has passed a safe point or waits since. What holds the address of the bytes longer than one access is covered too:
  *   - a native of a package that gets a buffer of the domain runs with the read side of the lock (fire_natArg: the flag) - the main program, which
  *     destroys, holds the write side meanwhile; a callback or a wait in the native does not announce an epoch (g_natDom), so the memory waits for it;
@@ -15192,7 +15192,7 @@ FIRE_FN bool bufRetire(Owned* o) {
     LentGrave* g;
     uint32_t n;
     if (!fire_atomic_loadAcquire(&g_lentReaderN)) return false;   /* (no fire strand runs: nobody can be in an access) */
-    if (g_isThread && !(o->flags & 64) && !fire_atomic_loadAcquire(&g_lentCount)) return false;   /* (64: F_SHARED. A thread's own buffer is no other thread's - but a lent record may hold one) */
+    if (g_isThread && !(o->flags & 64) && !fire_atomic_loadAcquire(&g_lentCount)) return false;   /* (64: F_SHARED. A thread's own buffer is no other thread's - but a lent frozen object may hold one) */
     g = (LentGrave*)fire_malloc(sizeof(LentGrave));
     if (!g) allocFailed();
 #ifdef FIRE_SLOTS
@@ -18198,7 +18198,7 @@ FIRE_FN void awaitItemMain(void* p) {
     g_attnMask = ATTN_ALL | ATTN_PEER | ATTN_DOM;
     g_tick = 4096;
     threadRecBegin();
-    if (fire_atomic_loadAcquire(&g_lentCount)) lentJoin();   /* (the caller may lend it a record that was lent to it) */
+    if (fire_atomic_loadAcquire(&g_lentCount)) lentJoin();   /* (the caller may lend it a frozen object that was lent to it) */
     g_globalOwn = &it->global;
     g_token = it->token;
     args[0] = it->res1; args[1] = it->fails1; args[2] = Int((int64_t)0);
@@ -18910,7 +18910,7 @@ FIRE_FN Value fire_lambdaHandover(Value v, OwnList* temps) {
  * thread" (destroyedError, handedOverRef), as in the VM (Runtime.ObjectHandover.MoveAll). An original with `taking` copies counts as gone for their `sync`. */
 FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* travel, bool retire);
 FIRE_FN void handOverAll(const Value* vs, Value* out, uint32_t n, OwnList* travel) { handOverAllEx(vs, out, n, travel, true); }
-/* (retire false: the parts keep their identity - a record that moves: nobody can change it, so the other references stay valid; step 9) */
+/* (retire false: the parts keep their identity - a frozen object that moves: nobody can change it, so the other references stay valid; step 9) */
 FIRE_FN void handOverAllEx(const Value* vs, Value* out, uint32_t n, OwnList* travel, bool retire) {
     CopyMap seen = {0};
     Owned** parts = NULL;
@@ -19297,14 +19297,14 @@ FIRE_FN void lentWatchFire(LentWatch* w) {
     fire_chan_release(h);
     free(w);
 }
-/* `__chan_watch(v, node, text)` (Net.Channel; the VM: ChannelWatch): 0 - v is a value; 1 - a living record, lent from now on: when the lending ends (it
+/* `__chan_watch(v, node, text)` (Net.Channel; the VM: ChannelWatch): 0 - v is a value; 1 - a living frozen object, lent from now on: when the lending ends (it
  * dies, its owner moves it) `text` goes into the channel; 2 - another object, an array, a buffer, a lambda or something destroyed. */
 FIRE_FN Value fire_chan_watch(Value v, Value h, Value text) {
     ChanNode* n = chanOf(h);
     LentWatch* w;
     void** have;
     if (v.kind != K_Class && v.kind != K_Array && v.kind != K_Buffer && v.kind != K_Lambda) return Int(0);
-    if (v.kind != K_Class || !leafAlive(v) || !recordDesc(v) || !n) return Int(2);
+    if (v.kind != K_Class || !leafAlive(v) || !frozenDesc(v) || !n) return Int(2);
     lentMark(v);
     w = (LentWatch*)fire_malloc(sizeof(LentWatch));
     if (!w) allocFailed();
@@ -19350,7 +19350,7 @@ FIRE_FN bool chanWait(ChanNode* n, bool (*pred)(void*), int64_t deadline) {
     return false;
 }
 /* `ch.Send(v)`: waits while it is full; false when it is closed (nothing moved). An object, array, buffer or lambda goes only when the call owns it (`owned`:
- * fresh, copied, taken) - it moves to the channel like `handover` (a record keeps its identity); a record without a word is lent (lentMark: its owner keeps
+ * fresh, copied, taken) - it moves to the channel like `handover` (a frozen object keeps its identity); a frozen object without a word is lent (lentMark: its owner keeps
  * it); a string goes as a copy for another thread. */
 FIRE_FN Value fire_chan_send(Value h, Value v, Value owned, OwnList* list) {
     ChanNode* n = chanOf(h);
@@ -19360,7 +19360,7 @@ FIRE_FN Value fire_chan_send(Value h, Value v, Value owned, OwnList* list) {
     if (!n || fire_atomic_loadAcquire(&n->closed)) return Bool(false);
     o = ownedOf(v);
     if (o && (v.kind == K_Lambda || leafAlive(v)) && !(o->okind == O_Object && (o->flags & 8))) {
-        if (!(owned.kind == K_Bool && owned.i) && v.kind == K_Class && recordDesc(v)) lentMark(v);   /* (a record without a word: lent) */
+        if (!(owned.kind == K_Bool && owned.i) && v.kind == K_Class && frozenDesc(v)) lentMark(v);   /* (a frozen object without a word: lent) */
         else {
             if (!(owned.kind == K_Bool && owned.i))
                 return fireError("ArgumentException", "Channel.Send: an object goes into a channel only with a word - 'copy x' (a copy) or 'take x' (moved) - or fresh ('new', the result of a call).");
@@ -19373,9 +19373,9 @@ FIRE_FN Value fire_chan_send(Value h, Value v, Value owned, OwnList* list) {
     if (fire_atomic_loadAcquire(&n->closed) || n->n >= n->cap) { fire_mutex_unlock(&n->m); return Bool(false); }
     if (moves) {
         Value out = v;
-        bool record = v.kind == K_Class && recordDesc(v) != NULL;
+        bool frozen = v.kind == K_Class && frozenDesc(v) != NULL;
         if (v.kind == K_Lambda) { if (o->owner) ownUnlink(o); ownLink(&n->hold, o); retain(v); replyCrossTree(o); }   /* (its strings as copies) */
-        else handOverAllEx(&v, &out, 1, &n->hold, !record || lentIs(v));   /* (a lent record that moves: the readers' references end) */
+        else handOverAllEx(&v, &out, 1, &n->hold, !frozen || lentIs(v));   /* (a lent frozen object that moves: the readers' references end) */
         v = out;
     } else if (v.kind == K_String) { v = strCross(v); retain(v); }
     else if (isRef(v)) retain(v);
@@ -21537,16 +21537,16 @@ FIRE_FN Obj* objAtP(const Value* v) { return objAt(*v); }
 #define FIRE_ADOPTP_(pv, list) ((FIRE_OWNKIND((pv)->kind) || isRef(*(pv))) ? adopt(*(pv), list) : (void)0)
 FIRE_ALWAYS_INLINE FIRE_FN void adoptP(const Value* v, OwnList* list) { FIRE_ADOPTP_(v, list); }
 FIRE_FN void ctorEndP(const Value* o) { ctorEnd(*o); }
-FIRE_FN bool recFieldOk(Value v) {
+FIRE_FN bool frzFieldOk(Value v) {
     switch (v.kind) {
-        case K_Class: return !leafAlive(v) || recordDesc(v) != NULL;
+        case K_Class: return !leafAlive(v) || frozenDesc(v) != NULL;
         case K_Array: case K_Buffer: return false;
         case K_Lambda: return lamOf(v)->ncaps == 0;
         default: return true;
     }
 }
-/* (the hash of a field of a record: a record by its content) */
-FIRE_FN int64_t recFieldHash(Value v) { return keyHash(v); }
+/* (the hash of a field of a frozen object: a frozen object by its content) */
+FIRE_FN int64_t frzFieldHash(Value v) { return keyHash(v); }
 /* (first the list: what it does not hold cannot leave it) */
 #define FIRE_HOISTFROMP_(pv, from, to) ((from)->head && FIRE_OWNKIND((pv)->kind) ? hoistFrom(*(pv), from, to) : (void)0)
 FIRE_ALWAYS_INLINE FIRE_FN void hoistFromP(const Value* v, OwnList* from, OwnList* to) { FIRE_HOISTFROMP_(v, from, to); }

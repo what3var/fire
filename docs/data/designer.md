@@ -1,7 +1,7 @@
 # Data models (`.fdata`)
 
 A data model is a file of the project: `Shop.fdata`, JSON that reads well in a diff. forge turns it into fire code at build time - the classes of its
-entities with the attributes of the [mapping](README.md#mapping-objects-and-tables), its enums and records, `Shop.Model` and `Shop.Context`. A project
+entities with the attributes of the [mapping](README.md#mapping-objects-and-tables), its enums and frozen classes, `Shop.Model` and `Shop.Context`. A project
 compiles every `.fdata` in its folders (like `.fxml` and `.biscuit`); a program of single files takes it with `#include "Shop.fdata"`;
 `forge fdata Shop.fdata [-o file]` writes the generated code to look at it. The generated code is not edited: a class of the program can derive from
 an entity, helpers go elsewhere. The designer of spark edits the same file (the diagram is part of it).
@@ -43,8 +43,8 @@ an entity, helpers go elsewhere. The designer of spark edits the same file (the 
 | `naming.tables` | the table of an entity without `table`: `name` (the entity's name, the default), `plural` (`Customers`), `snake` (`order_line`), `snake_plural` (`order_lines`) |
 | `naming.columns` | `field` (the field's name, the default) or `snake` (`fullName` in the column `full_name` - a `[Column]` where they differ) |
 | `enums` | `name`, `values`, `comment` - an enum, stored by the name of its value |
-| `types` | records stored as JSON in a column (`"json": true` on the field): `name`, `fields`; the record gets a constructor with all fields |
-| `entities` | `name`, `table`, `comment`, `record` (true: a record, not a class), `set` (the name of its query in the Context; default: the plural of the name), `view` (the query of a view: the entity is a view, it needs no key), `checks` (conditions of the table), `fields` |
+| `types` | frozen classes, stored as JSON in a column (`"json": true` on the field): `name`, `fields`; the class gets a constructor with all fields |
+| `entities` | `name`, `table`, `comment`, `frozen` (true: the objects never change; files from before say `record`), `set` (the name of its query in the Context; default: the plural of the name), `view` (the query of a view: the entity is a view, it needs no key), `checks` (conditions of the table), `fields` |
 | a field | `name`, `type` (`int`, `float`, `bool`, `string`, `char`, `bytes`, `DateTime`, an enum or a type of the model), `key`, `generated` (false: `[Key "manual"]` - an int key the program gives), `required`, `length`, `unique`, `index`, `version`, `json`, `column`, `check` (a condition of the column), `dbType` (the type in the database: `"jsonb"`, or per database `{ "postgres": "jsonb", "mysql": "JSON", "*": "TEXT" }`), `comment` |
 | `relations` | `one-to-one`: `from` has one `to`; the foreign key `foreignKey` (default `personId`) is a unique field of `to`, `navigation` the object in `from` (`[HasOne]`), `inverse` the object in `to` (`[BelongsTo]`). `one-to-many`: `from` has many `to`; the foreign key `foreignKey` (default `customerId`) is a field of `to` (added with an index when the entity has none), `navigation` the list in `from` (`[HasMany]`), `inverse` the object in `to` (`[BelongsTo]`) - one of them at least. `many-to-many`: `navigation` the list in `from`, `inverse` the list in `to` (both `[ManyToMany]`), `joinTable` (default `purchase_category`), `fromColumn`, `toColumn` (default `purchaseId`, `categoryId`) |
 | `diagrams` | the diagrams of the designer (spark) and the places of their boxes - the first (`Main`) shows every box, the others the boxes they name; forge does not read it |
@@ -58,7 +58,7 @@ declared twice, two entities with the same table, an entity without a key, a rel
 ```fire outline
 namespace Shop {
     enum Level { Low, Mid, High }
-    record Address { public string city; public string zipCode; construct(string city, string zipCode) { ... } }
+    frozen Address { public string city; public string zipCode; construct(string city, string zipCode) { ... } }
     [Table "customers"]
     class Customer : Data.Entity {          // (a class writes itself: c.Save(db), c.Delete(db), c.Reload(db))
         [Key] public int id
@@ -109,7 +109,7 @@ spark opens a `.fdata` in the designer (File > New > Data Model makes one). The 
 - **The toolbox** above: `+ Entity` (with a key `id`), `+ Enum`, `+ Type`; `1 : 1`, `1 : n` and `n : m` - click the button, then the two entities (the
   first is `from`: the "one" of one-to-many, the owner of one-to-one). The relation gets the names the generator would choose (`purchases` and `customer`); renaming an
   entity renames them along, names of one's own stay.
-- **The properties** on the right: of the model (namespace, naming), of an entity (name, table, the query of the Context, comment, record) with its
+- **The properties** on the right: of the model (namespace, naming), of an entity (name, table, the query of the Context, comment, frozen) with its
   fields as a grid (name, type - the enums and types of the model among them -, key, required, length, unique, index; up, down, delete; below the
   rest of the selected field: column, comment, generated key, version, JSON), of an enum (its values, one per line), of a type, of a relation
   (kind, the two entities, navigation, inverse, foreign key or join table and its columns).

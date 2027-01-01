@@ -94,7 +94,7 @@ try {
 - A parameter `int a[]` types what it receives like a variable (in place: the caller's array becomes typed; an element that does not fit is the
   exception). Copies (`copy`, `flat`, [`taking`](15-threads-and-actors.md)) of a typed array are typed.
 - `int m[3][4]` types the inner arrays. `var`, `any` and pointers declare no element type: such an array takes any value. Classes, interfaces,
-  records, strings, enums and lambdas type it too (below).
+  frozen objects, strings, enums and lambdas type it too (below).
 - **A declaration with a size makes the array** - a local or global where it is declared, a field together with its object
   (`class Box { int data[3] }`: `new Box().data.length` is 3). Without a size (`int arr[]`) the variable or field stays `undefined` until an array is assigned.
 - Natively a typed array is **packed**: one C number per element (`int8_t` for `int[8]`, `float` for `float[32]`, one byte for `bool`) instead of a
@@ -160,7 +160,7 @@ print(ops[1](6, 7))                 // 42
 - Neither direction (a `Dog` array where `Animal a[]` is declared, an `Animal` array where `Dog d[]` is) nor an array of an unrelated class goes in
   (`An array of Dog cannot be stored where an array of Cat is declared.`) - by the type checker where it knows both types (`TC001`), at run time in
   any case. To change the element type, copy: `copy!Animal[] dogs` ([typed copies](13-ownership.md#typed-copies-copyt-flatt-copyt)).
-- `new Dog[n]` (a class, an interface, a record, `string`, an enum) **is** an array of Dog from the start, also where no declaration says so:
+- `new Dog[n]` (a class, an interface, `string`, an enum) **is** an array of Dog from the start, also where no declaration says so:
   `any d = new Dog[2]`, `var x = new Dog[2]`, an argument. `Cat c[] = d` and `Animal a[] = d` are the `ArgumentException` above. A literal (`[a, b]`) has no element type of its own: it takes it from the declaration that
   stores it (`int[8] small[] = [300, 2]`, `float:m lens[] = [1m, 2m]`). An array that has an element type - `new int[n]`, or the array of a declared variable - **keeps it for life**: a declaration never
   retypes it (`int` stays `int` and `int[8]` stays `int[8]`). `new int[n]` is an array of int from the start, wherever it goes (`any a = new int[3]`, an argument, a return value): `a[0] = "x"` is the

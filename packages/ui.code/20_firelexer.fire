@@ -12,7 +12,7 @@ namespace UI.Code {
             var words = ["var", "func", "class", "construct", "destruct", "return", "if", "else", "while", "do", "for", "foreach", "in", "on", "new", "base", "this",
                 "try", "catch", "finally", "throw", "extern", "unsafe", "interface", "readonly", "override", "static", "public", "private", "protected", "namespace",
                 "enum", "with", "extends", "switch", "case", "default", "break", "continue", "fire", "taking", "handover", "operator", "sync", "flat", "copy", "take",
-                "replace", "leave", "terminate", "actor", "process", "and", "or", "is", "of", "from", "under", "alive", "temporary", "local", "where", "get", "set", "delete", "probe", "silence",
+                "replace", "leave", "terminate", "actor", "process", "and", "or", "is", "of", "from", "under", "alive", "temporary", "local", "where", "frozen", "get", "set", "delete", "probe", "silence",
                 "trust", "inline", "global", "changed", "changing", "coerce"]
             foreach (w in words) { this.keywords.Add(w) }
             var typeWords = ["bool", "int", "float", "char", "string", "byte", "word", "any", "lambda", "defined", "void"]
@@ -123,15 +123,16 @@ namespace UI.Code {
                 return nextIsWord && b < start - 1 && (UI.Code.FireLexer.IsLetter(before) || UI.Code.FireLexer.IsDigit(before) || before == 41 || before == 93 || before == 34 || before == 39)
             }
             if (name == "where") { return nextIsWord && (before == 62 || before == 41) }
+            if (name == "frozen") { return nextIsWord }
             var word = UI.Code.FireLexer.WordBefore(line, start)
             if (name == "from") { return word == "is" || word == "coerce" }
             return word == "is"
         }
 
-        static bool IsContextWord(string name) { return name == "is" || name == "of" || name == "from" || name == "under" || name == "alive" || name == "temporary" || name == "local" || name == "where" }
+        static bool IsContextWord(string name) { return name == "is" || name == "of" || name == "from" || name == "under" || name == "alive" || name == "temporary" || name == "local" || name == "where" || name == "frozen" }
 
         // ---- the names of classes, interfaces and enums ----
-        // The lexer knows no declarations; it takes a name for one where only a type can stand: behind `class`, `interface`, `enum`, `new`, `is of`, in the bases
+        // The lexer knows no declarations; it takes a name for one where only a type can stand: behind `class`, `frozen`, `interface`, `enum`, `new`, `is of`, in the bases
         // of a class, in type arguments, before another name (`Box b`, `public List<Box> Make(`), in a cast - and in an expression the capitals in front of a
         // member (`Math.Round`, `UI.Theme.Mix`, `Backdrop.Mica`). Of a name with its namespace the last part counts (`UI.Code.Palette`).
 
@@ -199,7 +200,7 @@ namespace UI.Code {
                 if (word == "" || word == "out" || word == "in" || word == "defined" || word == "undefined" || word == "generic") { this.typeAt = last }
                 return
             }
-            var isType = this.head == 2 || word == "class" || word == "interface" || word == "enum" || word == "new" || word == "of" || word == "extends" || word == "generic"
+            var isType = this.head == 2 || word == "class" || word == "frozen" || word == "interface" || word == "enum" || word == "new" || word == "of" || word == "extends" || word == "generic"
             defined int p = end
             var list = UI.Code.FireLexer.ListEnd(line, end)
             if (list > 0) {
@@ -357,7 +358,9 @@ namespace UI.Code {
                     if (UI.Code.FireLexer.IsContextWord(name) && !UI.Code.FireLexer.IsContextWordHere(line, i, w, name)) { spans.Add(i, w - i, 8) }
                     else if (this.keywords.Contains(name) || (name == "out" && UI.Code.FireLexer.IsVariance(line, i, w))) {
                         spans.Add(i, w - i, 1)
-                        if (name == "class" || name == "interface" || name == "where") { this.head = 1 }
+                        // (`frozen Point : Base {` is a head, `frozen float:m xs[]` none)
+                        var upper = name == "frozen" ? UI.Code.FireLexer.At(line, UI.Code.FireLexer.SkipSpace(line, w)) : 0
+                        if (name == "class" || name == "interface" || name == "where" || (upper >= 65 && upper <= 90)) { this.head = 1 }
                     }
                     else if (this.types.Contains(name) || (name == "generic" && UI.Code.FireLexer.IsGenericForm(line, w))) {
                         spans.Add(i, w - i, 2)

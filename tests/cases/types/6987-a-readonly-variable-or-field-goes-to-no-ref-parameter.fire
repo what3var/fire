@@ -17,7 +17,7 @@ class C {
     }
 }
 class D : C { construct() { U.Take(this.Fixed) } }
-record P { public int X; construct(int x) { this.X = x } }
+frozen P { public int X; construct(int x) { this.X = x } }
 readonly int g = 1
 var c = new C()
 var p = new P(1)

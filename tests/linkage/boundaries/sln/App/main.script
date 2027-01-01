@@ -1,6 +1,6 @@
 #import "Reader"
 #import "reflection"
-record Pt {
+frozen Pt {
     public int X
     public int Y
 }

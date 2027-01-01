@@ -431,8 +431,8 @@ static FcList* NewCases(FgGen* g, const FcRtClass* rc, const FgClassInfo* info) 
             {
                 const char* make = NewObjectCall(g, info, "list");
                 const char* fn = GetFunc(g, ctor, FK_Ctor, 0)->name;
-                fcListAdd(g->c, byArgc, (void*)fcFmt(g->c, "            case %d: { %sValue o = %s; %s%s%s(o%s%s); %sctorEnd(o); return o; }", argc, guard, make, pre, RecInitEnter(info), fn,
-                    fcBufDone(g->c, &items), defaults, RecInitLeave(info)));
+                fcListAdd(g->c, byArgc, (void*)fcFmt(g->c, "            case %d: { %sValue o = %s; %s%s%s(o%s%s); %sctorEnd(o); return o; }", argc, guard, make, pre, FrzInitEnter(info), fn,
+                    fcBufDone(g->c, &items), defaults, FrzInitLeave(info)));
             }
         }
     }

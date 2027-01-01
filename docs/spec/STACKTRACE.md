@@ -56,10 +56,10 @@ try {
 |---|---|
 | `e.StackTrace` | der Trace als Text, ohne Kopfzeile und ohne letzten Zeilenumbruch; `""`, wenn die Ausnahme nie geworfen wurde oder das Programm keine Traces hat |
 | `e.Frames` | dieselben Frames als `StackFrame[]`; sonst `[]` |
-| `StackFrame` | ein `record` der Prelude: `function`, `file` (der Name aus dem Trace, kein voller Pfad; `""` für die Prelude), `line` (0: unbekannt) |
+| `StackFrame` | eine `frozen`-Klasse der Prelude: `function`, `file` (der Name aus dem Trace, kein voller Pfad; `""` für die Prelude), `line` (0: unbekannt) |
 | `e.ToString()`, `print(e)` | `Klasse: Text`, ohne Trace - eine Ausgabe, die ein Test vergleicht, soll sich nicht mit der Zeile ändern |
 
-`StackTrace` und `Frames` sind keine Felder: Reflection, JSON und der Vergleich von Records sehen sie nicht.
+`StackTrace` und `Frames` sind keine Felder: Reflection, JSON und der Vergleich von frozen Objekten sehen sie nicht.
 
 ### Wo er erscheint
 

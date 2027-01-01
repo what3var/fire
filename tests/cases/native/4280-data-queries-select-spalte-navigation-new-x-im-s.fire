@@ -17,12 +17,12 @@ class Order {
     [BelongsTo "customerId"] public Customer customer
     construct() { }
 }
-record Line {
+frozen Line {
     public string name
     public float total
     construct(string name, float total) { this.name = name; this.total = total }
 }
-record Total {
+frozen Total {
     public int customer
     public int count
     public float sum

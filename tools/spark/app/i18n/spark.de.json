@@ -1057,7 +1057,7 @@
     "noServe": "Der Sprachdienst (forge serve) läuft nicht.",
     "failed": "Das Aufteilen hat nicht geklappt: {reason}",
     "done": "{file}: {moved} Deklarationen in {n} neuen Dateien.",
-    "nothing.none": "{file} hat keine Klasse, Schnittstelle, keinen Record, Actor, Enum und keine Einheit zum Verschieben.",
+    "nothing.none": "{file} hat keine Klasse, Schnittstelle, keinen Actor, kein Enum und keine Einheit zum Verschieben.",
     "nothing.single": "{file}: alles käme in eine Datei - nichts aufzuteilen.",
     "nothing.stay": "{file}: die Deklarationen heißen wie die Datei - nichts aufzuteilen.",
     "nothing.conditional": "{file} hat #if-Zeilen: welche Deklarationen gelten, lässt sich nicht sagen, es wurde nichts geändert."

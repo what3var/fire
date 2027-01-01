@@ -269,7 +269,7 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
     int i;
     pfStr(w, rc->name);
     if (!rc->base) pfUInt(w, 0); else pfCount(w, FC_VALI(fcDictGet(w->classes, rc->base)));
-    pfU8(w, (rc->isActor ? 1 : 0) | (rc->isRecord ? 2 : 0) | (rc->isReflectionHelper ? 4 : 0) | (rc->keep ? 8 : 0) | (rc->notSerializable ? 16 : 0) | (rc->noCopy ? 32 : 0));
+    pfU8(w, (rc->isActor ? 1 : 0) | (rc->isFrozen ? 2 : 0) | (rc->isReflectionHelper ? 4 : 0) | (rc->keep ? 8 : 0) | (rc->notSerializable ? 16 : 0) | (rc->noCopy ? 32 : 0));
     if (!rc->meta) pfBool(w, false);
     else {
         pfBool(w, true);

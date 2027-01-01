@@ -16,7 +16,7 @@ class A { public int[8] p = 1
   public undefined Add(any v) { p += v }
   public undefined Loop(int k) { for (int i = 0; i < k; i++) { any m = i * 10000; n = m } } }
 class D : A { public undefined Own(any v) { p = v } }
-record R { public int[8] p = 1 }
+frozen R { public int[8] p = 1 }
 class N { public any f = undefined
   construct(any v) { f = new A(); f.p = v } }
 class I { public static any X = 200

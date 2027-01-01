@@ -1793,7 +1793,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         for (k = 0; k < ids->count; k++) if (FC_VALI(ids->items[k]) == cls->id) has = true;
         if (!has) continue;
         check = FieldStoreChecks(g, cls->rc, name, " ");
-        if (cls->rc->isRecord) check = fcFmt(g->c, "if (FIRE_UNLIKELY(!recInit(o))) { recordWriteError(o, %s); return; } %s", CString(g, name), check);
+        if (cls->rc->isFrozen) check = fcFmt(g->c, "if (FIRE_UNLIKELY(!frzInit(o))) { frozenWriteError(o, %s); return; } %s", CString(g, name), check);
         if (*check) fgArmAdd(g, unitArms, cls->id, fcFmt(g->c, "%sbreak;", check));
     }
     unitCode = unitArms->count == 0 ? "" : fcFmt(g->c, "    switch (o->cls) {\n%s        default: break;\n    }\n%s", MergedCases(g, unitArms, NULL), fcFmt(g->c, "%s%s", g->usesExceptions ? "    if (FIRE_UNLIKELY(g_unwind.active)) return;\n" : "", g->usesFieldGives ? "    g_unwind.gave = x;\n" : ""));
@@ -1973,7 +1973,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             fgArmAdd(g, getArms, label, g->usesThreads && RawTypeAt(g, cls->rc, index) == 0 ? fcFmt(g->c, "{ %sreturn fieldTaken(&o->h, %s); }", fieldGuard, FieldRead(g, cls->rc, index, "o"))
                 : fcFmt(g->c, "{ %sreturn %s; }", fieldGuard, FieldRead(g, cls->rc, index, "o")));
             unit = FieldStoreChecks(g, cls->rc, name, g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
-            if (cls->rc->isRecord) fieldGuardSet = fcFmt(g->c, "%sif (FIRE_UNLIKELY(!recInit(o))) { recordWriteError(o, %s); return; } ", fieldGuardSet, CString(g, name));
+            if (cls->rc->isFrozen) fieldGuardSet = fcFmt(g->c, "%sif (FIRE_UNLIKELY(!frzInit(o))) { frozenWriteError(o, %s); return; } ", fieldGuardSet, CString(g, name));
             if (*unit && (g->usesFieldGives || Modular)) unit = fcFmt(g->c, "%sg_unwind.gave = x; ", unit);
             FieldPlace(g, cls->rc, index, &armSlot, &armHalf);
             if ((rawArm = RawRef(g, cls->rc, index, "o")) != NULL) {
@@ -2290,7 +2290,7 @@ static const char* DescFlags(const FcRtClass* rc) {
     static const char* const text[] = {"0u", "1u", "2u", "3u", "4u", "5u", "6u", "7u"};
     return text[(fgIsNoCopy(rc) ? 1 : 0) | (fgIsExceptionClass(rc) ? 2 : 0) | (ForeachOwnWay(rc) ? 4 : 0)];
 }
-static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb);
+static const char* FrozenFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb);
 /* The descriptor of a class (a row of FireClassDesc) */
 static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, FcBuf* columns, bool excTypes) {
     FcList* chain = fcListNew(g->c);
@@ -2298,7 +2298,7 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
     const char* destroy = "NULL";
     const char* toString;
     const char* types = "NULL";
-    const char* record;
+    const char* frozen;
     const char* modular;
     FcProto* m;
     int message = -1, ticks = -1, i, slot, half;
@@ -2327,8 +2327,8 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
         }
     }
     modular = Modular ? ModularDescColumns(g, cls->rc, columns, id) : "";
-    record = cls->rc->isRecord ? RecordFunctions(g, cls, id, sb) : ", NULL, NULL, NULL";
-    return fcFmt(g->c, "{%s, %d, %d, %d, %s, %s, %s%s, %s%s}", CString(g, cls->rc->name), FG_NAMES(cls->rc)->count, message, ticks, destroy, toString, types, modular, DescFlags(cls->rc), record);
+    frozen = cls->rc->isFrozen ? FrozenFunctions(g, cls, id, sb) : ", NULL, NULL, NULL";
+    return fcFmt(g->c, "{%s, %d, %d, %d, %s, %s, %s%s, %s%s}", CString(g, cls->rc->name), FG_NAMES(cls->rc)->count, message, ticks, destroy, toString, types, modular, DescFlags(cls->rc), frozen);
 }
 /* The descriptors of the classes (FireClassDesc in fire_rt.h, one row per class id) */
 static const char* ClassDescTable(FgGen* g) {
@@ -2381,8 +2381,8 @@ static const char* ClassDescTable(FgGen* g) {
     }
     return fcBufDone(g->c, &sb);
 }
-/* A record (step 9): `==` and the hash of a key by its fields, the check of what it holds at the end of its construction. */
-static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb) {
+/* A frozen object (step 9): `==` and the hash of a key by its fields, the check of what it holds at the end of its construction. */
+static const char* FrozenFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb) {
     FcList* names = FG_NAMES(cls->rc);
     FcBuf eq = {0};
     FcBuf hash = {0};
@@ -2392,9 +2392,9 @@ static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcB
     int i;
     fcBufStr(&eq, ""); fcBufStr(&hash, ""); fcBufStr(&check, "");
     for (i = 0; i < names->count; i++) {
-        fcBufFmt(&eq, "    if (!recFieldEq(%s, %s)) return false;\n", FieldRead(g, cls->rc, i, "o"), FieldRead(g, cls->rc, i, "p"));
-        fcBufFmt(&hash, "    h = (h ^ (uint64_t)recFieldHash(%s)) * 1099511628211ULL;\n", FieldRead(g, cls->rc, i, "o"));
-        fcBufFmt(&check, "    f_ = %s; if (!recFieldOk(f_)) return recordFieldError(a, %s, f_);\n", FieldRead(g, cls->rc, i, "o"), CString(g, (const char*)names->items[i]));
+        fcBufFmt(&eq, "    if (!frzFieldEq(%s, %s)) return false;\n", FieldRead(g, cls->rc, i, "o"), FieldRead(g, cls->rc, i, "p"));
+        fcBufFmt(&hash, "    h = (h ^ (uint64_t)frzFieldHash(%s)) * 1099511628211ULL;\n", FieldRead(g, cls->rc, i, "o"));
+        fcBufFmt(&check, "    f_ = %s; if (!frzFieldOk(f_)) return frozenFieldError(a, %s, f_);\n", FieldRead(g, cls->rc, i, "o"), CString(g, (const char*)names->items[i]));
     }
     fcU16FromFc8(cls->rc->name, &u);
     for (i = 0; i < u.len; i++) seed = (seed ^ u.p[i]) * 1099511628211ULL;
@@ -2408,7 +2408,7 @@ static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcB
 static const char* InitOpen(FgGen* g, const char* obj) {
     if (!g->initNext) return "";
     g->initNext = false;
-    return fcFmt(g->c, "{ RecInit wi_; wi_.o = %s.kind == K_Class && leafAlive(%s) ? asObj(%s) : NULL; wi_.next = g_recInit; g_recInit = &wi_; ", obj, obj, obj);
+    return fcFmt(g->c, "{ FrzInit wi_; wi_.o = %s.kind == K_Class && leafAlive(%s) ? asObj(%s) : NULL; wi_.next = g_frzInit; g_frzInit = &wi_; ", obj, obj, obj);
 }
 /* The class of channels `name` (Channel, ChannelEnd) as this generator writes its id: one it registered, or - a library - the class of core (another
  * module's), whether or not the library's own code makes one (a channel may come from the program). */
@@ -2435,5 +2435,5 @@ static void NoteFireWith(FgGen* g) {
     if (LibraryRole && (fcDictHas(g->program->program->classes, "Channel") || fcDictHas(g->program->program->classes, "ChannelEnd")) && AnyClassHasMethod(g, "__End", 0))
         AddDispatcher(g, "__End", 0);
 }
-static const char* RecInitEnter(const FgClassInfo* cls) { return cls->rc->isRecord ? "RecInit ri_; ri_.o = asObj(o); ri_.next = g_recInit; g_recInit = &ri_; " : ""; }
-static const char* RecInitLeave(const FgClassInfo* cls) { return cls->rc->isRecord ? "g_recInit = ri_.next; " : ""; }
+static const char* FrzInitEnter(const FgClassInfo* cls) { return cls->rc->isFrozen ? "FrzInit ri_; ri_.o = asObj(o); ri_.next = g_frzInit; g_frzInit = &ri_; " : ""; }
+static const char* FrzInitLeave(const FgClassInfo* cls) { return cls->rc->isFrozen ? "g_frzInit = ri_.next; " : ""; }

@@ -224,7 +224,7 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     int i;
     fcBufStr(&flags, "");
 #define TD_FLAG(x, name) if (x) fcBufFmt(&flags, "%s%s", flags.len ? " " : "", name)
-    TD_FLAG(rc->isActor, "actor"); TD_FLAG(rc->isRecord, "record"); TD_FLAG(rc->isReflectionHelper, "reflectionHelper"); TD_FLAG(rc->keep, "keep");
+    TD_FLAG(rc->isActor, "actor"); TD_FLAG(rc->isFrozen, "frozen"); TD_FLAG(rc->isReflectionHelper, "reflectionHelper"); TD_FLAG(rc->keep, "keep");
     TD_FLAG(rc->notSerializable, "notSerializable"); TD_FLAG(rc->noCopy, "noCopy");
 #undef TD_FLAG
     tdLine(d, 0, fcFmt(c, "class %s%s base=%s flags=[%s]", tdQ(c, key), strcmp(key, rc->name) != 0 ? fcFmt(c, " name=%s", tdQ(c, rc->name)) : "", tdQ(c, rc->base ? rc->base->name : NULL), fcBufDone(c, &flags)));

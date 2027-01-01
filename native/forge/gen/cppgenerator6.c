@@ -541,13 +541,13 @@ static const char* xScalarIntCondition(FgSC* x, const char* op, int ia, int ib, 
     return fcFmt(g->c, "(FIRE_LIKELY(%s.kind == K_Int) ? (%s) : %s)", mv, fast, slow);
 }
 /* `a == b` and `a != b` of two objects are the question whether they are the same one: no class one of them can be of has an operator== of its own or is a
- * record, which is compared by its fields. */
+ * frozen object, which is compared by its fields. */
 static bool xSameObjectOnly(FgSC* x, const char* opMethod, int k) {
     FcList* inst;
     int i;
     if (InterfaceOfType(g, Ty(k)) || xLeftMayOverload(x, opMethod, k)) return false;
     inst = InstancesOf(g, ObjClass(g, Ty(k)));
-    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return false;
+    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isFrozen) return false;
     return true;
 }
 /* The condition `a op b` of two texts, chars, values of an enum or objects, each of them that or undefined - what opEqC and lt would find out first; NULL: the
@@ -1048,9 +1048,9 @@ static FgStep StepCore2(FgSC* x) {
             g->initNext = true;
             g->kindsKept = true;
             return Next();
-        case OP_RecordCheck:
+        case OP_FrozenCheck:
             Need(1);
-            if (ins->a[0] == 1) E("recordRequire(%s);", SR(d - 1)); else E("(void)recordCheckV(%s);", SR(d - 1));
+            if (ins->a[0] == 1) E("frozenRequire(%s);", SR(d - 1)); else E("(void)frozenCheckV(%s);", SR(d - 1));
             Check();
             g->kindsKept = true;
             return Next();

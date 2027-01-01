@@ -5,7 +5,7 @@ class A { public int[8]:cm w = 1cm
   public undefined T(any v) { this.w = v; w = v }
   public string S() { return w + " " + l + " " + m } }
 class B { public int[8]:mm m = 1mm }
-record R { public int[8]:cm w = 1cm }
+frozen R { public int[8]:cm w = 1cm }
 class T { public static undefined Try(string n, any f) { try { print(n + " " + f()) } catch (Exception e) { print(n + ": " + e) } }
   public static undefined Go(any v) { print("- " + v)
     Try("any", () => { A a = new A(); any o = a; any r = (o.w = v); return a.S() + " value " + r })

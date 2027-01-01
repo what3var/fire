@@ -188,6 +188,8 @@ bool is = where is of string        // a variable `is`, and the test `is of`
 type `x`); `of`, `from`, `under`, `alive`, `temporary` and `local` are words only after `is`, `where` only after the head of a generic class or method. Methods of the standard library
 are written with a capital letter (`s.Replace(a, b)`), so they never meet a keyword.
 
+`frozen` is a word only in front of a class declaration (`frozen Point { ... }`, [Classes](08-classes.md#frozen-objects)); `int frozen = 1` is a variable.
+
 `word` is contextual as well: it is the type where a type can stand: `word x`, `word* p` (at the start of a statement a
 pointer declaration, not a product), `new word[n]`, `x!word`, `word.Bits` (the type, even where a variable `word` is visible) and `word[16] w` (the error
 that a buffer has no width); everywhere else it is a name:

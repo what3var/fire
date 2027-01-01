@@ -329,7 +329,7 @@ static bool vmReflWriteRaw(Vm* vm, VmChunk* caller, Value obj, const char* name,
         Value old;
         if (caller && !vmPerf(vm) && fi && fi->access && !vmAccessAllowed(caller, declaring, fi->access)) { vmAccessDenied("Field", name, declaring, fi->access, "accessed"); return false; }
         if (!vmFieldStore(vm, &x, fi, name, obj, &vm->frames[vm->nframes - 1].scope->temp, true)) return false;
-        if ((c->flags & VC_RECORD) && !recInit(asObj(obj))) { recordWriteError(asObj(obj), name); return false; }
+        if ((c->flags & VC_FROZEN) && !frzInit(asObj(obj))) { frozenWriteError(asObj(obj), name); return false; }
         old = objFields(asObj(obj))[idx];
         objFields(asObj(obj))[idx] = x;
         retain(x);
@@ -601,16 +601,16 @@ static Value vmReflNew(Vm* vm, Value cname, Value args, OwnList* list) {
     o = newObject(c->id, c->nlayout, list);
     mask = vm->copyMask;
     vm->copyMask = 0;
-    {   /* (vmCallNested, with the record being constructed while its constructor runs, like `new`) */
+    {   /* (vmCallNested, with the frozen object being constructed while its constructor runs, like `new`) */
         int i;
         if (!vmRoom(vm, argc)) { vm->copyMask = mask; return Undef(); }
         for (i = 0; i < argc; i++) vm->stack[vm->sp++] = items[i];
         vmPushCall(vm, ctor, argc, 0, o, FR_CTOR);
-        if (c->flags & VC_RECORD) {
-            RecInit* ri = (RecInit*)fire_malloc(sizeof(RecInit));
+        if (c->flags & VC_FROZEN) {
+            FrzInit* ri = (FrzInit*)fire_malloc(sizeof(FrzInit));
             if (!ri) outOfMemory();
-            ri->o = asObj(o); ri->next = g_recInit; g_recInit = ri;
-            vm->frames[vm->nframes - 1].recInit = ri;
+            ri->o = asObj(o); ri->next = g_frzInit; g_frzInit = ri;
+            vm->frames[vm->nframes - 1].frzInit = ri;
         }
         vm->ret = Undef();
         if (!g_unwind.active) vmRun(vm, vm->nframes - 1);

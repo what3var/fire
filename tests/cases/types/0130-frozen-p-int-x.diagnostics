@@ -1,0 +1,1 @@
+error E5000: The class 'C' cannot derive from the frozen class 'P': only a frozen class derives from a frozen class. (line 2)

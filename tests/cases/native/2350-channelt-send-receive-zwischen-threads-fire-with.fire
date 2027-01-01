@@ -1,5 +1,5 @@
     #import "time"
-    record Note {
+    frozen Note {
         public string text
         construct(string t) { this.text = t }
     }
@@ -47,4 +47,4 @@
     parts.Send(new Part(2))
     try { fire taking parts { parts.Close() } } catch (ArgumentException e) { print("taking: " + e.Message) }
     print("end " + parts.Count)
-//# name: Channel<T>: Send/Receive zwischen Threads (fire with), foreach bis zum Schliessen, Objekte nur frisch/copy/take (Laufzeit und TC029 fuer bekannte Typen), Records behalten ihre Identitaet und sterben mit dem Empfaenger, Unzugestelltes stirbt mit dem Kanal, TryReceive, Zeitlimit, [NoCopy]
+//# name: Channel<T>: Send/Receive zwischen Threads (fire with), foreach bis zum Schliessen, Objekte nur frisch/copy/take (Laufzeit und TC029 fuer bekannte Typen), frozen Objekte behalten ihre Identitaet und sterben mit dem Empfaenger, Unzugestelltes stirbt mit dem Kanal, TryReceive, Zeitlimit, [NoCopy]

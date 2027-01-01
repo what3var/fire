@@ -6,7 +6,7 @@ channel between threads - the same words, the same lending, the same end.
 
 ```fire
 #import "net.channel"
-record Note { public string text; construct(string t) { this.text = t } }
+frozen Note { public string text; construct(string t) { this.text = t } }
 
 var listener = new Net.ChannelListener<any>("127.0.0.1", 0)   // port 0: any free port
 var port = listener.Port
@@ -27,16 +27,16 @@ print(ch.Receive() == undefined)    // True - the other side closed
 - An object or an array goes only fresh (`new`, the result of a call) or with a word - `Send(copy x)`, `Send(take x)` - and then belongs to the other
   side alone: the sender's references are dead from then on (Send destroys what it was given). Without a word it is the ArgumentException. It comes
   back when the other side sends it back - as a new value for `Receive`.
-- A record without a word is **lent**: the sender stays its owner and keeps using it; the other side gets it to read (fields, methods, `==`,
+- A frozen object without a word is **lent**: the sender stays its owner and keeps using it; the other side gets it to read (fields, methods, `==`,
   `copy r`), `take r` there is the AccessDeniedException. When the owner destroys it or moves it on, the lending ends: the other side's next use is the
   DestroyedException. The end travels on the connection like any message - what the sender sends after it arrives after it.
 - `Receive(limit)` waits at most `limit` (the TimeoutException), `TryReceive()` does not wait, `foreach` receives until the other side closed.
 - `Close()` ends this side's direction: the other side receives what was sent, then undefined. When a `Net.Channel` is destroyed it closes, the
-  rest is sent, and the connection ends - with it the records the other side had lent to this one. A channel of the main program's globals closes at
+  rest is sent, and the connection ends - with it the frozen objects the other side had lent to this one. A channel of the main program's globals closes at
   its end once the threads that are left stand still (see [The end of the program](../language/15-threads-and-actors.md#the-end-of-the-program)).
-- When the connection breaks, the receiving side's queue closes and the records lent to it end.
+- When the connection breaks, the receiving side's queue closes and the frozen objects lent to it end.
 - `Net.ChannelListener<T>(host, port)` waits for channels: `Accept(timeout)` gives the next one, `Port` the port, `Close()` stops listening.
 
-On the wire every message is one line of UTF-8: `v <json>` (a value that moved), `l <id> <json>` (a lent record), `g <id>` (its lending ended), `c`
+On the wire every message is one line of UTF-8: `v <json>` (a value that moved), `l <id> <json>` (a lent frozen object), `g <id>` (its lending ended), `c`
 (the sender closed its direction). Each end has two threads: one sends what `Send` queued, one reads and puts what arrives into the queue - it owns
-the records lent to this side.
+the frozen objects lent to this side.

@@ -7,10 +7,10 @@ class Q : P { construct(int v) : base(v) { } }
 class Over { public int v; construct(int v) { this.v = v } public bool operator==(Over o) { return o != undefined && this.v == o.v } public bool operator!=(Over o) { return !(this == o) } }
 class Base2 { public int v; construct(int v) { this.v = v } }
 class Der2 : Base2 { construct(int v) : base(v) { } public bool operator==(Base2 o) { return true } }
-record R { public int a; public string b; construct(int a, string b) { this.a = a; this.b = b } }
+frozen R { public int a; public string b; construct(int a, string b) { this.a = a; this.b = b } }
 interface IHas { int V() }
 class H1 : IHas { public int V() { return 1 } }
-record H2 : IHas { public int a; construct(int a) { this.a = a } public int V() { return this.a } }
+frozen H2 : IHas { public int a; construct(int a) { this.a = a } public int V() { return this.a } }
 class U {
     public static undefined Str(string a, string b) { print("str " + (a == b) + " " + (a != b)); if (a == b) { print("  eq") } else { print("  ne") } if (a != b) { print("  ne2") } }
     public static undefined Chr(char a, char b) {
@@ -59,4 +59,4 @@ var n = 0
 foreach (c in s) { if (c == 'l') { n = n + 1 } if (c != s[0]) { n = n + 10 } }
 print(n)
 try { print(s[9] == 'x') } catch (Exception e) { print(e.Message) }
-//# name: Typed values: `==`, `!=`, `<` of texts, chars, enums and objects of a known type - undefined on either side, an operator== of its own, records, deleted objects
+//# name: Typed values: `==`, `!=`, `<` of texts, chars, enums and objects of a known type - undefined on either side, an operator== of its own, frozen, deleted objects

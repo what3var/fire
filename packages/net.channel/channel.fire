@@ -5,11 +5,11 @@
 // value into the other side's queue, Receive takes the next one of its own. It behaves like the Channel of a program:
 //   - a value (number, text, bool) goes as it is; an object or an array only fresh or with a word (`copy x`, `take x`): it goes to the other side alone,
 //     every reference of the sender to it is dead from then on (it is destroyed with the call of Send);
-//   - a record without a word is lent: the sender stays its owner; the other side gets it to read (`take` there is the AccessDeniedException); when the
-//     owner destroys it or moves it on, the other side's next use is the DestroyedException; when the connection ends, its lent records end with it.
+//   - a frozen object without a word is lent: the sender stays its owner; the other side gets it to read (`take` there is the AccessDeniedException); when the
+//     owner destroys it or moves it on, the other side's next use is the DestroyedException; when the connection ends, its lent frozen objects end with it.
 //
-// The wire: one line of UTF-8 per message - "v <json>" a value that moved, "l <id> <json>" a lent record, "g <id>" its lending ended, "c" the sender
-// closed its direction. A reader thread puts what arrives into the queue (it owns the lent records), a writer thread sends what Send queued.
+// The wire: one line of UTF-8 per message - "v <json>" a value that moved, "l <id> <json>" a lent frozen object, "g <id>" its lending ended, "c" the sender
+// closed its direction. A reader thread puts what arrives into the queue (it owns the lent frozen objects), a writer thread sends what Send queued.
 
 // (outside the namespace: `Channel` is the one of the prelude here)
 class NetChannelPart {
@@ -163,7 +163,7 @@ namespace Net {
             fire with inbox, writerDone taking handle {
                 if (true) {
                     var lines = new NetChannelLines()
-                    var lent = new Dictionary<int, any>(Owns.Values)   // (the lent records: this thread owns them for the other side)
+                    var lent = new Dictionary<int, any>(Owns.Values)   // (the lent frozen objects: this thread owns them for the other side)
                     byte buffer[] = new byte[4096]
                     bool open = true
                     while (open) {
@@ -195,7 +195,7 @@ namespace Net {
         }
 
         /// <summary>Puts the value into the other side's queue (it waits while the local queue of what is to be sent is full); false when this side
-        /// closed. A record without a word is lent; another object or an array goes only fresh, copied or taken (the ArgumentException).</summary>
+        /// closed. A frozen object without a word is lent; another object or an array goes only fresh, copied or taken (the ArgumentException).</summary>
         public bool Send(T value) {
             if (this.sendClosed) { return false }
             if (!(value is from local)) {

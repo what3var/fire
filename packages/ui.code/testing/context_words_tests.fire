@@ -44,4 +44,12 @@ class ContextWordTests {
         Testing.Assert.AreEqual("", ContextWordTests.Keywords("of(under, alive)"))
         Testing.Assert.AreEqual("", ContextWordTests.Keywords("x.is = from + of"))
     }
+
+    [Test "frozen in front of a type or a class is a word, elsewhere a name"]
+    undefined Frozen() {
+        Testing.Assert.AreEqual("frozen@0", ContextWordTests.Keywords("frozen Point : Base { }"))
+        Testing.Assert.AreEqual("frozen@0", ContextWordTests.Keywords("frozen int xs[] = [1, 2]"))
+        Testing.Assert.AreEqual("", ContextWordTests.Keywords("int frozen = 1"))
+        Testing.Assert.AreEqual("", ContextWordTests.Keywords("frozen = x + frozen"))
+    }
 }

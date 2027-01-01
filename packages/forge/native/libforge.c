@@ -1926,6 +1926,7 @@ FIRE_ERROR(E3215, PARSER, "A comparison alone does nothing: '{*} = ...' assigns,
 FIRE_ERROR(E3216, PARSER, "Expected an expression after 'catch' on its line ('catch F()', 'catch IOException F()'); a block is handled with 'try { ... } catch (e) { ... }'")
 FIRE_ERROR(E3217, PARSER, "'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block)")
 FIRE_ERROR(E3218, PARSER, "'catch {*}(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace")
+FIRE_ERROR(E3220, PARSER, "'record' is called 'frozen': write 'frozen {*} { ... }'")
 FIRE_ERROR(E3219, PARSER, "A declaration cannot stand behind 'catch': write 'var x = catch F()'")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
@@ -4907,7 +4908,7 @@ typedef struct { FcStmt h; FcTypeRef* returnType; const char* name; FcList* para
     FcList* receiverWhere; } FcMethodDecl;   /* receiverWhere: FcTypeParam* - what the method asks of the type parameters of its class, of `class extends T[]`, `class extends List<T>` (NULL: nothing) - checked where it is called */
 typedef struct { FcStmt h; FcList* params; FcList* baseArgs; FcBlockStmt* body; FcAccess access; bool accessExplicit; FcList* attributes; } FcConstructorDecl;
 typedef struct { FcStmt h; FcBlockStmt* body; } FcDestructorDecl, FcUnsafeStmt;
-typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isRecord;
+typedef struct { FcStmt h; const char* name; FcList* baseRefs; FcList* members; FcList* typeParams; bool isActor; FcList* attributes; bool isFrozen;
     bool ofInterface;   /* `$IFoo`: the methods of `class extends IFoo<T>` as they are written - for the checks and for a value of the type IFoo; no class at run time */ } FcClassDecl;
 typedef struct FcInterfaceMethodSig { int line; FcTypeRef* returnType; const char* name; FcList* params; } FcInterfaceMethodSig;
 typedef struct FcInterfacePropertySig { int line; FcTypeRef* type; const char* name; bool hasGet; bool hasSet; } FcInterfacePropertySig;
@@ -5362,7 +5363,7 @@ static void dStmt(FcDumper* d, int ind, const char* label, const FcStmt* s) {
         case SK_ClassDecl: {
             const FcClassDecl* x = (const FcClassDecl*)s;
             dStr(d, k, "Name", x->name); dTypeRefList(d, k, "BaseRefs", x->baseRefs); dStmtList(d, k, "Members", x->members); dTypeParams(d, k, "TypeParams", x->typeParams);
-            dBool(d, k, "IsActor", x->isActor); dAttributes(d, k, "Attributes", x->attributes); dBool(d, k, "IsRecord", x->isRecord);
+            dBool(d, k, "IsActor", x->isActor); dAttributes(d, k, "Attributes", x->attributes); dBool(d, k, "IsFrozen", x->isFrozen);
             break;
         }
         case SK_InterfaceDecl: {
@@ -5848,8 +5849,9 @@ static const char* ParseDottedName(FcParser* p, const char* what);
 static bool IsCustomUnitWordAt(FcParser* p, int offset);
 static FcStmt* ParseClassDecl(FcParser* p);
 static FcStmt* ParseActorDecl(FcParser* p);
-static FcStmt* ParseRecordDecl(FcParser* p);
-static bool IsRecordStart(FcParser* p);
+static FcStmt* ParseFrozenDecl(FcParser* p);
+static bool IsFrozenStart(FcParser* p);
+static bool IsTypeWordStart(FcParser* p, const char* word);
 static FcList* ParseOptionalTypeParamNames(FcParser* p);
 static FcList* ParseTypeParamNamesVariance(FcParser* p, FcList* variances);
 static FcList* ParseWhereClauses(FcParser* p, FcList* typeParamNames, int declLine);
@@ -5954,7 +5956,7 @@ static bool HasCatchOfName(const FcTokens* tokens) {
     return false;
 }
 
-/* The heads `class Name<T> : Base, Other` (interface, record, actor) of a source. */
+/* The heads `class Name<T> : Base, Other` (interface, frozen, actor) of a source. */
 static void FindTypeHeads(FcCtx* c, const FcTokens* tokens, FcList* usings, FcList* into) {
     const FcToken* t = tokens->items;
     FcList* spaces = fcListNew(c);   /* the open namespaces, */
@@ -5979,7 +5981,7 @@ static void FindTypeHeads(FcCtx* c, const FcTokens* tokens, FcList* usings, FcLi
             i = j - 1;
             continue;
         }
-        if (!(t[i].type == TT_Class || t[i].type == TT_Interface || t[i].type == TT_Actor || (t[i].type == TT_Identifier && streq(t[i].lexeme, "record")))) continue;
+        if (!(t[i].type == TT_Class || t[i].type == TT_Interface || t[i].type == TT_Actor || (t[i].type == TT_Identifier && streq(t[i].lexeme, "frozen")))) continue;
         j = i + 2;
         if (j < n && t[j].type == TT_Lt) for (angle = 0; j < n; j++) { if (t[j].type == TT_Lt) angle++; else if (t[j].type == TT_Gt && --angle == 0) { j++; break; } }
         if (j >= n || t[j].type != TT_Colon) continue;
@@ -7233,7 +7235,8 @@ static FcStmt* ParseStatement(FcParser* p) {
     }
     if (Check(p, TT_Namespace)) return ParseNamespaceDecl(p);
     if (Check(p, TT_Actor)) return ParseActorDecl(p);
-    if (IsRecordStart(p)) return ParseRecordDecl(p);
+    if (IsFrozenStart(p)) return ParseFrozenDecl(p);
+    if (IsTypeWordStart(p, "record")) Error(p, fcFmt(p->ctx, "'record' is called 'frozen': write 'frozen %s { ... }'", PeekAt(p, 1)->lexeme), Peek(p));
     if (Check(p, TT_Interface)) return ParseInterfaceDecl(p);
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "inline") && PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "c")
         && !PeekAt(p, 1)->newlineBefore && PeekAt(p, 2)->type != TT_Assign)
@@ -9257,14 +9260,16 @@ static FcStmt* ParseGlobalHandlerDecl(FcParser* p) {
 }
 
 /* ---- classes ---- */
-static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord);
+static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen);
 static FcStmt* ParseClassDecl(FcParser* p) { return ParseClassOrActorDecl(p, false, false); }
 static FcStmt* ParseActorDecl(FcParser* p) { return ParseClassOrActorDecl(p, true, false); }
-static FcStmt* ParseRecordDecl(FcParser* p) { return ParseClassOrActorDecl(p, false, true); }
-static bool IsRecordStart(FcParser* p) {
+static FcStmt* ParseFrozenDecl(FcParser* p) { return ParseClassOrActorDecl(p, false, true); }
+/* `frozen Name {`, `frozen Name : Base {`, `frozen Name<T> ... {` (`record`: the word until 1.1.2027) */
+static bool IsTypeWordStart(FcParser* p, const char* word) {
     FcTokenType t2 = PeekAt(p, 2)->type;
-    return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "record") && PeekAt(p, 1)->type == TT_Identifier && (t2 == TT_LBrace || t2 == TT_Colon || t2 == TT_Lt);
+    return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, word) && PeekAt(p, 1)->type == TT_Identifier && (t2 == TT_LBrace || t2 == TT_Colon || t2 == TT_Lt);
 }
+static bool IsFrozenStart(FcParser* p) { return IsTypeWordStart(p, "frozen"); }
 
 static FcStmt* ParseClassExtensionDecl(FcParser* p, int line);
 
@@ -9294,7 +9299,7 @@ static void SpecializationAccess(FcList* members) {
     }
 }
 
-static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
+static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen) {
     int line = Peek(p)->line;
     const char* name;
     FcList* typeParamNames;
@@ -9305,9 +9310,9 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     const char* savedClassName;
     bool savedClassIsGeneric;
     if (isActor) Expect(p, TT_Actor, "Expected 'actor'");
-    else if (isRecord) Advance(p);
+    else if (isFrozen) Advance(p);
     else Expect(p, TT_Class, "Expected 'class'");
-    if (!isRecord && Check(p, TT_Extends)) return ParseClassExtensionDecl(p, line);
+    if (!isFrozen && Check(p, TT_Extends)) return ParseClassExtensionDecl(p, line);
     name = Expect(p, TT_Identifier, "Expected a class name")->lexeme;
     typeParamNames = ParseOptionalTypeParamNames(p);
     namespaces = CurrentNamespaces(p);
@@ -9340,7 +9345,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     Expect(p, TT_RBrace, "Expected '}' at the end of the class");
     SpecializationAccess(members);
     return (FcStmt*)FC_NEW(C_, FcClassDecl, .h = {SK_ClassDecl, p->sourceIndex, line}, .name = QualifyDeclName(p, name), .baseRefs = baseRefs, .members = members,
-        .typeParams = typeParams, .isActor = isActor, .isRecord = isRecord);
+        .typeParams = typeParams, .isActor = isActor, .isFrozen = isFrozen);
 }
 
 static void SkipOptionalNestedTypeArgs(FcParser* p) {
@@ -9835,8 +9840,8 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
     FcList* attributes = fcTryAttributes(p, start, p->cleanupCount);
     FcClassDecl* decl;
     if (!attributes) return NULL;
-    if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsRecordStart(p))) { p->pos = start; return NULL; }
-    decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsRecordStart(p) ? ParseRecordDecl(p) : ParseActorDecl(p));
+    if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsFrozenStart(p))) { p->pos = start; return NULL; }
+    decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsFrozenStart(p) ? ParseFrozenDecl(p) : ParseActorDecl(p));
     decl = (FcClassDecl*)fcNodeDup(p->ctx, decl, sizeof *decl);
     CheckDesignAttributes(p, attributes, DA_Class, NULL); CheckRawListAttribute(p, attributes, DA_Class, NULL); CheckRawAddAttribute(p, attributes, NULL);
     decl->attributes = attributes;
@@ -17602,8 +17607,8 @@ static bool fcBuiltinHas(FcVK kind, bool isEnum, const char* name) {
 #define TC_ImplicitCaptureCode "TC023"
 #define TC_TakeIntoCopyCode "TC024"
 #define TC_NeverMemberCode "TC025"
-#define TC_RecordWriteCode "TC026"
-#define TC_RecordFieldCode "TC027"
+#define TC_FrozenWriteCode "TC026"
+#define TC_FrozenFieldCode "TC027"
 #define TC_WithWordCode "TC028"
 #define TC_ChannelWordCode "TC029"
 #define TC_ExpressionTreeCode "TC030"
@@ -21727,18 +21732,18 @@ static bool RefFits(FcTC* t, const FcST* given, const FcST* declared, const FcEx
 }
 static const char* ReceiverClass(FcTC* t, FcExpr* access);
 static bool IsLocal(FcTC* t, const char* name);
-static FcClassDecl* RecordOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver);
+static FcClassDecl* FrozenOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver);
 static FcClassDecl* ReadonlyOwner(FcTC* t, const FcST* target, const char* name, FcExpr* receiver);
 static const FcST* ThisClass(FcTC* t);
-/* The class whose `readonly` field (record: false) or record field (true) the variable `ae` is, where it must not be written; NULL: it may be written, or
+/* The class whose `readonly` field (frozen: false) or field of a frozen object (true) the variable `ae` is, where it must not be written; NULL: it may be written, or
  * nothing is known. `everywhere`: the receiver is not known, but every member of this name is a `readonly` field. */
-static FcClassDecl* ReadonlyFieldOf(FcTC* t, FcExpr* ae, bool* record, bool* everywhere) {
+static FcClassDecl* ReadonlyFieldOf(FcTC* t, FcExpr* ae, bool* frozen, bool* everywhere) {
     const FcResolvedRef* r = (const FcResolvedRef*)fcDictGet(t->refs, ae);
     const FcST* target;
     const char* name;
     FcExpr* receiver = NULL;
     FcClassDecl* d;
-    *record = *everywhere = false;
+    *frozen = *everywhere = false;
     if (ae->kind == EK_IdentifierExpr) {
         if (r == NULL || r->kind != RR_ImplicitThisMember || t->cls == NULL) return NULL;
         name = ((FcIdentifierExpr*)ae)->name;
@@ -21753,7 +21758,7 @@ static FcClassDecl* ReadonlyFieldOf(FcTC* t, FcExpr* ae, bool* record, bool* eve
         *everywhere = target != NULL && stIsDynamic(target) && fcReadonlyEverywhere(t->classes, name);
         return NULL;
     }
-    if ((d = RecordOf(t, target, name, receiver)) != NULL) { *record = true; return d; }
+    if ((d = FrozenOf(t, target, name, receiver)) != NULL) { *frozen = true; return d; }
     return ReadonlyOwner(t, target, name, receiver);
 }
 static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, FcExpr* ae, const char* parameter, const char* what, const char* who) {
@@ -21778,11 +21783,11 @@ static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, F
             }
         }
         {
-            bool record, everywhere;
-            const FcClassDecl* d = ReadonlyFieldOf(t, ae, &record, &everywhere);
+            bool frozen, everywhere;
+            const FcClassDecl* d = ReadonlyFieldOf(t, ae, &frozen, &everywhere);
             if (d != NULL || everywhere) {
                 const char* field = d != NULL ? TF(t, "%s.%s", PlainName(t, d->name), name) : name;
-                ReportError(t, record ? TC_RecordWriteCode : TC_ReadonlyWriteCode, TF(t, record ? "'%s' is a field of a record, so it cannot be passed to %s: the %s may write it - copy the value to a variable"
+                ReportError(t, frozen ? TC_FrozenWriteCode : TC_ReadonlyWriteCode, TF(t, frozen ? "'%s' is a field of a frozen object, so it cannot be passed to %s: the %s may write it - copy the value to a variable"
                     : "'%s' is 'readonly', so it cannot be passed to %s: the %s may write it - copy the value to a variable", field, parameter, who), ae->line);
                 return;
             }
@@ -21872,8 +21877,8 @@ static bool NoteRefArgs(FcTC* t, const char* name, const FcList* args) {   /* tr
         if (!IsRefVariable(a)) continue;
         any = true;
         {
-            bool record, everywhere;
-            if (ReadonlyFieldOf(t, a, &record, &everywhere) != NULL || everywhere) fcSetAdd(t->rr->refReadonly, a); else fcDictRemove(t->rr->refReadonly, a);
+            bool frozen, everywhere;
+            if (ReadonlyFieldOf(t, a, &frozen, &everywhere) != NULL || everywhere) fcSetAdd(t->rr->refReadonly, a); else fcDictRemove(t->rr->refReadonly, a);
         }
         type = RefVariableType(t, (const FcST*)fcDictGet(&t->exprTypes, a), a);
         if (type == NULL || type->silent || type->typeParam != NULL || type->kind == STK_Dynamic || type->kind == STK_Undefined || type->kind == STK_Lambda) { fcDictRemove(t->rr->refArgTypes, a); continue; }
@@ -22018,7 +22023,7 @@ static bool IsLocal(FcTC* t, const char* name);
 static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int line);
 static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line);
 static const char* BaseClassName(FcTC* t);
-static void CheckRecordDecl(FcTC* t, FcClassDecl* decl);
+static void CheckFrozenDecl(FcTC* t, FcClassDecl* decl);
 static void CheckOverrides(FcTC* t, FcClassDecl* decl);
 static void CheckImplementations(FcTC* t, FcClassDecl* decl);
 static FcList* TaTypeParams(FcTC* t, const char* name);
@@ -23413,7 +23418,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     CheckExceptionInterfaceImplementation(t, decl);
     CheckRawList(t, decl);
     CheckRawAdd(t, decl);
-    if (decl->isRecord) CheckRecordDecl(t, decl);
+    if (decl->isFrozen) CheckFrozenDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;
     NarrowsBack(t, narrows);
@@ -26008,7 +26013,7 @@ static void CheckSwitchOverEnum(FcTC* t, const char* enumName, FcList* caseValue
 }
 
 /* ---- native/forge/typechecker3.c ---- */
-/* native/forge/typechecker3.c - third part: conditional access, members, access modifiers, records, lambdas, joins, calls,
+/* native/forge/typechecker3.c - third part: conditional access, members, access modifiers, frozen objects, lambdas, joins, calls,
  * `new`, TC031 (included by typechecker2.c). */
 
 typedef enum FcProof { PR_Proven, PR_Unprovable, PR_Absent } FcProof;
@@ -26066,7 +26071,7 @@ static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* acce
 static const char* StaticClassRef(FcTC* t, FcExpr* target);
 static void CheckAccess(FcTC* t, const FcST* receiver, const char* name, FcMemberUse use, int argc, int line, bool isStatic, bool exact);
 static void CheckInterfaceAccessor(FcTC* t, const FcST* receiver, const char* name, FcMemberUse use, int line);
-static void CheckRecordWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line);
+static void CheckFrozenWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line);
 static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line);
 static const char* InterfaceMissingText(FcTC* t, const FcST* receiver, const char* name, const char* what) {
     return TF(t, "'%s' has no %s '%s' (an interface type reaches only what the interface and the ones it extends declare - cast to the class to use others: 'x!ClassName')", S_(t, receiver), what, name);
@@ -26529,7 +26534,7 @@ static const FcST* InferMember(FcTC* t, FcMemberExpr* m, FcMemberUse use) {
     CheckAccess(t, target, m->name, use, 0, m->h.line, isStatic, false);
     if (!isStatic) NoteTwinUse(t, target, &m->name);
     CheckInterfaceAccessor(t, target, m->name, use, m->h.line);
-    if (use == MU_Write && !isStatic) { CheckRecordWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
+    if (use == MU_Write && !isStatic) { CheckFrozenWrite(t, target, m->name, m->target, m->h.line); CheckReadonlyWrite(t, target, m->name, m->target, m->h.line); }
     if (target->kind == STK_Class && FindMember(t, target, m->name) == NULL && !HasMethodNamed(t, target, m->name)) {
         /* (a member that a fully known class or interface does not have is always an error, read or assigned - an object has exactly the members its class
          * declares, and an interface type reaches only what the interface declares; only through 'any' is a member looked up at run time) */
@@ -26948,7 +26953,7 @@ static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse u
     NoteImplicitTwinUse(t, id);
     if (t->cls != NULL && !t->inBoundLambda && (r = (FcResolvedRef*)fcDictGet(t->refs, id)) != NULL && r->kind == RR_ImplicitThisMember && !IsLocal(t, id->name)) {
         CheckAccess(t, ThisClass(t), id->name, use, 0, id->h.line, false, false);
-        if (use == MU_Write) { CheckRecordWrite(t, ThisClass(t), id->name, NULL, id->h.line); CheckReadonlyWrite(t, ThisClass(t), id->name, NULL, id->h.line); }
+        if (use == MU_Write) { CheckFrozenWrite(t, ThisClass(t), id->name, NULL, id->h.line); CheckReadonlyWrite(t, ThisClass(t), id->name, NULL, id->h.line); }
     }
 }
 
@@ -26957,8 +26962,8 @@ static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
     int i;
     if (with->copy == UOP__NONE && source->kind == STK_Class && source->cls) {
         FcList* chain = Chain(t, source);
-        if (chain->count > 0 && !((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord)
-            ReportError(t, TC_WithWordCode, TF(t, "'with' without 'copy' or 'flat' is for records - '%s' is a class: write 'copy x with { ... }' (a deep copy) or 'flat x with { ... }'", ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->name), with->h.line);
+        if (chain->count > 0 && !((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen)
+            ReportError(t, TC_WithWordCode, TF(t, "'with' without 'copy' or 'flat' is for frozen objects - '%s' is not frozen: write 'copy x with { ... }' (a deep copy) or 'flat x with { ... }'", ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->name), with->h.line);
     }
     for (i = 0; i < with->sets->count; i++) {
         FcWithSet* set = (FcWithSet*)with->sets->items[i];
@@ -26985,15 +26990,15 @@ static bool fcChainHasClass(FcTC* t, FcList* chain, const char* name) {
     for (i = 0; i < chain->count; i++) if (streq0(((FcClassDecl*)((FcChainEntry*)chain->items[i])->decl)->name, name)) return true;
     return false;
 }
-/* the record whose field `name` is, where it must not be written; NULL: it is none, or its constructor writes it */
-static FcClassDecl* RecordOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver) {
+/* the frozen object whose field `name` is, where it must not be written; NULL: it is none, or its constructor writes it */
+static FcClassDecl* FrozenOf(FcTC* t, const FcST* target, const char* name, FcExpr* receiver) {
     FcList* chain;
     FcClassDecl* first;
     bool has = false;
     int i, k;
     if (target->kind != STK_Class || target->cls == NULL) return NULL;
     chain = Chain(t, target);
-    if (chain->count == 0 || !(first = (FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord) return NULL;
+    if (chain->count == 0 || !(first = (FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen) return NULL;
     for (i = 0; i < chain->count && !has; i++) {
         FcClassDecl* d = (FcClassDecl*)((FcChainEntry*)chain->items[i])->decl;
         for (k = 0; k < d->members->count; k++) { FcStmt* m = (FcStmt*)d->members->items[k]; if (m->kind == SK_FieldDecl && streq0(((FcFieldDecl*)m)->name, name) && !((FcFieldDecl*)m)->isStatic) has = true; }
@@ -27035,15 +27040,15 @@ static FcClassDecl* ReadonlyOwner(FcTC* t, const FcST* target, const char* name,
     }
     return NULL;
 }
-static void CheckRecordWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
-    const FcClassDecl* first = RecordOf(t, target, name, receiver);
-    if (first != NULL) ReportError(t, TC_RecordWriteCode, TF(t, "'%s' is a field of the record '%s': a record is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .%s = ... }'", name, first->name, name), line);
+static void CheckFrozenWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
+    const FcClassDecl* first = FrozenOf(t, target, name, receiver);
+    if (first != NULL) ReportError(t, TC_FrozenWriteCode, TF(t, "'%s' is a field of the frozen class '%s': a frozen object is written only while it is constructed (in its constructor) - a changed copy is 'copy r with { .%s = ... }'", name, first->name, name), line);
 }
 static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
     const FcClassDecl* decl = ReadonlyOwner(t, target, name, receiver);
     if (decl != NULL) ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of its class or of a class derived from it", PlainName(t, decl->name), name), line);
 }
-static void CheckRecordDecl(FcTC* t, FcClassDecl* decl) {
+static void CheckFrozenDecl(FcTC* t, FcClassDecl* decl) {
     int i;
     for (i = 0; i < decl->members->count; i++) {
         FcStmt* m = (FcStmt*)decl->members->items[i];
@@ -27058,12 +27063,12 @@ static void CheckRecordDecl(FcTC* t, FcClassDecl* decl) {
             case STK_Dynamic: case STK_Bool: case STK_Int: case STK_Float: case STK_Char: case STK_String: case STK_Lambda: case STK_Enum: case STK_Word: case STK_Undefined: ok = true; break;
             case STK_Class: {
                 FcList* chain = type->cls ? Chain(t, type) : NULL;
-                ok = chain && chain->count > 0 && ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isRecord;
+                ok = chain && chain->count > 0 && ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen;
                 break;
             }
             default: ok = false; break;
         }
-        if (!ok) ReportError(t, TC_RecordFieldCode, TF(t, "The field '%s' of the record '%s' is a '%s': a record holds only what does not change - numbers, texts, enums, records, lambdas", f->name, decl->name, S_(t, type)), f->h.line);
+        if (!ok) ReportError(t, TC_FrozenFieldCode, TF(t, "The field '%s' of the frozen class '%s' is a '%s': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas", f->name, decl->name, S_(t, type)), f->h.line);
     }
 }
 static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int line) {
@@ -29484,9 +29489,9 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
         }
         if (i == 0 && c->callee->kind == EK_MemberExpr && streq0(((FcMemberExpr*)c->callee)->name, "Send") && calleeTarget && calleeTarget->kind == STK_Class && streq0(calleeTarget->cls, "Channel")
             && c->args->count == 1 && (arg->kind == STK_Class || arg->kind == STK_Object || arg->kind == STK_Array) && !IsFreshOrWorded(ae)) {
-            bool record = false;
-            if (arg->kind == STK_Class && arg->cls) { FcList* ch = Chain(t, arg); record = ch->count > 0 && ((FcClassDecl*)((FcChainEntry*)ch->items[0])->decl)->isRecord; }
-            if (!record) ReportError(t, TC_ChannelWordCode, "An object goes into a channel only with a word: 'Send(copy x)' (a copy) or 'Send(take x)' (moved) - or fresh ('new', 'new T[n]', an array literal, the result of a call)", c->h.line);
+            bool frozen = false;
+            if (arg->kind == STK_Class && arg->cls) { FcList* ch = Chain(t, arg); frozen = ch->count > 0 && ((FcClassDecl*)((FcChainEntry*)ch->items[0])->decl)->isFrozen; }
+            if (!frozen) ReportError(t, TC_ChannelWordCode, "An object goes into a channel only with a word: 'Send(copy x)' (a copy) or 'Send(take x)' (moved) - or fresh ('new', 'new T[n]', an array literal, the result of a call)", c->h.line);
         }
     }
     if (open) {
@@ -31730,7 +31735,7 @@ static FcDict* FieldCandidates(FcTC* t) {
             if (member->kind == SK_PropertyDecl && !(((FcPropertyDecl*)member)->type && ((FcPropertyDecl*)member)->type->nonNull)) { fcSetAdd(&t->otherFieldNames, ((FcPropertyDecl*)member)->name); continue; }
             if (member->kind != SK_FieldDecl) continue;
             fd = (FcFieldDecl*)member;
-            candidate = (decl->h.source >= t->firstUserSource || fcInferDefinedClass(decl)) && (fcInferDefinedClass(decl) || !fcReflectionUsed(t)) && !decl->isRecord && fd->arrayRanks->count == 0
+            candidate = (decl->h.source >= t->firstUserSource || fcInferDefinedClass(decl)) && (fcInferDefinedClass(decl) || !fcReflectionUsed(t)) && !decl->isFrozen && fd->arrayRanks->count == 0
                 && fd->type && !fd->type->nonNull && fd->type->pointerDepth == 0 && fd->type->arrayRank == 0 && fd->type->lambdaSignature == NULL && fd->type->typeArgs == NULL
                 && (streq0(fd->type->baseName, "int") || streq0(fd->type->baseName, "float") || streq0(fd->type->baseName, "bool"))
                 && (fd->initializer == NULL ? fcInferUninitializedDefined() && SetBeforeRead(t, decl, fd) : IsConstantValue(fd->initializer));
@@ -32802,7 +32807,7 @@ FIRE_OP(CancelPush, 160, "1", Base)
 FIRE_OP(CancelPop, 161, "", Base)
 FIRE_OP(HasMember, 162, "2", Base)
 FIRE_OP(InitNext, 163, "", Base)
-FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(FrozenCheck, 164, "1", Base)
 FIRE_OP(SetEndWait, 165, "", Base)
 FIRE_OP(TypeParamIsOf, 166, "22", Base)
 FIRE_OP(ShiftRightLogical, 167, "", Base)
@@ -33127,7 +33132,7 @@ FIRE_OP(CancelPush, 160, "1", Base)
 FIRE_OP(CancelPop, 161, "", Base)
 FIRE_OP(HasMember, 162, "2", Base)
 FIRE_OP(InitNext, 163, "", Base)
-FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(FrozenCheck, 164, "1", Base)
 FIRE_OP(SetEndWait, 165, "", Base)
 FIRE_OP(TypeParamIsOf, 166, "22", Base)
 FIRE_OP(ShiftRightLogical, 167, "", Base)
@@ -33977,7 +33982,7 @@ struct FcRtClass {
     const char* name;
     FcClassDecl* decl;
     FcRtClass* base;
-    bool isActor, isRecord, isReflectionHelper, keep, notSerializable, noCopy;
+    bool isActor, isFrozen, isReflectionHelper, keep, notSerializable, noCopy;
     FcClassMeta* meta;
     FcList* interfaces;
     FcList* baseTypeArgs;    /* NULL: none */
@@ -36224,17 +36229,17 @@ static FcDict* CompileClasses(FcComp* cm, FcList* program) {
             fcSetAdd(set, walk);
         }
         rc->isActor = isActor;
-        rc->isRecord = rc->decl->isRecord;
+        rc->isFrozen = rc->decl->isFrozen;
     }
     FC_DICT_EACH(classes, e) {
         FcRtClass* rc = (FcRtClass*)e->value;
-        bool baseIsRecord;
+        bool baseIsFrozen;
         if (rc->base == NULL) continue;
-        baseIsRecord = rc->base->decl ? rc->base->decl->isRecord : rc->base->isRecord;
-        if (rc->decl->isRecord && !baseIsRecord)
-            fcCompAddError(cm, fcFmt(c, "The record '%s' cannot derive from the class '%s': a record derives only from a record.", rc->name, rc->base->name), rc->decl->h.line, rc->decl->h.source);
-        else if (!rc->decl->isRecord && baseIsRecord)
-            fcCompAddError(cm, fcFmt(c, "The class '%s' cannot derive from the record '%s': only a record derives from a record.", rc->name, rc->base->name), rc->decl->h.line, rc->decl->h.source);
+        baseIsFrozen = rc->base->decl ? rc->base->decl->isFrozen : rc->base->isFrozen;
+        if (rc->decl->isFrozen && !baseIsFrozen)
+            fcCompAddError(cm, fcFmt(c, "The frozen class '%s' cannot derive from the class '%s': a frozen class derives only from a frozen class.", rc->name, rc->base->name), rc->decl->h.line, rc->decl->h.source);
+        else if (!rc->decl->isFrozen && baseIsFrozen)
+            fcCompAddError(cm, fcFmt(c, "The class '%s' cannot derive from the frozen class '%s': only a frozen class derives from a frozen class.", rc->name, rc->base->name), rc->decl->h.line, rc->decl->h.source);
     }
     cm->sh->knownClassNames = fcDictNew(c, FC_KEY_STR);
     FC_DICT_EACH(classes, e) fcSetAdd(cm->sh->knownClassNames, e->key);
@@ -37156,7 +37161,7 @@ static int EmitResultLeft(FcComp* cm, const FcBlockStmt* body, bool derived) {
 #define RAWADD_ANY 0xFF
 #define RAWADD_TYPED 0xFE
 static void EmitRawAdd(FcComp* cm, const FcRtClass* rc, const FcMethodDecl* add) {
-    const FcFieldDecl* items = rc->decl->isRecord ? NULL : fcRawAddField(rc->decl);
+    const FcFieldDecl* items = rc->decl->isFrozen ? NULL : fcRawAddField(rc->decl);
     const FcLambdaParam* param = (const FcLambdaParam*)add->params->items[0];
     const FcTypeRef* type = param->type;
     int k = RAWADD_TYPED;
@@ -38011,7 +38016,7 @@ static void CompileExprStmt(FcComp* cm, FcExpr* expr) {
     EmitReleaseTemps(cm, expr);
 }
 
-/* ResolvedRef.Equals (a record: by value) */
+/* ResolvedRef.Equals (a frozen object: by value) */
 static bool fcRefEquals(const FcResolvedRef* a, const FcResolvedRef* b) {
     if (a == b) return true;
     if (!a || !b || a->kind != b->kind) return false;
@@ -40302,7 +40307,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
     int i;
     FcUnaryExpr* copy = FC_NEW(c, FcUnaryExpr, .h = { EK_UnaryExpr, with->h.line }, .op = with->copy == UOP__NONE ? UOP_DeepCopy : with->copy, .operand = with->source);
     CompileExpr(cm, (FcExpr*)copy);
-    if (with->copy == UOP__NONE) { E_op(cm, OP_RecordCheck); E_u8(cm, 1); }
+    if (with->copy == UOP__NONE) { E_op(cm, OP_FrozenCheck); E_u8(cm, 1); }
     for (i = 0; i < with->sets->count; i++) {
         FcWithSet* set = (FcWithSet*)with->sets->items[i];
         bool claim = false;
@@ -40322,7 +40327,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
         else { E_op(cm, OP_SetField); E_u16(cm, E_str(cm, set->name)); }
         E_op(cm, OP_Pop);
     }
-    E_op(cm, OP_RecordCheck);
+    E_op(cm, OP_FrozenCheck);
     E_u8(cm, 0);
 }
 
@@ -41740,7 +41745,7 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
     int i;
     pfStr(w, rc->name);
     if (!rc->base) pfUInt(w, 0); else pfCount(w, FC_VALI(fcDictGet(w->classes, rc->base)));
-    pfU8(w, (rc->isActor ? 1 : 0) | (rc->isRecord ? 2 : 0) | (rc->isReflectionHelper ? 4 : 0) | (rc->keep ? 8 : 0) | (rc->notSerializable ? 16 : 0) | (rc->noCopy ? 32 : 0));
+    pfU8(w, (rc->isActor ? 1 : 0) | (rc->isFrozen ? 2 : 0) | (rc->isReflectionHelper ? 4 : 0) | (rc->keep ? 8 : 0) | (rc->notSerializable ? 16 : 0) | (rc->noCopy ? 32 : 0));
     if (!rc->meta) pfBool(w, false);
     else {
         pfBool(w, true);
@@ -42352,7 +42357,7 @@ static FcRtClass* prClass(FcPfReader* r, int* baseRef) {
     *baseRef = prCount(r);
     flags = prU8(r);
     rc = fcRtClassNew(c, name, NULL);
-    rc->isActor = (flags & 1) != 0; rc->isRecord = (flags & 2) != 0; rc->isReflectionHelper = (flags & 4) != 0; rc->keep = (flags & 8) != 0;
+    rc->isActor = (flags & 1) != 0; rc->isFrozen = (flags & 2) != 0; rc->isReflectionHelper = (flags & 4) != 0; rc->keep = (flags & 8) != 0;
     rc->notSerializable = (flags & 16) != 0; rc->noCopy = (flags & 32) != 0;
     if (prBool(r)) {
         FcClassMeta* meta = (FcClassMeta*)fcAlloc(c, sizeof *meta);
@@ -44832,7 +44837,7 @@ FIRE_OP(CancelPush, 160, "1", Base)
 FIRE_OP(CancelPop, 161, "", Base)
 FIRE_OP(HasMember, 162, "2", Base)
 FIRE_OP(InitNext, 163, "", Base)
-FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(FrozenCheck, 164, "1", Base)
 FIRE_OP(SetEndWait, 165, "", Base)
 FIRE_OP(TypeParamIsOf, 166, "22", Base)
 FIRE_OP(ShiftRightLogical, 167, "", Base)
@@ -45035,7 +45040,7 @@ FIRE_OP(CancelPush, 160, "1", Base)
 FIRE_OP(CancelPop, 161, "", Base)
 FIRE_OP(HasMember, 162, "2", Base)
 FIRE_OP(InitNext, 163, "", Base)
-FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(FrozenCheck, 164, "1", Base)
 FIRE_OP(SetEndWait, 165, "", Base)
 FIRE_OP(TypeParamIsOf, 166, "22", Base)
 FIRE_OP(ShiftRightLogical, 167, "", Base)
@@ -47641,7 +47646,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     const char* dead;
     const char* ofParamCheck;
     bool onlyAlive, ownFields;
-    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return NULL;
+    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isFrozen) return NULL;
     if ((index = DirectFieldIndex(g, rc, name, from)) < 0) return NULL;
     unit = fgFieldRequiredUnit(rc, name);
     kind = fgFieldRequiredKind(rc, name);
@@ -48622,8 +48627,8 @@ static const char* CArray(FgGen* g, const char* type, const char* name, FcList* 
 
 static const char* NewObjectCall(FgGen* g, const FgClassInfo* cls, const char* owner);
 static const char* DefaultArgsPre(FgGen* g, FcProto* proto, int argc, const char* self, const char* list, const char** args);
-static const char* RecInitEnter(const FgClassInfo* cls);
-static const char* RecInitLeave(const FgClassInfo* cls);
+static const char* FrzInitEnter(const FgClassInfo* cls);
+static const char* FrzInitLeave(const FgClassInfo* cls);
 /* taf_N: the first value of a `defined` type argument of this type (TArg.first; vmFirstPlain and OP_FirstValue of the VM); "NULL": there is none, or the
  * program never asks (OpCode.FirstValue) */
 static const char* TArgFirstFn(FgGen* g, const char* text, int id, FcBuf* sb) {
@@ -51807,7 +51812,7 @@ static const char* FieldHelpersCore(FgGen* g, const char* name) {
         for (k = 0; k < ids->count; k++) if (FC_VALI(ids->items[k]) == cls->id) has = true;
         if (!has) continue;
         check = FieldStoreChecks(g, cls->rc, name, " ");
-        if (cls->rc->isRecord) check = fcFmt(g->c, "if (FIRE_UNLIKELY(!recInit(o))) { recordWriteError(o, %s); return; } %s", CString(g, name), check);
+        if (cls->rc->isFrozen) check = fcFmt(g->c, "if (FIRE_UNLIKELY(!frzInit(o))) { frozenWriteError(o, %s); return; } %s", CString(g, name), check);
         if (*check) fgArmAdd(g, unitArms, cls->id, fcFmt(g->c, "%sbreak;", check));
     }
     unitCode = unitArms->count == 0 ? "" : fcFmt(g->c, "    switch (o->cls) {\n%s        default: break;\n    }\n%s", MergedCases(g, unitArms, NULL), fcFmt(g->c, "%s%s", g->usesExceptions ? "    if (FIRE_UNLIKELY(g_unwind.active)) return;\n" : "", g->usesFieldGives ? "    g_unwind.gave = x;\n" : ""));
@@ -51987,7 +51992,7 @@ static void FieldArms(FgGen* g, const char* name, FcList* classes, FcList* getAr
             fgArmAdd(g, getArms, label, g->usesThreads && RawTypeAt(g, cls->rc, index) == 0 ? fcFmt(g->c, "{ %sreturn fieldTaken(&o->h, %s); }", fieldGuard, FieldRead(g, cls->rc, index, "o"))
                 : fcFmt(g->c, "{ %sreturn %s; }", fieldGuard, FieldRead(g, cls->rc, index, "o")));
             unit = FieldStoreChecks(g, cls->rc, name, g->usesExceptions ? " if (FIRE_UNLIKELY(g_unwind.active)) return; " : " ");
-            if (cls->rc->isRecord) fieldGuardSet = fcFmt(g->c, "%sif (FIRE_UNLIKELY(!recInit(o))) { recordWriteError(o, %s); return; } ", fieldGuardSet, CString(g, name));
+            if (cls->rc->isFrozen) fieldGuardSet = fcFmt(g->c, "%sif (FIRE_UNLIKELY(!frzInit(o))) { frozenWriteError(o, %s); return; } ", fieldGuardSet, CString(g, name));
             if (*unit && (g->usesFieldGives || Modular)) unit = fcFmt(g->c, "%sg_unwind.gave = x; ", unit);
             FieldPlace(g, cls->rc, index, &armSlot, &armHalf);
             if ((rawArm = RawRef(g, cls->rc, index, "o")) != NULL) {
@@ -52304,7 +52309,7 @@ static const char* DescFlags(const FcRtClass* rc) {
     static const char* const text[] = {"0u", "1u", "2u", "3u", "4u", "5u", "6u", "7u"};
     return text[(fgIsNoCopy(rc) ? 1 : 0) | (fgIsExceptionClass(rc) ? 2 : 0) | (ForeachOwnWay(rc) ? 4 : 0)];
 }
-static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb);
+static const char* FrozenFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb);
 /* The descriptor of a class (a row of FireClassDesc) */
 static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, FcBuf* columns, bool excTypes) {
     FcList* chain = fcListNew(g->c);
@@ -52312,7 +52317,7 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
     const char* destroy = "NULL";
     const char* toString;
     const char* types = "NULL";
-    const char* record;
+    const char* frozen;
     const char* modular;
     FcProto* m;
     int message = -1, ticks = -1, i, slot, half;
@@ -52341,8 +52346,8 @@ static const char* DescRow(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb, 
         }
     }
     modular = Modular ? ModularDescColumns(g, cls->rc, columns, id) : "";
-    record = cls->rc->isRecord ? RecordFunctions(g, cls, id, sb) : ", NULL, NULL, NULL";
-    return fcFmt(g->c, "{%s, %d, %d, %d, %s, %s, %s%s, %s%s}", CString(g, cls->rc->name), FG_NAMES(cls->rc)->count, message, ticks, destroy, toString, types, modular, DescFlags(cls->rc), record);
+    frozen = cls->rc->isFrozen ? FrozenFunctions(g, cls, id, sb) : ", NULL, NULL, NULL";
+    return fcFmt(g->c, "{%s, %d, %d, %d, %s, %s, %s%s, %s%s}", CString(g, cls->rc->name), FG_NAMES(cls->rc)->count, message, ticks, destroy, toString, types, modular, DescFlags(cls->rc), frozen);
 }
 /* The descriptors of the classes (FireClassDesc in fire_rt.h, one row per class id) */
 static const char* ClassDescTable(FgGen* g) {
@@ -52395,8 +52400,8 @@ static const char* ClassDescTable(FgGen* g) {
     }
     return fcBufDone(g->c, &sb);
 }
-/* A record (step 9): `==` and the hash of a key by its fields, the check of what it holds at the end of its construction. */
-static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb) {
+/* A frozen object (step 9): `==` and the hash of a key by its fields, the check of what it holds at the end of its construction. */
+static const char* FrozenFunctions(FgGen* g, const FgClassInfo* cls, int id, FcBuf* sb) {
     FcList* names = FG_NAMES(cls->rc);
     FcBuf eq = {0};
     FcBuf hash = {0};
@@ -52406,9 +52411,9 @@ static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcB
     int i;
     fcBufStr(&eq, ""); fcBufStr(&hash, ""); fcBufStr(&check, "");
     for (i = 0; i < names->count; i++) {
-        fcBufFmt(&eq, "    if (!recFieldEq(%s, %s)) return false;\n", FieldRead(g, cls->rc, i, "o"), FieldRead(g, cls->rc, i, "p"));
-        fcBufFmt(&hash, "    h = (h ^ (uint64_t)recFieldHash(%s)) * 1099511628211ULL;\n", FieldRead(g, cls->rc, i, "o"));
-        fcBufFmt(&check, "    f_ = %s; if (!recFieldOk(f_)) return recordFieldError(a, %s, f_);\n", FieldRead(g, cls->rc, i, "o"), CString(g, (const char*)names->items[i]));
+        fcBufFmt(&eq, "    if (!frzFieldEq(%s, %s)) return false;\n", FieldRead(g, cls->rc, i, "o"), FieldRead(g, cls->rc, i, "p"));
+        fcBufFmt(&hash, "    h = (h ^ (uint64_t)frzFieldHash(%s)) * 1099511628211ULL;\n", FieldRead(g, cls->rc, i, "o"));
+        fcBufFmt(&check, "    f_ = %s; if (!frzFieldOk(f_)) return frozenFieldError(a, %s, f_);\n", FieldRead(g, cls->rc, i, "o"), CString(g, (const char*)names->items[i]));
     }
     fcU16FromFc8(cls->rc->name, &u);
     for (i = 0; i < u.len; i++) seed = (seed ^ u.p[i]) * 1099511628211ULL;
@@ -52422,7 +52427,7 @@ static const char* RecordFunctions(FgGen* g, const FgClassInfo* cls, int id, FcB
 static const char* InitOpen(FgGen* g, const char* obj) {
     if (!g->initNext) return "";
     g->initNext = false;
-    return fcFmt(g->c, "{ RecInit wi_; wi_.o = %s.kind == K_Class && leafAlive(%s) ? asObj(%s) : NULL; wi_.next = g_recInit; g_recInit = &wi_; ", obj, obj, obj);
+    return fcFmt(g->c, "{ FrzInit wi_; wi_.o = %s.kind == K_Class && leafAlive(%s) ? asObj(%s) : NULL; wi_.next = g_frzInit; g_frzInit = &wi_; ", obj, obj, obj);
 }
 /* The class of channels `name` (Channel, ChannelEnd) as this generator writes its id: one it registered, or - a library - the class of core (another
  * module's), whether or not the library's own code makes one (a channel may come from the program). */
@@ -52449,8 +52454,8 @@ static void NoteFireWith(FgGen* g) {
     if (LibraryRole && (fcDictHas(g->program->program->classes, "Channel") || fcDictHas(g->program->program->classes, "ChannelEnd")) && AnyClassHasMethod(g, "__End", 0))
         AddDispatcher(g, "__End", 0);
 }
-static const char* RecInitEnter(const FgClassInfo* cls) { return cls->rc->isRecord ? "RecInit ri_; ri_.o = asObj(o); ri_.next = g_recInit; g_recInit = &ri_; " : ""; }
-static const char* RecInitLeave(const FgClassInfo* cls) { return cls->rc->isRecord ? "g_recInit = ri_.next; " : ""; }
+static const char* FrzInitEnter(const FgClassInfo* cls) { return cls->rc->isFrozen ? "FrzInit ri_; ri_.o = asObj(o); ri_.next = g_frzInit; g_frzInit = &ri_; " : ""; }
+static const char* FrzInitLeave(const FgClassInfo* cls) { return cls->rc->isFrozen ? "g_frzInit = ri_.next; " : ""; }
 /* ---- (native/forge/gen/cppgenerator2.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/gen/cppgenerator3.c ---- */
 /* native/forge/gen/cppgenerator3.c - the generator, part 3: the flow state (Flow, Out, Region), the switches of the
@@ -57865,8 +57870,8 @@ static FcList* NewCases(FgGen* g, const FcRtClass* rc, const FgClassInfo* info) 
             {
                 const char* make = NewObjectCall(g, info, "list");
                 const char* fn = GetFunc(g, ctor, FK_Ctor, 0)->name;
-                fcListAdd(g->c, byArgc, (void*)fcFmt(g->c, "            case %d: { %sValue o = %s; %s%s%s(o%s%s); %sctorEnd(o); return o; }", argc, guard, make, pre, RecInitEnter(info), fn,
-                    fcBufDone(g->c, &items), defaults, RecInitLeave(info)));
+                fcListAdd(g->c, byArgc, (void*)fcFmt(g->c, "            case %d: { %sValue o = %s; %s%s%s(o%s%s); %sctorEnd(o); return o; }", argc, guard, make, pre, FrzInitEnter(info), fn,
+                    fcBufDone(g->c, &items), defaults, FrzInitLeave(info)));
             }
         }
     }
@@ -61484,7 +61489,7 @@ static const FgInstr* RawAddOf(FgGen* gg, FgFunc* fn, int* items, FgCField* coun
     const FcRtClass* rc = fn->chunk->ownerClass;
     FgCode code;
     int n;
-    if (!rc || rc->isRecord || !fgHasSelf(fn) || fgParamCount(fn) != 1) return NULL;
+    if (!rc || rc->isFrozen || !fgHasSelf(fn) || fgParamCount(fn) != 1) return NULL;
     code = fgDecodedOf(gg, fn->chunk);
     if (code.n == 0 || code.p[0].op != OP_RawAdd) return NULL;
     add = &code.p[0];
@@ -62762,9 +62767,9 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             if (st->handlerCount > 0 && st->handlers[st->handlerCount - 1].region->outer == st->region) xOomPoll(x);   /* (a `return` out of a `try` block is its end) */
             isCtor = f->kind == FK_Ctor;
             if (!isCtor) JoinVarType(g, ReturnKey(g, f), Ty(d - 1));
-            if (isCtor && f->chunk->ownerClass && f->chunk->ownerClass->isRecord) {
-                FgClassInfo* recordClass = (FgClassInfo*)fcDictGet(g->classes, f->chunk->ownerClass->name);
-                if (recordClass) { E("recordCtorEnd(self, %s);", ClassIdExpr(g, recordClass)); Check(); }
+            if (isCtor && f->chunk->ownerClass && f->chunk->ownerClass->isFrozen) {
+                FgClassInfo* frozenClass = (FgClassInfo*)fcDictGet(g->classes, f->chunk->ownerClass->name);
+                if (frozenClass) { E("frozenCtorEnd(self, %s);", ClassIdExpr(g, frozenClass)); Check(); }
             }
             for (i = 0; i < st->scopeCount && !anything; i++) {
                 FcList* vars;
@@ -63867,13 +63872,13 @@ static const char* xScalarIntCondition(FgSC* x, const char* op, int ia, int ib, 
     return fcFmt(g->c, "(FIRE_LIKELY(%s.kind == K_Int) ? (%s) : %s)", mv, fast, slow);
 }
 /* `a == b` and `a != b` of two objects are the question whether they are the same one: no class one of them can be of has an operator== of its own or is a
- * record, which is compared by its fields. */
+ * frozen object, which is compared by its fields. */
 static bool xSameObjectOnly(FgSC* x, const char* opMethod, int k) {
     FcList* inst;
     int i;
     if (InterfaceOfType(g, Ty(k)) || xLeftMayOverload(x, opMethod, k)) return false;
     inst = InstancesOf(g, ObjClass(g, Ty(k)));
-    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return false;
+    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isFrozen) return false;
     return true;
 }
 /* The condition `a op b` of two texts, chars, values of an enum or objects, each of them that or undefined - what opEqC and lt would find out first; NULL: the
@@ -64374,9 +64379,9 @@ static FgStep StepCore2(FgSC* x) {
             g->initNext = true;
             g->kindsKept = true;
             return Next();
-        case OP_RecordCheck:
+        case OP_FrozenCheck:
             Need(1);
-            if (ins->a[0] == 1) E("recordRequire(%s);", SR(d - 1)); else E("(void)recordCheckV(%s);", SR(d - 1));
+            if (ins->a[0] == 1) E("frozenRequire(%s);", SR(d - 1)); else E("(void)frozenCheckV(%s);", SR(d - 1));
             Check();
             g->kindsKept = true;
             return Next();
@@ -64678,9 +64683,9 @@ static FgStep xOverloadedCall(FgSC* x, const FcRtClass* rc, const char* method, 
         g->pendingNewTArgs = NULL; g->pendingNewTArgsText = NULL;
         {
             const char* make = NewObjectCall(g, newClass, ownerExpr);
-            const char* enter = RecInitEnter(newClass);
+            const char* enter = FrzInitEnter(newClass);
             const char* owner = OwnerList();
-            const char* leave = RecInitLeave(newClass);
+            const char* leave = FrzInitLeave(newClass);
             E("{ Value o = %s; %s%s%s%s(o%s, &%s); %sctorEnd(o); %s = o; }", make, typeArgsSet, newClass->rc->isActor ? "markActor(o); " : "", enter, selector->name, args, owner, leave, S(slot));
         }
         ArgsAfter(argc, mask, S(slot));
@@ -64978,7 +64983,7 @@ static FgStep xSetField(FgSC* x) {
     field = Str(ins->a[0]);
     fcSetAdd(g->fieldNames, field);
     sfObj = SR(d - 2); sfValue = SR(d - 1);
-    initOpen = InitOpen(g, sfObj); initClose = *initOpen ? " g_recInit = wi_.next; }" : "";
+    initOpen = InitOpen(g, sfObj); initClose = *initOpen ? " g_frzInit = wi_.next; }" : "";
     onSelf = IsThis(sfObj) && fgHasSelf(f);
     gives = false;
     if ((direct = xDirectSetField(x, field, sfObj, onSelf && st->selfAlive)) != NULL) {
@@ -65020,7 +65025,7 @@ static bool xStoreField(FgSC* x, const char* field, const char* obj, const char*
     const char* store = xFieldStore(x, field, obj, v, direct, setter);
     bool gives = !direct && !setter && !xValueDropped(x);
     if (gives) { g->usesFieldGives = true; store = fcFmt(g->c, "g_unwind.gave = %s; %s", v, store); }
-    if (*init) store = fcFmt(g->c, "%s%s g_recInit = wi_.next; }", init, store);
+    if (*init) store = fcFmt(g->c, "%s%s g_frzInit = wi_.next; }", init, store);
     if (direct || (!setter && !HasProperty(g, field))) {
         ES(store);
         Check();
@@ -65171,8 +65176,8 @@ static FgStep xNewObject(FgSC* x) {
     g->pendingNewTArgs = NULL; g->pendingNewTArgsText = NULL;
     {
         const char* make = NewObjectCall(g, cls, ownerExpr);
-        const char* enter = RecInitEnter(cls);
-        const char* leave = RecInitLeave(cls);
+        const char* enter = FrzInitEnter(cls);
+        const char* leave = FrzInitLeave(cls);
         const char* t = T(slot);
         E("{ Value o = %s; %s%s%s%s%s(o%s%s); %sctorEnd(o); %s = o; }", make, typeArgsSet, cls->rc->isActor ? "markActor(o); " : "", dpre, enter, target->name, ctorArgs, dargs, leave, t);
     }
@@ -67514,7 +67519,7 @@ static FgStep StepCore4(FgSC* x) {
             }
             if (Str(ins->a[0])[0] == '\x08') {   /* (the loop variable of `foreach`: a destroyed element passes, as enumerating gives it - SPEC 2.5; the VM's GuardTopType) */
                 const char* s = S(d - 1);
-                g->deadPasses = true;   /* (also one that another thread destroys while the guard looks at it: a record lent through a channel) */
+                g->deadPasses = true;   /* (also one that another thread destroys while the guard looks at it: a frozen object lent through a channel) */
                 ES(fcFmt(g->c, "if (!(%s.kind == K_Class && !leafAlive(%s))) { %s }", s, s, ClassGuard(g, s, Str(ins->a[0]) + 1, WhatText(g, Str(ins->a[1])), SelfObj(f), f->hasCallTArgs ? "ctargs" : NULL, "")));
                 g->deadPasses = false;
                 Check();
@@ -69596,7 +69601,7 @@ static const char* ModDispatcher(FgGen* g, const char* name, int argc, bool entr
 /* ---- fields ---- */
 /* A field name of a module: its description `fd_` (FireFieldDesc, fire_rt.h - data: where the field of each class lies, its type, who may use it), which the runtime
  * reads and writes by (fireFieldGet, fireFieldSet, fireFieldPtrOf: one function for all fields). The rows of the member tables and the module's own call sites
- * (`gf_`/`sf_`/`fp_`) name it. A name with something data does not describe - a property, a unit, a record - has the functions `fget_`/`fset_`/`fptr_`. */
+ * (`gf_`/`sf_`/`fp_`) name it. A name with something data does not describe - a property, a unit, a frozen object - has the functions `fget_`/`fset_`/`fptr_`. */
 
 /* The function that checks a value for a field of a class, lambda or array type - one for each type (`what`: the text of the field for the
  * messages). */
@@ -69653,7 +69658,7 @@ static const char* FieldSlots(FgGen* g, const char* name, FcList* classes, int* 
             if ((get && !get->isStatic) || (set && !set->isStatic)) return NULL;
             continue;
         }
-        if (cls->rc->isRecord || fgFieldRequiredUnit(cls->rc, name)) return NULL;
+        if (cls->rc->isFrozen || fgFieldRequiredUnit(cls->rc, name)) return NULL;
         FieldPlace(g, cls->rc, index, &slot, &half);
         raw = RawTypeAt(g, cls->rc, index);
         if (raw == 0 && half >= 0) return NULL;
@@ -70541,7 +70546,7 @@ static const char* AbiHash(FgGen* g, const FcLinked* program, const FgModuleSpec
         for (k = 0; k < rc->interfaces->count; k++) fcBufFmt(&sb, "%s%s", k ? "," : "", (const char*)rc->interfaces->items[k]);
         fcBufStr(&sb, "] <");
         if (rc->baseTypeArgs) for (k = 0; k < rc->baseTypeArgs->count; k++) fcBufFmt(&sb, "%s%s", k ? "," : "", (const char*)rc->baseTypeArgs->items[k]);
-        fcBufFmt(&sb, ">%s%s%s%s\n", rc->isActor ? " actor" : "", rc->isRecord ? " record" : "", rc->notSerializable ? " ns" : "", rc->noCopy ? " nc" : "");
+        fcBufFmt(&sb, ">%s%s%s%s\n", rc->isActor ? " actor" : "", rc->isFrozen ? " frozen" : "", rc->notSerializable ? " ns" : "", rc->noCopy ? " nc" : "");
         fcBufStr(&sb, " layout ");
         for (k = 0; k < names->count; k++) fcBufFmt(&sb, "%s%s", k ? "," : "", (const char*)names->items[k]);
         fcBufChar(&sb, '\n');
@@ -90576,7 +90581,7 @@ static const char* fmBiscuitGenerate(FcCtx* c, const char* text, const char* sou
 /* ---- (native/forge/biscuitgenerator.c ends: native/forge/forge.c) ---- */
 /* ---- native/forge/datamodelgenerator.c ---- */
 /* native/forge/datamodelgenerator.c - the generator of data models: a data model (`.fdata`: JSON, json.c)
- * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and records, `Model` and `Context`.
+ * as fire - the classes of its entities with the attributes of the mapping of the package `data`, its enums and frozen objects, `Model` and `Context`.
  * A value of another kind than the field wants (a text for a number) is reported as an internal error. */
 
 #define FM_DATA_CURRENT_FORMAT 1
@@ -90585,7 +90590,7 @@ static const char* const fmDataKeywords[] = {
     "class", "var", "int", "float", "bool", "string", "char", "any", "undefined", "true", "false", "if", "else", "while", "for", "foreach", "in", "of", "from", "is",
     "return", "new", "delete", "namespace", "using", "func", "on", "off", "copy", "take", "replace", "try", "catch", "finally", "throw", "break", "continue", "switch", "case",
     "default", "static", "construct", "destruct", "fire", "sync", "unit", "enum", "interface", "extern", "native", "byte", "word", "do", "readonly", "flat", "override",
-    "record", "actor", "this", "base", "where", "to", "lambda", "await", "process", "taking", "handover", "defined", "trust", "terminate", "leave", "print",
+    "frozen", "actor", "this", "base", "where", "to", "lambda", "await", "process", "taking", "handover", "defined", "trust", "terminate", "leave", "print",
     NULL
 };
 static const char* const fmDataScalars[] = { "int", "float", "bool", "string", "char", "bytes", "DateTime", NULL };
@@ -90594,7 +90599,7 @@ typedef struct FmField {
     const char* name; const char* type; const char* column; bool key, generated, required; int length; bool unique, index, version, json;
     const char* comment; int line; const char* check; const char* dbType;
 } FmField;
-typedef struct FmEntity { const char* name; const char* table; bool record; const char* set; const char* comment; FcList* fields; int line; const char* view; FcList* checks; } FmEntity;
+typedef struct FmEntity { const char* name; const char* table; bool frozen; const char* set; const char* comment; FcList* fields; int line; const char* view; FcList* checks; } FmEntity;
 typedef struct FmTypeDecl { const char* name; FcList* fields; const char* comment; int line; } FmTypeDecl;
 typedef struct FmEnumDecl { const char* name; FcList* values; const char* comment; int line; } FmEnumDecl;
 typedef struct FmRelation {
@@ -90976,7 +90981,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             }
         en->view = fmJsonStr(e, "view");
         if (en->view && fmTrim(c, en->view)[0] == 0) en->view = NULL;
-        en->record = fmDataBool(e, "record");
+        en->frozen = fmDataBool(e, "frozen") || fmDataBool(e, "record");   /* ("record": its name until 1.1.2027) */
         en->set = fmJsonStr(e, "set");
         en->comment = fmJsonStr(e, "comment");
         en->fields = fmDataReadFields(c, e, lines, it->path);
@@ -91095,9 +91100,9 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
     for (i = 0; i < types->count; i++) {
         FmTypeDecl* t = (FmTypeDecl*)types->items[i];
         fmDataComment(c, &sb, t->comment, "    ");
-        fcBufFmt(&sb, "    record %s {\n", t->name);
+        fcBufFmt(&sb, "    frozen %s {\n", t->name);
         for (k = 0; k < t->fields->count; k++) fcBufFmt(&sb, "        %s\n", fmDataFieldLine(c, (FmField*)t->fields->items[k], columnNaming, false));
-        /* (a record is written in its constructor: one parameter per field) */
+        /* (a frozen object is written in its constructor: one parameter per field) */
         fcBufStr(&sb, "        construct(");
         for (k = 0; k < t->fields->count; k++) {
             FmField* fd = (FmField*)t->fields->items[k];
@@ -91126,7 +91131,7 @@ static const char* fmDataGenerate(FcCtx* c, const char* text, const char* path) 
             fcBufFmt(&sb, "    [Check %s]\n", fmDataLit(c, check));
         }
         /* (a class writes itself: p.Save(db), p.Delete(db), p.Reload(db) - Data.Entity) */
-        fcBufFmt(&sb, "%s%s%s", e->record ? "    record " : "    class ", e->name, e->record ? " {\n" : " : Data.Entity {\n");
+        fcBufFmt(&sb, "%s%s%s", e->frozen ? "    frozen " : "    class ", e->name, e->frozen ? " {\n" : " : Data.Entity {\n");
         for (k = 0; k < e->fields->count; k++) {
             FmField* fd = (FmField*)e->fields->items[k];
             if (fd->comment) fcBufFmt(&sb, "        // %s\n", fmReplace(c, fd->comment, "\n", " "));
@@ -105625,7 +105630,7 @@ FIRE_OP(CancelPush, 160, "1", Base)
 FIRE_OP(CancelPop, 161, "", Base)
 FIRE_OP(HasMember, 162, "2", Base)
 FIRE_OP(InitNext, 163, "", Base)
-FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(FrozenCheck, 164, "1", Base)
 FIRE_OP(SetEndWait, 165, "", Base)
 FIRE_OP(TypeParamIsOf, 166, "22", Base)
 FIRE_OP(ShiftRightLogical, 167, "", Base)
@@ -105825,7 +105830,7 @@ FIRE_OP(CancelPush, 160, "1", Base)
 FIRE_OP(CancelPop, 161, "", Base)
 FIRE_OP(HasMember, 162, "2", Base)
 FIRE_OP(InitNext, 163, "", Base)
-FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(FrozenCheck, 164, "1", Base)
 FIRE_OP(SetEndWait, 165, "", Base)
 FIRE_OP(TypeParamIsOf, 166, "22", Base)
 FIRE_OP(ShiftRightLogical, 167, "", Base)
@@ -105915,7 +105920,7 @@ static void tdClass(TdDumper* d, const char* key, FcRtClass* rc) {
     int i;
     fcBufStr(&flags, "");
 #define TD_FLAG(x, name) if (x) fcBufFmt(&flags, "%s%s", flags.len ? " " : "", name)
-    TD_FLAG(rc->isActor, "actor"); TD_FLAG(rc->isRecord, "record"); TD_FLAG(rc->isReflectionHelper, "reflectionHelper"); TD_FLAG(rc->keep, "keep");
+    TD_FLAG(rc->isActor, "actor"); TD_FLAG(rc->isFrozen, "frozen"); TD_FLAG(rc->isReflectionHelper, "reflectionHelper"); TD_FLAG(rc->keep, "keep");
     TD_FLAG(rc->notSerializable, "notSerializable"); TD_FLAG(rc->noCopy, "noCopy");
 #undef TD_FLAG
     tdLine(d, 0, fcFmt(c, "class %s%s base=%s flags=[%s]", tdQ(c, key), strcmp(key, rc->name) != 0 ? fcFmt(c, " name=%s", tdQ(c, rc->name)) : "", tdQ(c, rc->base ? rc->base->name : NULL), fcBufDone(c, &flags)));
@@ -107863,6 +107868,7 @@ FIRE_ERROR(E3215, PARSER, "A comparison alone does nothing: '{*} = ...' assigns,
 FIRE_ERROR(E3216, PARSER, "Expected an expression after 'catch' on its line ('catch F()', 'catch IOException F()'); a block is handled with 'try { ... } catch (e) { ... }'")
 FIRE_ERROR(E3217, PARSER, "'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block)")
 FIRE_ERROR(E3218, PARSER, "'catch {*}(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace")
+FIRE_ERROR(E3220, PARSER, "'record' is called 'frozen': write 'frozen {*} { ... }'")
 FIRE_ERROR(E3219, PARSER, "A declaration cannot stand behind 'catch': write 'var x = catch F()'")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
@@ -108194,7 +108200,7 @@ FIRE_OP(CancelPush, 160, "1", Base)
 FIRE_OP(CancelPop, 161, "", Base)
 FIRE_OP(HasMember, 162, "2", Base)
 FIRE_OP(InitNext, 163, "", Base)
-FIRE_OP(RecordCheck, 164, "1", Base)
+FIRE_OP(FrozenCheck, 164, "1", Base)
 FIRE_OP(SetEndWait, 165, "", Base)
 FIRE_OP(TypeParamIsOf, 166, "22", Base)
 FIRE_OP(ShiftRightLogical, 167, "", Base)
@@ -118814,7 +118820,7 @@ static void ftIndent(FcCtx* c, FtText* t) {
             if (f->type == TT_LBrace && !f->list) {
                 bool starts = f->fresh || p->first || before->type == TT_RBrace;
                 if (starts || p->type == TT_LBrace) f->decl = false;
-                if (p->type == TT_Class || p->type == TT_Interface || p->type == TT_Enum || p->type == TT_Actor || (starts && p->type == TT_Identifier && strcmp(p->word, "record") == 0)) f->decl = true;
+                if (p->type == TT_Class || p->type == TT_Interface || p->type == TT_Enum || p->type == TT_Actor || (starts && p->type == TT_Identifier && strcmp(p->word, "frozen") == 0)) f->decl = true;
                 f->fresh = false;
                 if (f->isSwitch && (p->type == TT_Case || p->type == TT_Default) && (starts || p->first)) f->inCase = f->caseOpen = true;
                 else if (p->type == TT_Colon && f->caseOpen && !(p->flags & FT_TERNARY)) { f->caseOpen = false; f->fresh = true; }
@@ -122090,11 +122096,11 @@ static const char* const svKeywords[] = {
 };
 static const char* const svTypeKeywords[] = { "bool", "int", "float", "char", "string", "byte", "word", "any" };
 /* The contextual words (docs/language/01-basics.md "Keywords"): names everywhere, words only where they mean something - offered only there (svFitsContext) */
-static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where", "delete" };
+static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where", "delete", "frozen" };
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
  * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
- * or method (`>` or `)`), `delete` at the start of a statement and after `try` and `catch`. */
+ * or method (`>` or `)`), `delete` at the start of a statement and after `try` and `catch`, `frozen` where a type or a declaration may begin. */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
     const char* before = NULL;
@@ -122102,6 +122108,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
     size_t i;
     while (p >= 0 && svIsSpaceTab(s[p])) p--;
     if (streq0(kw, "delete") && (p < 0 || s[p] == '\n' || s[p] == '\r' || s[p] == '{' || s[p] == '}' || s[p] == ';' || s[p] == ')')) return true;
+    if (streq0(kw, "frozen") && (p < 0 || strchr("\n\r{};(,<!$", s[p] < 128 ? (int)s[p] : 'a') != NULL)) return true;
     if (p < 0 || s[p] == '\n' || s[p] == '\r') return false;
     if (streq0(kw, "where")) return s[p] == '>' || s[p] == ')';
     if (!svIsWord(s[p])) return streq0(kw, "is") && (s[p] == ')' || s[p] == ']' || s[p] == '"' || s[p] == '\'');
@@ -122117,6 +122124,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
         for (i = 0; i < sizeof svContextualKeywords / sizeof svContextualKeywords[0]; i++)
             if (streq0(before, svContextualKeywords[i]) && !streq0(before, "temporary") && !streq0(before, "local") && !streq0(before, "global")) r = false;
     }
+    else if (streq0(kw, "frozen")) r = streq0(before, "of") || streq0(before, "public") || streq0(before, "private") || streq0(before, "protected") || streq0(before, "static") || streq0(before, "readonly");
     else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else") || streq0(before, "catch");
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");
@@ -128103,7 +128111,7 @@ static int svMoveFn(SvIndex* x, const char* path, void* arg, int n) {
         if (i > 0) {
             FcTokenType pt = SVTY(x, i - 1);
             if (pt == TT_Dot || pt == TT_Class || pt == TT_Actor || pt == TT_Interface || pt == TT_Enum || pt == TT_Namespace || pt == TT_Hash) continue;
-            if (SVTY(x, i - 1) == TT_Identifier && (strcmp(SVT(x, i - 1)->lexeme, "record") == 0 || strcmp(SVT(x, i - 1)->lexeme, "flag") == 0)) continue;
+            if (SVTY(x, i - 1) == TT_Identifier && (strcmp(SVT(x, i - 1)->lexeme, "frozen") == 0 || strcmp(SVT(x, i - 1)->lexeme, "flag") == 0)) continue;
             /* (on the line of a type before it: this is the name of a declaration `Shape Shape`; `of` and the like come before a type) */
             if (!tk->newlineBefore && pt == TT_Identifier && strcmp(SVT(x, i - 1)->lexeme, "of") != 0 && strcmp(SVT(x, i - 1)->lexeme, "from") != 0 && strcmp(SVT(x, i - 1)->lexeme, "under") != 0) continue;
             if (!tk->newlineBefore && svIsTypeKeyword(pt)) continue;
@@ -128443,7 +128451,7 @@ static void svFolding(SvIndex* x, FcBuf* b) {
  * `namespace` are searched, the bodies of classes and functions are jumped over.
  *   {"items":[{"kind","name","start","commentStart","end","namespaces":[{"name","start","open","close"}]}],
  *    "directives":[{"name","start","end"}], "conditional":bool}
- * kind: class, actor, record, interface, enum, unit, extension (`class extends X {}`, name ""). start: the first token of the declaration - its attributes
+ * kind: class, actor, frozen, interface, enum, unit, extension (`class extends X {}`, name ""). start: the first token of the declaration - its attributes
  * `[Keep]`, `flag`, `prefixed` too; commentStart: where the comment lines directly above it begin (no empty line between; start when there are none); end:
  * after the closing `}` (a unit without a body: after its symbol). namespaces: the blocks around it, the outermost first - `start` the `namespace` keyword,
  * `open` the `{`, `close` the `}`, offsets in UTF-16 units. directives: the lines `#import`, `#include`, `#using`, `#define`, `#undef` outside of every
@@ -128459,8 +128467,8 @@ static bool svDeclHead(SvIndex* x, int j, bool top, const char** kind, int* name
     if (j >= x->ntok) return false;
     if (SVTY(x, j) == TT_Class && j + 1 < x->ntok && SVTY(x, j + 1) == TT_Extends) { *kind = "extension"; k = j + 1; }
     else if (SVTY(x, j) == TT_Class || SVTY(x, j) == TT_Actor || SVTY(x, j) == TT_Interface || SVTY(x, j) == TT_Enum
-             || (svDeclWord(x, j, "record") && j + 2 < x->ntok && SVTY(x, j + 1) == TT_Identifier && (SVTY(x, j + 2) == TT_LBrace || SVTY(x, j + 2) == TT_Colon || SVTY(x, j + 2) == TT_Lt))) {
-        *kind = SVTY(x, j) == TT_Class ? "class" : SVTY(x, j) == TT_Actor ? "actor" : SVTY(x, j) == TT_Interface ? "interface" : SVTY(x, j) == TT_Enum ? "enum" : "record";
+             || (svDeclWord(x, j, "frozen") && j + 2 < x->ntok && SVTY(x, j + 1) == TT_Identifier && (SVTY(x, j + 2) == TT_LBrace || SVTY(x, j + 2) == TT_Colon || SVTY(x, j + 2) == TT_Lt))) {
+        *kind = SVTY(x, j) == TT_Class ? "class" : SVTY(x, j) == TT_Actor ? "actor" : SVTY(x, j) == TT_Interface ? "interface" : SVTY(x, j) == TT_Enum ? "enum" : "frozen";
         if (j + 1 >= x->ntok || SVTY(x, j + 1) != TT_Identifier) return false;
         *nameTok = j + 1;
         k = j + 1;

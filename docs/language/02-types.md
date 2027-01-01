@@ -143,7 +143,7 @@ static int Next(int a[], int i) {
   ends where `n` is assigned something that may be undefined or goes to a `ref` parameter. A field and an element (`this.n`, `a[i]`, `list[i]`) are not
   covered - each read may give another value: put it into a variable first.
 
-**Strings, enums and objects** can be `defined` too - `defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a record - at a
+**Strings, enums and objects** can be `defined` too - `defined string name`, `defined Color c`, `defined Dog pet`, `defined IShape s`, a frozen object - at a
 parameter, a field, a property, a return value and a variable, with the same check and the same messages:
 
 ```fire error TC001
@@ -248,7 +248,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC074` | a private field has the name of a private field of a base class: these are two fields (always a warning; see [Classes](08-classes.md)) |
 | `TC023` / `TC024` | a lambda or a `fire` block copies a local without `taking`/`handover` / `take` into such a copy (see [Lambdas](12-lambdas.md#captured-values)) |
 | `TC025` | `x??.name` where the type proves the member is never there (an error) |
-| `TC026` / `TC027` / `TC028` | a write to a field of a record / a record field that can change / `x with { }` on a class without `copy`/`flat` (errors) |
+| `TC026` / `TC027` / `TC028` | a write to a field of a frozen object / a field that can change / `x with { }` on a class without `copy`/`flat` (errors) |
 | `TC029` | `ch.Send(x)` of an object without `copy`/`take` (an error) |
 | `TC030` | an expression tree that is not a lambda with an expression body, or that changes something (an error) |
 | `TC031` | a temporary goes into a field without being taken: it dies at the end of the statement; the same for `take x` into a constructor or method that keeps only a reference (a field, a static field, an element, a list): it dies when the call ends (see [Ownership](13-ownership.md#temporaries-die-at-the-end-of-the-statement)) |
@@ -483,7 +483,7 @@ A variable, a field, a static field, a property, a parameter, a return value or 
 | a number, a number with a unit | `5`, `2.5`, `5m`, `2.5km` |
 | `true` / `false`, a `char` | `True` / `False`, the character |
 | a value of an enum | the name of its member (`Blue`) |
-| an object | its `ToString()` (see [Classes](08-classes.md#tostring)); without one `<object Name>` - a record too |
+| an object | its `ToString()` (see [Classes](08-classes.md#tostring)); without one `<object Name>` - a frozen object too |
 | an array | `<array>` |
 | a byte buffer | its bytes as characters (`buffer.ToString()`) |
 | `undefined` | stays `undefined` (`defined string` makes it the `ArgumentException`) |

@@ -1438,7 +1438,7 @@ static const char* DirectSetField(FgGen* g, const FcRtClass* rc, const char* nam
     const char* dead;
     const char* ofParamCheck;
     bool onlyAlive, ownFields;
-    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isRecord) return NULL;
+    for (i = 0; i < inst->count; i++) if (((FgClassInfo*)inst->items[i])->rc->isFrozen) return NULL;
     if ((index = DirectFieldIndex(g, rc, name, from)) < 0) return NULL;
     unit = fgFieldRequiredUnit(rc, name);
     kind = fgFieldRequiredKind(rc, name);
@@ -2419,8 +2419,8 @@ static const char* CArray(FgGen* g, const char* type, const char* name, FcList* 
 
 static const char* NewObjectCall(FgGen* g, const FgClassInfo* cls, const char* owner);
 static const char* DefaultArgsPre(FgGen* g, FcProto* proto, int argc, const char* self, const char* list, const char** args);
-static const char* RecInitEnter(const FgClassInfo* cls);
-static const char* RecInitLeave(const FgClassInfo* cls);
+static const char* FrzInitEnter(const FgClassInfo* cls);
+static const char* FrzInitLeave(const FgClassInfo* cls);
 /* taf_N: the first value of a `defined` type argument of this type (TArg.first; vmFirstPlain and OP_FirstValue of the VM); "NULL": there is none, or the
  * program never asks (OpCode.FirstValue) */
 static const char* TArgFirstFn(FgGen* g, const char* text, int id, FcBuf* sb) {

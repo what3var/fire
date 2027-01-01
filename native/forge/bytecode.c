@@ -382,7 +382,7 @@ struct FcRtClass {
     const char* name;
     FcClassDecl* decl;
     FcRtClass* base;
-    bool isActor, isRecord, isReflectionHelper, keep, notSerializable, noCopy;
+    bool isActor, isFrozen, isReflectionHelper, keep, notSerializable, noCopy;
     FcClassMeta* meta;
     FcList* interfaces;
     FcList* baseTypeArgs;    /* NULL: none */

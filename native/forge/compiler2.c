@@ -1838,7 +1838,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
     int i;
     FcUnaryExpr* copy = FC_NEW(c, FcUnaryExpr, .h = { EK_UnaryExpr, with->h.line }, .op = with->copy == UOP__NONE ? UOP_DeepCopy : with->copy, .operand = with->source);
     CompileExpr(cm, (FcExpr*)copy);
-    if (with->copy == UOP__NONE) { E_op(cm, OP_RecordCheck); E_u8(cm, 1); }
+    if (with->copy == UOP__NONE) { E_op(cm, OP_FrozenCheck); E_u8(cm, 1); }
     for (i = 0; i < with->sets->count; i++) {
         FcWithSet* set = (FcWithSet*)with->sets->items[i];
         bool claim = false;
@@ -1858,7 +1858,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
         else { E_op(cm, OP_SetField); E_u16(cm, E_str(cm, set->name)); }
         E_op(cm, OP_Pop);
     }
-    E_op(cm, OP_RecordCheck);
+    E_op(cm, OP_FrozenCheck);
     E_u8(cm, 0);
 }
 

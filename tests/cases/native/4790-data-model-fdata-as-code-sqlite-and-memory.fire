@@ -5,7 +5,7 @@ namespace Shop {
     /// <summary>How important a customer is</summary>
     enum Level { Low, Mid, High }
 
-    record Address {
+    frozen Address {
         public string city
         public string zipCode
         construct(string city, string zipCode) {
@@ -113,4 +113,4 @@ class App {
 App.Run("sqlite::memory:")
 App.Run("memory:")
 //# note: the code forge generates from a data model (forge fdata Shop.fdata), then the program that uses it
-//# name: Data/Model: ein Datenmodell (.fdata) als Code - Entitaeten mit Attributen, Enum, Record als JSON, one-to-many und many-to-many auf beiden Seiten, Benennung snake_plural/snake, Model und Context (Ensure, Script, Abfragen, Session) - SQLite und In-Memory
+//# name: Data/Model: ein Datenmodell (.fdata) als Code - Entitaeten mit Attributen, Enum, frozen Objekt als JSON, one-to-many und many-to-many auf beiden Seiten, Benennung snake_plural/snake, Model und Context (Ensure, Script, Abfragen, Session) - SQLite und In-Memory

@@ -7,7 +7,7 @@ len: stored
 len: Expected unit 'm', got: s.
 private: Field 'xs' of 'P' is private and cannot be accessed from here.
 private: Field 'xs' of 'P' is private and cannot be accessed from here.
-record: The record 'R' is unchangeable: its field 'a' is written only while it is constructed - a changed copy is 'copy r with { .a = ... }'.
+record: 'R' is frozen: its field 'a' is written only while it is constructed - a changed copy is 'copy r with { .a = ... }'.
 30
 2.5m
 probe 5 -> 6

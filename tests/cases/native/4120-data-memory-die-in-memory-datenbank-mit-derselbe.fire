@@ -68,7 +68,7 @@ class Lookup {
     public static int Adults(Data.Connection qdb, int lowest) { return qdb.From<Resident>().Where(p => p.age >= taking lowest).Count() }
 }
 enum Level { Low, Mid, High }
-record Address {
+frozen Address {
     public string city
     string zip
     construct(string city, string zip) { this.city = city; this.zip = zip }
@@ -94,7 +94,7 @@ class Customer {
         this.level = Level.Mid
     }
 }
-record Tag {
+frozen Tag {
     construct(string code, string label) { this.code = code; this.label = label }
     [Key] public string code
     public string label
@@ -103,12 +103,12 @@ class Revision {
     public int number
     public string note
 }
-record Pupil {
+frozen Pupil {
     public int id
     public string name
     construct(string name) { this.name = name }
 }
-record Person {
+frozen Person {
     public int id
     public string name
     public int age

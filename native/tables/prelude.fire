@@ -39,7 +39,7 @@ interface IException {
     string Message { get; set; }
     /// The stack of its first `throw`, a line per frame ("" when it was never thrown or the program shows no traces).
     string StackTrace { get; }
-    /// The frames of StackTrace as records.
+    /// The frames of StackTrace as frozen objects.
     StackFrame[] Frames { get; }
     /// Can its handler go on behind the `throw` with `e.resume()`?
     bool CanResume { get; }
@@ -63,7 +63,7 @@ class Exception : IException {
     /// first; "" when it was never thrown or the program shows no traces (`#stacktrace off`). As text `e` is only `Class: Message`.
     public string StackTrace { get { return __EnvCall(9, this) } }
 
-    /// The frames of StackTrace as records (function, file - "" for the prelude -, line - 0 without lines).
+    /// The frames of StackTrace as frozen objects (function, file - "" for the prelude -, line - 0 without lines).
     public StackFrame[] Frames {
         get {
             int n = __EnvCall(10, this, -1)
@@ -80,7 +80,7 @@ class Exception : IException {
 
 /// A frame of the stack trace of an exception (`e.Frames`): the function (`Store.Find`, `<main>`, `<lambda>`), its file as the trace shows it
 /// (relative to the folder of the program's first source; "" for the prelude) and its line (0: not known, or `#stacktrace calls`).
-record StackFrame {
+frozen StackFrame {
     public string Function
     public string File
     public int Line
@@ -152,7 +152,7 @@ class Completion {
 
 // A queue between threads (docs/ROADMAP_TASKS.md step 9): `Send` waits while it is full, `Receive` while it is empty (both serve meanwhile);
 // a closed and empty channel gives undefined (`foreach` ends). A thread gets it with `fire with ch` - an end of its own on the same queue.
-// A value goes as it is; an object, an array or a record only fresh (`new`, the result of a call), copied (`copy x`) or taken (`take x`): it
+// A value goes as it is; an object, an array or a frozen object only fresh (`new`, the result of a call), copied (`copy x`) or taken (`take x`): it
 // belongs to the channel while it travels, to the receiver after Receive. The channel closes when the one that made it ends. A channel is never
 // copied (`fire taking ch` is the ArgumentException): it goes to a thread with `fire with`.
 /// One end of a channel that sends A and receives B - what every channel offers: a two-way end of Channel.Pair<A, B> (ChannelEnd<A, B>), and
@@ -652,7 +652,7 @@ class ChannelIter<T> : IEnumerator<T> {
     public bool MoveNext() {
         any v = this.ch.Receive()   // (`any`: a lent value its owner destroyed meanwhile is handed on as it is - its use throws, SPEC 2.5)
         if (v == undefined) { return false }
-        this.current = try take v   // (a lent record stays its owner's)
+        this.current = try take v   // (a lent frozen object stays its owner's)
         return true
     }
     public T GetCurrent() { return this.current }

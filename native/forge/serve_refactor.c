@@ -1410,7 +1410,7 @@ static int svMoveFn(SvIndex* x, const char* path, void* arg, int n) {
         if (i > 0) {
             FcTokenType pt = SVTY(x, i - 1);
             if (pt == TT_Dot || pt == TT_Class || pt == TT_Actor || pt == TT_Interface || pt == TT_Enum || pt == TT_Namespace || pt == TT_Hash) continue;
-            if (SVTY(x, i - 1) == TT_Identifier && (strcmp(SVT(x, i - 1)->lexeme, "record") == 0 || strcmp(SVT(x, i - 1)->lexeme, "flag") == 0)) continue;
+            if (SVTY(x, i - 1) == TT_Identifier && (strcmp(SVT(x, i - 1)->lexeme, "frozen") == 0 || strcmp(SVT(x, i - 1)->lexeme, "flag") == 0)) continue;
             /* (on the line of a type before it: this is the name of a declaration `Shape Shape`; `of` and the like come before a type) */
             if (!tk->newlineBefore && pt == TT_Identifier && strcmp(SVT(x, i - 1)->lexeme, "of") != 0 && strcmp(SVT(x, i - 1)->lexeme, "from") != 0 && strcmp(SVT(x, i - 1)->lexeme, "under") != 0) continue;
             if (!tk->newlineBefore && svIsTypeKeyword(pt)) continue;

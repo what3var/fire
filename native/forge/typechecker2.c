@@ -16,7 +16,7 @@ static bool IsLocal(FcTC* t, const char* name);
 static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int line);
 static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line);
 static const char* BaseClassName(FcTC* t);
-static void CheckRecordDecl(FcTC* t, FcClassDecl* decl);
+static void CheckFrozenDecl(FcTC* t, FcClassDecl* decl);
 static void CheckOverrides(FcTC* t, FcClassDecl* decl);
 static void CheckImplementations(FcTC* t, FcClassDecl* decl);
 static FcList* TaTypeParams(FcTC* t, const char* name);
@@ -1411,7 +1411,7 @@ static void CheckClass(FcTC* t, FcClassDecl* decl) {
     CheckExceptionInterfaceImplementation(t, decl);
     CheckRawList(t, decl);
     CheckRawAdd(t, decl);
-    if (decl->isRecord) CheckRecordDecl(t, decl);
+    if (decl->isFrozen) CheckFrozenDecl(t, decl);
     CheckMembers(t, decl->members, decl->name);
     t->cls = previousClass;
     NarrowsBack(t, narrows);

@@ -106,7 +106,7 @@ Wo das alles nichts sagt, nimmt er den Typ, den die Typprüfung für den Ausdruc
 `defined`. Nicht für Arrays, nicht in einer getrennt gebauten Library und nicht in einem Programm mit `resume`.
 
 Eine Prüfung fragt darum nur, was noch offen ist. Hinter ihr hat der Wert den geprüften Typ, bis die Variable neu gesetzt wird: ein Parameter `Token t` ist geprüft, `t.text == what` danach nur noch ein Vergleich zweier Texte (`strEq`),
-`a.next == b` einer zweier Referenzen, wenn keine Klasse, die dort sein kann, ein `operator==` hat oder ein Record ist. Ob ein Objekt noch lebt, fragt jeder Zugriff weiter.
+`a.next == b` einer zweier Referenzen, wenn keine Klasse, die dort sein kann, ein `operator==` hat oder frozen ist. Ob ein Objekt noch lebt, fragt jeder Zugriff weiter.
 `FIRE_TYPE_ASSERT=1` schreibt für die Tests jeden dieser Typen als Prüfung in das C.
 
 ### Felder als C-Typen
@@ -455,7 +455,7 @@ Mit `"linkage": "source"` (Vorgabe) sieht der Generator das ganze Programm auf e
 * **Jedes Modul bedient seine eigenen Klassen**: seine Weichen, Feldhelfer und Typtests gehen nur über diese. Ein Objekt einer fremden Klasse geht über Tabellen der Member (`FireMembers`), die jedes Modul für seine Klassen schreibt; `fireFindMethod`, `fireGetField` und `fireIsOf` suchen darin.
 * **Feldhelfer eines Moduls** sind Daten: Ein `FireFieldDesc` (`fd_<feld>`) beschreibt das Feld je Klasse (`FireSlot`: Platz, Zahl oder Wert, Art, Breite, Besitzer eines nicht
   öffentlichen Feldes, eine Prüffunktion je Typ, `ck_`). `gf_`, `sf_` und `fp_` sind ein Aufruf von `fireFieldGet`, `fireFieldSet` und `fireFieldPtrOf` mit dieser Beschreibung; dort
-  stehen Proben, Threads und die Suche über die Tabellen einmal für alle. Eigenschaften, Einheiten, `record` und halbe Plätze behalten eine erzeugte Funktion (`fget_`, `fset_`, `fptr_`), die
+  stehen Proben, Threads und die Suche über die Tabellen einmal für alle. Eigenschaften, Einheiten, Felder von `frozen`-Klassen und halbe Plätze behalten eine erzeugte Funktion (`fget_`, `fset_`, `fptr_`), die
   in der Beschreibung steht. Kennt der Generator die Klasse und beweist die Typprüfung, dass der Wert passt, setzt der Code den Platz selbst (`fieldPut`) und ruft den Helfer nur für Proben,
   Threads und zerstörte Objekte. Eine Eigenschaft, die nur eine Zahl zurückgibt (`Count`), liest er am Ort. Ein Programm aus einem Stück hat weiter seine eigenen Helfer.
 * **Das Programm** kennt als einziges alle Klassen. Es ruft Members von Bibliotheken direkt, wo der Typ es sagt, und schreibt die Deskriptoren, JSON-Tabellen und Debug-Tabellen.

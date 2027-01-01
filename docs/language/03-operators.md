@@ -185,7 +185,7 @@ comparison "not equal". A comparison that stands alone as a statement does nothi
 
 `==` and `!=` compare numbers by value (units are converted: `1m == 100cm`), texts by their characters, `bool` and `char` by value, and objects, arrays and
 lambdas **by reference** - unless the class defines `operator==` ([Classes](08-classes.md#operator-overloading)). Two
-[records](08-classes.md#records) are equal when they are of the same record and their fields are equal. `<`, `<=`, `>`, `>=` compare numbers (with
+[frozen objects](08-classes.md#frozen-objects) are equal when they are of the same class and their fields are equal. `<`, `<=`, `>`, `>=` compare numbers (with
 units), characters and texts (ordinal, see [Strings](06-strings.md#comparing)).
 
 ```fire

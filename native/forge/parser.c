@@ -267,8 +267,9 @@ static const char* ParseDottedName(FcParser* p, const char* what);
 static bool IsCustomUnitWordAt(FcParser* p, int offset);
 static FcStmt* ParseClassDecl(FcParser* p);
 static FcStmt* ParseActorDecl(FcParser* p);
-static FcStmt* ParseRecordDecl(FcParser* p);
-static bool IsRecordStart(FcParser* p);
+static FcStmt* ParseFrozenDecl(FcParser* p);
+static bool IsFrozenStart(FcParser* p);
+static bool IsTypeWordStart(FcParser* p, const char* word);
 static FcList* ParseOptionalTypeParamNames(FcParser* p);
 static FcList* ParseTypeParamNamesVariance(FcParser* p, FcList* variances);
 static FcList* ParseWhereClauses(FcParser* p, FcList* typeParamNames, int declLine);
@@ -373,7 +374,7 @@ static bool HasCatchOfName(const FcTokens* tokens) {
     return false;
 }
 
-/* The heads `class Name<T> : Base, Other` (interface, record, actor) of a source. */
+/* The heads `class Name<T> : Base, Other` (interface, frozen, actor) of a source. */
 static void FindTypeHeads(FcCtx* c, const FcTokens* tokens, FcList* usings, FcList* into) {
     const FcToken* t = tokens->items;
     FcList* spaces = fcListNew(c);   /* the open namespaces, */
@@ -398,7 +399,7 @@ static void FindTypeHeads(FcCtx* c, const FcTokens* tokens, FcList* usings, FcLi
             i = j - 1;
             continue;
         }
-        if (!(t[i].type == TT_Class || t[i].type == TT_Interface || t[i].type == TT_Actor || (t[i].type == TT_Identifier && streq(t[i].lexeme, "record")))) continue;
+        if (!(t[i].type == TT_Class || t[i].type == TT_Interface || t[i].type == TT_Actor || (t[i].type == TT_Identifier && streq(t[i].lexeme, "frozen")))) continue;
         j = i + 2;
         if (j < n && t[j].type == TT_Lt) for (angle = 0; j < n; j++) { if (t[j].type == TT_Lt) angle++; else if (t[j].type == TT_Gt && --angle == 0) { j++; break; } }
         if (j >= n || t[j].type != TT_Colon) continue;
@@ -1652,7 +1653,8 @@ static FcStmt* ParseStatement(FcParser* p) {
     }
     if (Check(p, TT_Namespace)) return ParseNamespaceDecl(p);
     if (Check(p, TT_Actor)) return ParseActorDecl(p);
-    if (IsRecordStart(p)) return ParseRecordDecl(p);
+    if (IsFrozenStart(p)) return ParseFrozenDecl(p);
+    if (IsTypeWordStart(p, "record")) Error(p, fcFmt(p->ctx, "'record' is called 'frozen': write 'frozen %s { ... }'", PeekAt(p, 1)->lexeme), Peek(p));
     if (Check(p, TT_Interface)) return ParseInterfaceDecl(p);
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "inline") && PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "c")
         && !PeekAt(p, 1)->newlineBefore && PeekAt(p, 2)->type != TT_Assign)
@@ -3676,14 +3678,16 @@ static FcStmt* ParseGlobalHandlerDecl(FcParser* p) {
 }
 
 /* ---- classes ---- */
-static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord);
+static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen);
 static FcStmt* ParseClassDecl(FcParser* p) { return ParseClassOrActorDecl(p, false, false); }
 static FcStmt* ParseActorDecl(FcParser* p) { return ParseClassOrActorDecl(p, true, false); }
-static FcStmt* ParseRecordDecl(FcParser* p) { return ParseClassOrActorDecl(p, false, true); }
-static bool IsRecordStart(FcParser* p) {
+static FcStmt* ParseFrozenDecl(FcParser* p) { return ParseClassOrActorDecl(p, false, true); }
+/* `frozen Name {`, `frozen Name : Base {`, `frozen Name<T> ... {` (`record`: the word until 1.1.2027) */
+static bool IsTypeWordStart(FcParser* p, const char* word) {
     FcTokenType t2 = PeekAt(p, 2)->type;
-    return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "record") && PeekAt(p, 1)->type == TT_Identifier && (t2 == TT_LBrace || t2 == TT_Colon || t2 == TT_Lt);
+    return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, word) && PeekAt(p, 1)->type == TT_Identifier && (t2 == TT_LBrace || t2 == TT_Colon || t2 == TT_Lt);
 }
+static bool IsFrozenStart(FcParser* p) { return IsTypeWordStart(p, "frozen"); }
 
 static FcStmt* ParseClassExtensionDecl(FcParser* p, int line);
 
@@ -3713,7 +3717,7 @@ static void SpecializationAccess(FcList* members) {
     }
 }
 
-static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
+static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isFrozen) {
     int line = Peek(p)->line;
     const char* name;
     FcList* typeParamNames;
@@ -3724,9 +3728,9 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     const char* savedClassName;
     bool savedClassIsGeneric;
     if (isActor) Expect(p, TT_Actor, "Expected 'actor'");
-    else if (isRecord) Advance(p);
+    else if (isFrozen) Advance(p);
     else Expect(p, TT_Class, "Expected 'class'");
-    if (!isRecord && Check(p, TT_Extends)) return ParseClassExtensionDecl(p, line);
+    if (!isFrozen && Check(p, TT_Extends)) return ParseClassExtensionDecl(p, line);
     name = Expect(p, TT_Identifier, "Expected a class name")->lexeme;
     typeParamNames = ParseOptionalTypeParamNames(p);
     namespaces = CurrentNamespaces(p);
@@ -3759,7 +3763,7 @@ static FcStmt* ParseClassOrActorDecl(FcParser* p, bool isActor, bool isRecord) {
     Expect(p, TT_RBrace, "Expected '}' at the end of the class");
     SpecializationAccess(members);
     return (FcStmt*)FC_NEW(C_, FcClassDecl, .h = {SK_ClassDecl, p->sourceIndex, line}, .name = QualifyDeclName(p, name), .baseRefs = baseRefs, .members = members,
-        .typeParams = typeParams, .isActor = isActor, .isRecord = isRecord);
+        .typeParams = typeParams, .isActor = isActor, .isFrozen = isFrozen);
 }
 
 static void SkipOptionalNestedTypeArgs(FcParser* p) {
@@ -4254,8 +4258,8 @@ static FcStmt* AttributesBeforeClass(FcParser* p) {
     FcList* attributes = fcTryAttributes(p, start, p->cleanupCount);
     FcClassDecl* decl;
     if (!attributes) return NULL;
-    if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsRecordStart(p))) { p->pos = start; return NULL; }
-    decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsRecordStart(p) ? ParseRecordDecl(p) : ParseActorDecl(p));
+    if (attributes->count == 0 || !(Check(p, TT_Class) || Check(p, TT_Actor) || IsFrozenStart(p))) { p->pos = start; return NULL; }
+    decl = (FcClassDecl*)(Check(p, TT_Class) ? ParseClassDecl(p) : IsFrozenStart(p) ? ParseFrozenDecl(p) : ParseActorDecl(p));
     decl = (FcClassDecl*)fcNodeDup(p->ctx, decl, sizeof *decl);
     CheckDesignAttributes(p, attributes, DA_Class, NULL); CheckRawListAttribute(p, attributes, DA_Class, NULL); CheckRawAddAttribute(p, attributes, NULL);
     decl->attributes = attributes;

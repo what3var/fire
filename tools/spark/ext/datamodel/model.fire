@@ -49,7 +49,7 @@ namespace SparkData {
         public string Name = ""
         public string Table = ""
         public string Comment = ""
-        public bool Record = false
+        public bool Frozen = false
         public string Set = ""
         // the query of a view (the entity is a view of it, read only); "": a table
         public string View = ""
@@ -259,7 +259,7 @@ namespace SparkData {
                 var en = new SparkData.DmEntity(SparkData.DataModel.Str(e, "name"))
                 en.Table = SparkData.DataModel.Str(e, "table")
                 en.Comment = SparkData.DataModel.Str(e, "comment")
-                en.Record = SparkData.DataModel.Flag(e, "record")
+                en.Frozen = SparkData.DataModel.Flag(e, "frozen") || SparkData.DataModel.Flag(e, "record")   // ("record": its name until 1.1.2027)
                 en.Set = SparkData.DataModel.Str(e, "set")
                 en.View = SparkData.DataModel.Str(e, "view")
                 foreach (c in SparkData.DataModel.Strings(e, "checks")) { en.Checks.Add(c) }
@@ -390,7 +390,7 @@ namespace SparkData {
             var entities = new List<string>()
             foreach (e in this.Entities) {
                 var head = "    { \"name\": " + SparkData.DataModel.Q(e.Name) + SparkData.DataModel.Opt("table", e.Table)
-                if (e.Record) { head = head + ", \"record\": true" }
+                if (e.Frozen) { head = head + ", \"frozen\": true" }
                 head = head + SparkData.DataModel.Opt("set", e.Set) + SparkData.DataModel.Opt("comment", e.Comment) + SparkData.DataModel.Opt("view", e.View)
                 if (e.Checks.Count > 0) { head = head + ", \"checks\": [" + SparkData.DataModel.QList(e.Checks) + "]" }
                 entities.Add(head + ",\n      \"fields\": [\n" + SparkData.DataModel.Fields(e.Fields) + "\n      ] }")
