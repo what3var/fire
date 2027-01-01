@@ -1,4 +1,4 @@
-title: forge serve - a text while it is typed: what is wrong in one statement does not hide what is wrong in the others (a member, a statement, a brace, a text that is not finished)
+title: forge serve - a text while it is typed: what is wrong in one statement does not hide what is wrong in the others (a member, a statement, a brace, a text that is not finished); a `.` at the end of a line is no member of the next one where that would be wrong
 # the answers as lines: the document, then line:column code message
 sh $FORGE serve < $CASE/requests.txt > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.err; sed -n 's/^{"id":\([0-9]*\),"result":{"version"/== \1/p' $OUT/serve.out | sed 's/},{/}\n{/g; s/\[{/\n{/' | sed 's/^== \([0-9]*\).*/== \1/; s/^{"line":\([0-9]*\),"column":\([0-9]*\),"severity":"\([a-z]*\)","code":"\([A-Z0-9]*\)","message":"\(.*\)","file.*/\1:\2 \4 \5/' > $OUT/answers.txt
 sh diff $CASE/expected.txt $OUT/answers.txt

@@ -1,4 +1,4 @@
-title: forge serve - hover and signature of a method with overloads: all of them, the one that the arguments mean, the type parameters with their types; also in the hole of a format string, not in a comment or a text
+title: forge serve - hover and signature of a method with overloads: all of them, the one that the arguments mean, the type parameters with their types and the default values; also in the hole of a format string, not in a comment or a text
 # one answer a line
 sh $FORGE serve < $CASE/requests.txt > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.err; sed -n '/^{"id":\([2-9]\|1[0-9]\),/p' $OUT/serve.out > $OUT/answers.txt
 sh diff $CASE/expected.txt $OUT/answers.txt

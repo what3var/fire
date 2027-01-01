@@ -1097,6 +1097,7 @@ static SvLambdaParam* svDescribeLambdaParam(SvIndex* x, const char* name, int in
         else if (ty == TT_LParen || ty == TT_LBracket) { if (level == 0) { open = ty == TT_LParen ? k : -1; break; } level--; }
         else if (ty == TT_LBrace) { if (level == 0) break; level--; }
         else if (ty == TT_Comma && level == 0) argIndex++;
+        else if (ty == TT_Gt && level == 0) { int lt = svMatchBackward(x, k, TT_Lt, TT_Gt); if (lt > 0 && svTypeArgsEnd(x, lt, x->ntok) == k + 1) k = lt; }
         else if (ty == TT_Semicolon && level == 0) break;
         else if (ty == TT_Assign && level == 0 && argIndex == 0 && k == lambdaStart - 1 && k > 0) {   /* (`int lambda<Dog> f = d => `, `button.Click = e => `) */
             int s = svFirstTokenOfChainEndingAt(x, k - 1);
@@ -1114,6 +1115,7 @@ static SvLambdaParam* svDescribeLambdaParam(SvIndex* x, const char* name, int in
             if (ty == TT_LParen || ty == TT_LBracket || ty == TT_LBrace) lv++;
             else if (ty == TT_RParen || ty == TT_RBracket || ty == TT_RBrace) lv--;
             else if (ty == TT_Comma && lv == 0) args++;
+            else if (ty == TT_Lt) { int after = svTypeArgsEnd(x, q, x->ntok); if (after > 0) q = after - 1; }
         }
         if (SVTY(x, callee) == TT_Gt) { int lt = svMatchBackward(x, callee, TT_Lt, TT_Gt); if (lt > 0) { typeArgs = svTypeTextOf(x, lt, callee + 1); callee = lt - 1; } }
         if (callee >= 0 && SVTY(x, callee) == TT_Identifier) {
@@ -1649,4 +1651,42 @@ static SvType svExpectedAt(SvIndex* x, int offset) {
         }
         default: return svUnknown;
     }
+}
+/* behind a default value that begins at `p`: the comma outside of its brackets and texts, or the end */
+static const char* svDefaultEnd(const char* p) {
+    int level = 0;
+    char quote = 0;
+    for (; *p; p++) {
+        if (quote) { if (*p == '\\' && p[1]) p++; else if (*p == quote) quote = 0; continue; }
+        if (*p == '"' || *p == '\'') quote = *p;
+        else if (*p == '(' || *p == '[' || *p == '{') level++;
+        else if (*p == ')' || *p == ']' || *p == '}') level--;
+        else if (*p == ',' && level <= 0) break;
+    }
+    return p;
+}
+/* the text of a type or of a list of parameters (`named`: each ends with a name) with the type parameters replaced that are known */
+static const char* svWithTypes(SvIndex* x, const char* text, const SvSub* sub, bool named) {
+    FcBuf b = {0};
+    const char* p = text;
+    int i;
+    if (!sub->names) return text;
+    fcBufStr(&b, "");
+    while (*p) {
+        const char* a = p;
+        const SvType* with = NULL;
+        if (named && *p == ' ' && p[1] == '=') {   /* (a default value stays as it is written) */
+            for (a = svDefaultEnd(p); p < a; p++) fcBufChar(&b, *p);
+            continue;
+        }
+        while (svTextWordChar(*p)) p++;
+        if (p == a) { fcBufChar(&b, *p++); continue; }
+        for (i = 0; i < sub->names->count && i < sub->types->count; i++) {
+            const char* name = (const char*)sub->names->items[i];
+            if (strlen(name) == (size_t)(p - a) && strncmp(name, a, (size_t)(p - a)) == 0) with = (const SvType*)sub->types->items[i];
+        }
+        if (with && with->kind != TK_UNKNOWN && !(named && (*p == ',' || !*p || (*p == ' ' && p[1] == '=')) && a > text && a[-1] == ' ')) fcBufStr(&b, svWrittenType(x, *with));
+        else for (; a < p; a++) fcBufChar(&b, *a);
+    }
+    return fcBufDone(x->lang->tmp, &b);
 }

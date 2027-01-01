@@ -13,7 +13,7 @@ typedef enum SvTypeKind { TK_UNKNOWN, TK_INSTANCE, TK_STATIC, TK_ENUM, TK_PRIMIT
 typedef struct SvIndex SvIndex;
 typedef struct SvLang SvLang;
 
-typedef struct SvParam { const char* name; const char* type; const char* text; /* the type as written, for a signature: `ref int`, `List<int>` (NULL: `type`) */ const char* full; /* the whole type, with the brackets behind the name: `List<int>[]` (NULL: none) */ } SvParam;
+typedef struct SvParam { const char* name; const char* type; const char* text; /* the type as written, for a signature: `ref int`, `List<int>` (NULL: `type`) */ const char* full; /* the whole type, with the brackets behind the name: `List<int>[]` (NULL: none) */ const char* standard; /* the default value as it is written (NULL: none) */ } SvParam;
 /* a type as it is written: `Dictionary<string, List<defined int[]>>`, `undefined lambda<ref int>` - a blank only between two words and behind a comma */
 static void svTypeToken(FcBuf* b, const FcToken* t) {
     char last = b->len > 0 ? b->p[b->len - 1] : 0;
@@ -699,6 +699,7 @@ static const char* svFormatSignature(FcCtx* c, FcList* parms) {
         if (i) fcBufStr(&b, ", ");
         if (p->text || p->type) { fcBufStr(&b, p->text ? p->text : p->type); fcBufChar(&b, ' '); }
         fcBufStr(&b, p->name);
+        if (p->standard) fcBufFmt(&b, " = %s", p->standard);
     }
     return fcBufDone(c, &b);
 }
@@ -722,6 +723,10 @@ static int svExpressionEnd(SvIndex* x, int startIdx, int limit) {
         if (depth == 0 && k > startIdx && (t->newlineBefore || t->type == TT_Semicolon || t->type == TT_RBrace || t->type == TT_RParen || t->type == TT_RBracket || t->type == TT_Comma)) return k;
         if (t->type == TT_LParen || t->type == TT_LBracket || t->type == TT_LBrace) depth++;
         else if (t->type == TT_RParen || t->type == TT_RBracket || t->type == TT_RBrace) depth--;
+        else if (t->type == TT_Lt && k > startIdx && SVTY(x, k - 1) == TT_Identifier) {   /* (`new Dictionary<string, int>()`: the comma is no end) */
+            int after = svSkipAngleBrackets(x, k);
+            if (after > k + 1 && after < limit && (SVTY(x, after) == TT_LParen || SVTY(x, after) == TT_LBracket)) k = after - 1;
+        }
     }
     return limit;
 }
@@ -986,18 +991,30 @@ static int svCountParams(SvIndex* x, int paren) {
     return any ? commas + 1 : 0;
 }
 
+/* the default value of a parameter, for a signature: as it is written, one that is long or has several lines as `...` */
+static const char* svDefaultText(SvIndex* x, FcToken** toks, int from, int n) {
+    int a, e;
+    if (from >= n) return NULL;
+    a = svOffsetOf(x, toks[from]); e = svOffsetOf(x, toks[n - 1]) + toks[n - 1]->length;
+    if (e > x->srcLen) e = x->srcLen;
+    if (e <= a) return NULL;
+    if (toks[from]->line != toks[n - 1]->line || e - a > 40) return "...";
+    return fc8FromU16(x->c, x->src + a, e - a);
+}
 /* ReadParamList's FlushParam */
 static void svFlushParam(SvIndex* x, FcToken** toks, int n, FcList* out) {
     int assign = -1, nameIdx = -1, k, lambdaAt = -1, t2;
     const char* type = NULL;
     SvParam* p;
+    const char* standard = NULL;
     for (k = 0; k < n; k++) if (toks[k]->type == TT_Assign) { assign = k; break; }
-    if (assign >= 0) n = assign;
+    if (assign >= 0) { standard = svDefaultText(x, toks, assign + 1, n); n = assign; }
     for (k = n - 1; k >= 0; k--) if (toks[k]->type == TT_Identifier) { nameIdx = k; break; }
     if (nameIdx < 0) return;
     for (k = 0; k < n; k++) if (toks[k]->type == TT_Identifier && strcmp(toks[k]->lexeme, "lambda") == 0) { lambdaAt = k; break; }
     p = (SvParam*)fcAlloc(x->c, sizeof *p);
     p->name = toks[nameIdx]->lexeme;
+    p->standard = standard;
     if (nameIdx > 0) {
         FcBuf b = {0};
         fcBufStr(&b, "");

@@ -1,77 +1,92 @@
 == 2
-Dye
-Friend
-Name
-Paint
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 3
-Friend
+Add | (string key, Person value)
+Clear | ()
+ContainsKey | (string key) \u2192 bool
+ContainsValue | (Person value) \u2192 bool
 == 4
-Dye
-Friend
-Name
-Paint
+Add | (Person value)
+Clear | ()
+Contains | (Person value) \u2192 bool
+Count | Property : defined int
 == 5
-Dye
-Friend
-Name
-Paint
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 6
-Dye
-Friend
-Name
-Paint
+Friend | Field : Person
 == 7
-Dye
-Friend
-Name
-Paint
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 8
-Dye
-Friend
-Name
-Paint
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 9
-Dye
-Friend
-Name
-Paint
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 10
-Dye
-Friend
-Name
-Paint
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 11
-Message
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 12
-Dye
-Friend
-Name
-Paint
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 13
-X
-Y
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 14
-X
-Y
+Message | Property : string
 == 15
-Color.Red
-Color.Green
-Color.Blue
-c: 
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
 == 16
-Color.Red
-Color.Green
-Color.Blue
-c
+X | Field : int
+Y | Field : int
 == 17
-Person
-Point
-AccessDeniedException
-ArgumentException
+X | Field : int
+Y | Field : int
 == 18
-Dye
-Friend
-Name
-Paint
+Color.Red | Enum Color
+Color.Green | Enum Color
+Color.Blue | Enum Color
+c:  | named argument
 == 19
+Color.Red | Enum Color
+Color.Green | Enum Color
+Color.Blue | Enum Color
+c
 == 20
+Person | Class
+Point | Class
+AccessDeniedException | Class
+ArgumentException | Class
+== 21
+Dye | (Color c)
+Friend | Field : Person
+Name | Field : string
+Paint | Field : Color
+== 22
+== 23

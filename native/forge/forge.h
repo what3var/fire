@@ -39,6 +39,8 @@ typedef struct FcList FcList;
 typedef struct FcError { FcErrKind kind; const char* message; int line, column; const char* file; int source; FcList* list; } FcError;
 /* an error the parser went on behind: its source, the names whose declarations were left out with it (const char*), the lines of the member around it (0: none) */
 typedef struct FcRecovered { FcError error; int source; FcList* names; int memberFrom, memberTo; } FcRecovered;
+/* a `.` at the end of a line with its name at the start of the next (parser.c OpenDot): the lines of both */
+typedef struct FcOpenDot { int source, line, nameLine; } FcOpenDot;
 typedef struct FcTry { jmp_buf jb; struct FcTry* prev; } FcTry;
 
 /* ---- diagnostics ---- */
@@ -104,6 +106,8 @@ struct FcCtx {
     /* (serve_diag.c) the analysis of a text that does not parse: the errors are noted here (FcRecovered*) and the parser goes on behind them (parser.c ParseRecovering);
      * NULL: the first one ends it */
     FcList* recovered;
+    FcList* openDots;        /* FcOpenDot*: noted for the editor; NULL: nobody asks */
+    bool splitDots;          /* such a `.` ends its statement: a source with one is read going on behind its errors */
     FcList* resolveErrors;   /* `resolveAll`: the errors of the resolver (FcError*), which then does not end the analysis; NULL: none */
     bool resolveAll;
     FcList* filesSeen;       /* (the list of `fileSeen`) */

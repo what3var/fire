@@ -60,9 +60,7 @@
 == 12
 9:0 TC008 'Person' has no field, property or method 'Nam'
 13:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
-18:0 TC008 'Person' has no method 'print'
-18:0 TC019 'x' has no type: the type of its initializer is not known here. It becomes 'any' - nothing about it is checked, every use is looked up at run time and it takes the wide values of the native backend. Give it a type ('int x = ...'), or write 'any x = ...' if that is really meant
-19:0 E4022 Unknown identifier 'x'
+18:11 E3150 Expected a name after '.'
 20:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
 22:0 E4022 Unknown identifier 'unknownThing'
 == 13
@@ -143,3 +141,21 @@
 16:1 E3041 Unexpected token '}' (RBrace)
 19:0 TC001 Cannot assign a value of type 'string' to 'wrong' of type 'int'
 21:0 E4022 Unknown identifier 'unknownThing'
+== 26
+3:3 E3150 Expected a name after '.'
+5:0 TC001 Cannot assign a value of type 'string' to 'q' of type 'int'
+== 27
+3:3 E3150 Expected a name after '.'
+4:0 E4022 Unknown identifier 'q'
+5:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'
+== 28
+4:14 E3150 Expected a name after '.'
+7:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'
+== 29
+3:4 E3000 Expected a name after '?.'
+5:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'
+== 30
+5:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'
+== 31
+3:0 TC008 'Person' has no method 'Sayy'
+5:0 TC001 Cannot assign a value of type 'string' to 'r' of type 'int'

@@ -1362,6 +1362,12 @@ static void fcMultiLex(FcCtx* c, FcMultiState* m, int i) {
         fcRethrow(c);
     } FC_END_TRY;
 }
+/* (FcCtx.splitDots) has the source such a `.`? */
+static bool SplitsDots(FcCtx* c, int source) {
+    int k;
+    if (c->splitDots) for (k = 0; k < c->openDots->count; k++) if (((FcOpenDot*)c->openDots->items[k])->source == source) return true;
+    return false;
+}
 /* Does the source parse as it stands? (FcCtx.recovered: only one that does not is read going on behind its errors.) What the attempt noted on the way is taken back. */
 static bool ParsesAsItStands(FcCtx* c, FcMultiState* m, int i) {
     volatile bool ok = true;
@@ -1372,7 +1378,7 @@ static bool ParsesAsItStands(FcCtx* c, FcMultiState* m, int i) {
         if (c->err.kind != FC_ERR_PARSE) fcRethrow(c);
         ok = false;
     } FC_END_TRY;
-    if (ok) return true;
+    if (ok && !SplitsDots(c, i)) return true;
     if (c->diags) c->diags->count = diags;
     if (c->declared) c->declared->count = declared;
     return false;
@@ -1489,11 +1495,12 @@ static bool NextLooksLikeGlobalHandler(FcParser* p) {
     return PeekAt(p, 1)->type == TT_Terminate || (PeekAt(p, 1)->type == TT_Identifier && streq(PeekAt(p, 1)->lexeme, "threads") && BlockAfterParens(p, 2));
 }
 
+/* the column of the first token of the line of the token `at` */
+static int LineStartColumn(FcParser* p, int at) { while (at > 0 && !p->tokens[at].newlineBefore) at--; return p->tokens[at].column; }
 /* ---- going on after an error (the editor: FcCtx.recovered) ----
  * `forge serve` reads a text while it is typed: what is wrong in one statement must not hide what is wrong in the others. Only a source that did not parse
  * is read this way, once more (ParsesAsItStands); a build stops at the first error. What is left out is a whole statement or a whole member; where a `}` is missing, the
  * columns say it - a member, a class or a `}` that stands further left than the block began. */
-static int LineStartColumn(FcParser* p, int at) { while (at > 0 && !p->tokens[at].newlineBefore) at--; return p->tokens[at].column; }
 static FcRecovered* RecoverNote(FcParser* p, const FcError* e, int from, int to) {
     FcCtx* c = p->ctx;
     FcRecovered* r = (FcRecovered*)fcAlloc(c, sizeof *r);
@@ -5633,12 +5640,26 @@ static FcExpr* ParsePostfix(FcParser* p) {
     return expr;
 }
 
+/* The name behind a `.` at the end of a line stands on the next one, not further right than the statement: to the language it is the member, in an editor `p.` is
+ * more likely still being typed. Read strictly the place is noted (FcCtx.openDots); going on behind errors the name belongs to the next line. */
+static void OpenDot(FcParser* p, const char* message) {
+    const FcToken* name = Peek(p);
+    FcCtx* c = p->ctx;
+    if (c->recovered == NULL || p->sourceIndex <= 0 || name->type != TT_Identifier || !name->newlineBefore) return;
+    if (p->recover) { if (name->column <= LineStartColumn(p, p->begun)) Error(p, message, name); return; }
+    if (c->openDots != NULL && name->column <= LineStartColumn(p, p->pos - 1)) {
+        FcOpenDot* d = (FcOpenDot*)fcAlloc(c, sizeof *d);
+        d->source = p->sourceIndex; d->line = Previous(p)->line; d->nameLine = name->line;
+        fcListAdd(c, c->openDots, d);
+    }
+}
 static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
     while (LineContinues(p)) {
         int typeArgsEnd;
         if (Check(p, TT_QuestionDot) || Check(p, TT_QuestionQuestionDot)) {
             FcToken* qTok = Advance(p);
-            const char* member = Expect(p, TT_Identifier, S(p, "Expected a name after '%s'", qTok->lexeme))->lexeme;
+            const char* missing = S(p, "Expected a name after '%s'", qTok->lexeme);
+            const char* member = (OpenDot(p, missing), Expect(p, TT_Identifier, missing)->lexeme);
             FcExpr* placeholder = (FcExpr*)FC_NEW(C_, FcConditionalTargetExpr, .h = {EK_ConditionalTargetExpr, qTok->line});
             FcExpr* inner = ParsePostfixRest(p, mkMember(p, qTok->line, placeholder, member));
             if (inner->kind == EK_IncDecExpr) Error(p, S(p, "'%s' cannot be used with '++'/'--' (write an if)", qTok->lexeme), qTok);
@@ -5647,7 +5668,7 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
         }
         if (Check(p, TT_Dot)) {
             int line = Advance(p)->line;
-            const char* name = Expect(p, TT_Identifier, "Expected a name after '.'")->lexeme;
+            const char* name = (OpenDot(p, "Expected a name after '.'"), Expect(p, TT_Identifier, "Expected a name after '.'")->lexeme);
             expr = mkMember(p, line, expr, name);
         } else if (Check(p, TT_LParen)) {
             int line = Peek(p)->line;

@@ -124,14 +124,21 @@ static float svMemberBaseScore(SvIndex* x, const SvMember* m, int depth) {
     return svIsLibraryInternal(x, m) ? score - 0.1f : score;
 }
 
-static void svAddMemberItem(SvCompletion* q, const SvMember* m, const char* prefix, float baseScore, bool showOwner) {
+/* `receiver`: what the member is reached through (its type arguments stand in the detail; svUnknown: nothing is known) */
+static void svAddMemberItem(SvCompletion* q, SvType receiver, SvMember* m, const char* prefix, float baseScore, bool showOwner) {
     FcCtx* t = q->t;
     const char* type = m->fullType ? m->fullType : m->typeName ? fcFmt(t, "%s%s", m->typeName, m->typeIsArray ? "[]" : "") : "";
     const char* owner = showOwner ? fcFmt(t, "  [%s]", m->owner) : "";
     const char* modifiers = fcFmt(t, "%s%s", m->isStatic ? "static " : "", m->access == SA_PRIVATE ? "private " : m->access == SA_PROTECTED ? "protected " : "");
     SvItemKind kind = m->kind == SM_METHOD ? CK_METHOD : m->kind == SM_PROPERTY ? CK_PROPERTY : CK_FIELD;
+    const char* signature = m->signature ? m->signature : "";
     const char* detail;
-    if (m->kind == SM_METHOD) detail = fcFmt(t, "%s(%s)%s%s%s", modifiers, m->signature ? m->signature : "", type[0] ? " \xE2\x86\x92 " : "", type, owner);
+    if (m->ownerParams && receiver.kind != TK_UNKNOWN) {   /* (`Add(Person value)` instead of `Add(T value)`) */
+        SvSub sub = svSubOf(q->x, receiver, m);
+        signature = svWithTypes(q->x, signature, &sub, true);
+        type = svWithTypes(q->x, type, &sub, false);
+    }
+    if (m->kind == SM_METHOD) detail = fcFmt(t, "%s(%s)%s%s%s", modifiers, signature, type[0] ? " \xE2\x86\x92 " : "", type, owner);
     else if (m->kind == SM_PROPERTY) detail = fcFmt(t, "%sProperty%s%s%s", modifiers, type[0] ? " : " : "", type, owner);
     else detail = fcFmt(t, "%sField%s%s%s", modifiers, type[0] ? " : " : "", type, owner);
     svAdd(q, m->name, kind, svCompareKeywords(prefix, m->name, baseScore), detail, svDocAt(m->source, t, m->declLine));
@@ -230,7 +237,7 @@ static void svAddFallbackMembers(SvCompletion* q, const char* prefix, const char
         for (i = 0; i < k->members->count; i++) {
             SvMember* m = (SvMember*)k->members->items[i];
             if (svIsListable(x, m) && !m->isStatic && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, fromClass) && !svIsLibraryInternal(x, m))
-                svAddMemberItem(q, m, prefix, 0.0f, true);
+                svAddMemberItem(q, svUnknown, m, prefix, 0.0f, true);
         }
     }
 }
@@ -283,7 +290,7 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
                 if (!svIsListable(x, m) || !svMatchesPrefix(m->name, prefix) || !svIsVisible(x, m, fromClass) || (with && m->kind != SM_FIELD && m->kind != SM_PROPERTY)) continue;
                 staticOk = receiver.kind == TK_STATIC ? m->isStatic : (!m->isStatic || receiver.viaThis);
                 if (!staticOk) continue;
-                svAddMemberItem(q, m, prefix, svMemberBaseScore(x, m, at->depth), at->depth > 0);
+                svAddMemberItem(q, receiver, m, prefix, svMemberBaseScore(x, m, at->depth), at->depth > 0);
             }
             /* (a class beside a namespace of the same name: `I18n.` reaches the static members of the class and the types of the namespace) */
             if (receiver.kind == TK_STATIC && svDictKey(&x->namespaces, receiver.name) != NULL) svAddNamespaceMembers(q, svDictKey(&x->namespaces, receiver.name), dotOffset, prefix);
@@ -307,7 +314,7 @@ static void svGetMemberSuggestions(SvCompletion* q, int offset, int dotOffset, c
                 all = svMembersOfWithDepth(x, ext);
                 for (i = 0; i < all->count; i++) {
                     SvMember* m = ((SvMemberAt*)all->items[i])->m;
-                    if (m->kind == SM_METHOD && (at == 0 || m->extension) && svIsListable(x, m) && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, fromClass)) svAddMemberItem(q, m, prefix, 0.3f, false);
+                    if (m->kind == SM_METHOD && (at == 0 || m->extension) && svIsListable(x, m) && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, fromClass)) svAddMemberItem(q, receiver, m, prefix, 0.3f, false);
                 }
             }
             break;
@@ -358,7 +365,7 @@ static void svGetIdentifierSuggestions(SvCompletion* q, int offset, const char* 
             if (!(svIsListable(x, m) && svMatchesPrefix(m->name, prefix) && svIsVisible(x, m, enclosing) && (!staticOnly || m->isStatic))) continue;
             base = 0.2f - 0.03f * (float)at->depth;
             if (base < 0.1f) base = 0.1f;
-            svAddMemberItem(q, m, prefix, base - (svIsLibraryInternal(x, m) ? 0.1f : 0.0f), at->depth > 0);
+            svAddMemberItem(q, svT(TK_INSTANCE, enclosing), m, prefix, base - (svIsLibraryInternal(x, m) ? 0.1f : 0.0f), at->depth > 0);
         }
     }
 }

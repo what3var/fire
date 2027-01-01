@@ -565,6 +565,7 @@ static FcList* svSplitParameters(FcCtx* t, const char* text) {
     const char* a = text;
     const char* p;
     for (p = text; ; p++) {
+        if (level == 0 && *p == ' ' && p[1] == '=') p = svDefaultEnd(p);
         if (*p == '<' || *p == '(' || *p == '[') level++;
         else if (*p == '>' || *p == ')' || *p == ']') level--;
         if (!*p || (*p == ',' && level <= 0)) {
@@ -575,27 +576,6 @@ static FcList* svSplitParameters(FcCtx* t, const char* text) {
         }
     }
     return r;
-}
-/* the text of a type or of a list of parameters (`named`: each ends with a name) with the type parameters replaced that are known */
-static const char* svWithTypes(SvIndex* x, const char* text, const SvSub* sub, bool named) {
-    FcBuf b = {0};
-    const char* p = text;
-    int i;
-    if (!sub->names) return text;
-    fcBufStr(&b, "");
-    while (*p) {
-        const char* a = p;
-        const SvType* with = NULL;
-        while (svTextWordChar(*p)) p++;
-        if (p == a) { fcBufChar(&b, *p++); continue; }
-        for (i = 0; i < sub->names->count && i < sub->types->count; i++) {
-            const char* name = (const char*)sub->names->items[i];
-            if (strlen(name) == (size_t)(p - a) && strncmp(name, a, (size_t)(p - a)) == 0) with = (const SvType*)sub->types->items[i];
-        }
-        if (with && with->kind != TK_UNKNOWN && !(named && (*p == ',' || !*p) && a > text && a[-1] == ' ')) fcBufStr(&b, svWrittenType(x, *with));
-        else for (; a < p; a++) fcBufChar(&b, *a);
-    }
-    return fcBufDone(x->lang->tmp, &b);
 }
 /* how well an argument of the type `given` fits a parameter of the type `want` (0: nothing is known) */
 static int svArgumentFits(SvIndex* x, SvType want, SvType given) {
@@ -738,6 +718,7 @@ static SvResolved* svHoverOverload(SvIndex* x, int offset, SvResolved* r, FcList
             if (t == TT_LParen || t == TT_LBracket || t == TT_LBrace) level++;
             else if (t == TT_RParen || t == TT_RBracket) level--;
             else if (t == TT_Comma && level == 0) n++;
+            else if (t == TT_Lt) { int after = svTypeArgsEnd(x, i, x->ntok); if (after > 0) i = after - 1; }
         }
     }
     *all = svSignaturesAt(x, open, n, call.close > 0, chosen);

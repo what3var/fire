@@ -798,15 +798,36 @@ static bool svSeenSame(const SvSeen* seen) {
 }
 
 /* one Analyze in a context of its own (the parser keeps state on the context); NULL: another file of the project cannot be read */
-static FcList* svAnalyzeOnce(FcCtx* out, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, bool withOthers) {
+/* Is an error said about a `.` whose name stands on the next line (`p.` being typed above `print(x)`)? Then the two lines are no one statement. */
+static bool svOpenDotAtFault(FcCtx* c, const FcList* found) {
+    int i, k;
+    for (k = 0; k < c->openDots->count; k++) {
+        const FcOpenDot* o = (const FcOpenDot*)c->openDots->items[k];
+        const char* file = NULL;
+        int from = fcLineOrigin(c, o->source, o->line, NULL, &file), to = fcLineOrigin(c, o->source, o->nameLine, NULL, &file);
+        if (file) continue;
+        for (i = 0; i < found->count; i++) {
+            const FcDiagnostic* d = (const FcDiagnostic*)found->items[i];
+            if (d->severity == FC_SEV_ERROR && !d->file && d->line >= from && d->line <= to) return true;
+        }
+    }
+    return false;
+}
+static FcList* svAnalyzeOnce(FcCtx* out, const char* preludePath, const char* storeRoot, const SvAnalysisIn* in, FcList* extraImports, bool withOthers, bool splitDots) {
     FcCtx* w = svNewCtx();
     FcList* found;
     FcList* r = NULL;
     int i;
     if (in->seen) { w->filesSeen = fcListNew(w); w->fileSeen = svFileSeen; }
     w->recovered = fcListNew(w);   /* (an error does not hide the others) */
+    w->openDots = fcListNew(w);
+    w->splitDots = splitDots;
     found = svAnalyze(w, preludePath, storeRoot, in, extraImports, withOthers);
     if (in->seen) svSeenAdd(in->seen, w->filesSeen);
+    if (found && !splitDots && svOpenDotAtFault(w, found)) {
+        svFreeCtx(w);
+        return svAnalyzeOnce(out, preludePath, storeRoot, in, extraImports, withOthers, true);
+    }
     if (found) {
         r = fcListNew(out);
         for (i = 0; i < found->count; i++) fcListAdd(out, r, svCopyDiag(out, (const FcDiagnostic*)found->items[i]));
@@ -834,8 +855,8 @@ static FcList* svAnalyzeInProject(FcCtx* c, SvLang* own, const char* preludePath
             if (!dup) fcListAdd(c, importsElsewhere, names->items[k]);
         }
     }
-    diagnostics = svAnalyzeOnce(c, preludePath, storeRoot, in, importsElsewhere, true);
-    if (!diagnostics) diagnostics = svAnalyzeOnce(c, preludePath, storeRoot, in, importsElsewhere, false);   /* OtherFileBroken: the document alone */
+    diagnostics = svAnalyzeOnce(c, preludePath, storeRoot, in, importsElsewhere, true, false);
+    if (!diagnostics) diagnostics = svAnalyzeOnce(c, preludePath, storeRoot, in, importsElsewhere, false, false);   /* OtherFileBroken: the document alone */
     if (diagnostics->count == 0 || in->nothers == 0) return diagnostics;
     for (i = 0; i < diagnostics->count; i++) if (svUnknownClassName(c, ((FcDiagnostic*)diagnostics->items[i])->message)) any = true;
     if (!any) return diagnostics;

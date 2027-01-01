@@ -71,5 +71,23 @@
 {"method": "open", "params": {"path": "/x/25.fire", "version": 1, "text": "class Person {\n    public string Name\n    public int Age = 3\n    public int Older(int by) {\n        int k = by\n        return this.Age + k\n    }\n    public string Bad() {\n        return this.Nam\n    }\n    }\n    public int Last() {\n        int q = \"text\"\n        return 1\n    }\n}\nPerson p = new Person()\n\nint wrong = \"abc\"\nprint(p.Name)\nprint(unknownThing)\n"}}
 {"id": 25, "method": "diagnose", "params": {"path": "/x/25.fire"}}
 {"method": "close", "params": {"path": "/x/25.fire"}}
+{"method": "open", "params": {"path": "/x/26.fire", "version": 1, "text": "class Person { public Person Friend; public undefined Say(string a) { } }\nvar p = new Person()\np.\nprint(\"a\")\nint q = \"x\""}}
+{"id": 26, "method": "diagnose", "params": {"path": "/x/26.fire"}}
+{"method": "close", "params": {"path": "/x/26.fire"}}
+{"method": "open", "params": {"path": "/x/27.fire", "version": 1, "text": "class Person { public Person Friend; public undefined Say(string a) { } }\nvar p = new Person()\np.\nq = 5\nint r = \"x\""}}
+{"id": 27, "method": "diagnose", "params": {"path": "/x/27.fire"}}
+{"method": "close", "params": {"path": "/x/27.fire"}}
+{"method": "open", "params": {"path": "/x/28.fire", "version": 1, "text": "class Person { public Person Friend; public undefined Say(string a) { } }\nvar p = new Person()\nif (true) {\n    p.Friend.\n    print(\"a\")\n}\nint r = \"x\""}}
+{"id": 28, "method": "diagnose", "params": {"path": "/x/28.fire"}}
+{"method": "close", "params": {"path": "/x/28.fire"}}
+{"method": "open", "params": {"path": "/x/29.fire", "version": 1, "text": "class Person { public Person Friend; public undefined Say(string a) { } }\nvar p = new Person()\np?.\nprint(\"a\")\nint r = \"x\""}}
+{"id": 29, "method": "diagnose", "params": {"path": "/x/29.fire"}}
+{"method": "close", "params": {"path": "/x/29.fire"}}
+{"method": "open", "params": {"path": "/x/30.fire", "version": 1, "text": "class Person { public Person Friend; public undefined Say(string a) { } }\nvar p = new Person()\np.\nSay(\"a\")\nint r = \"x\""}}
+{"id": 30, "method": "diagnose", "params": {"path": "/x/30.fire"}}
+{"method": "close", "params": {"path": "/x/30.fire"}}
+{"method": "open", "params": {"path": "/x/31.fire", "version": 1, "text": "class Person { public Person Friend; public undefined Say(string a) { } }\nvar p = new Person()\np.\n    Sayy(\"a\")\nint r = \"x\""}}
+{"id": 31, "method": "diagnose", "params": {"path": "/x/31.fire"}}
+{"method": "close", "params": {"path": "/x/31.fire"}}
 {"id": 9999, "method": "shutdown"}
 {"method": "exit"}
