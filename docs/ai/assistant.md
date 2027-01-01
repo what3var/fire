@@ -74,6 +74,8 @@ tool `spark_state` says - the way of a question to spark and back without a mode
   question shows the changes, one a line, and spark has tried them on a copy before: what cannot be done goes back to the model and is not asked). All of it is one step of the undo. Tried with both models on the sample
   *timer555-blinker*: Qwen3.5 0.8B names the circuit and its values but explains it badly and rarely calls the tool that changes something; LFM3 1.7B explained it and
   changed the value it was asked to.
+  Adding and wiring parts asks more of a model: in the trials LFM3 1.7B took a part out and corrected a refused change, but failed at most of the others, and Qwen3.5 2B made none of four.
+  A wrong call changes nothing, and *Allow* shows what would be done - read it: a change that can be made need not be the one that was meant.
 * **Tools** without spark too: `list_files`, `read_file` at once; `write_file`, `run_command`, `git` (what changes the repository - reading like `status`,
   `log`, `diff` runs at once) and `change_folder` only after the user's *Allow* in the bubble. Without git it says how to install it (on Windows: with winget,
   after asking).

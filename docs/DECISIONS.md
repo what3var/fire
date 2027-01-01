@@ -3710,3 +3710,4 @@ konnte beides.
 **Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Es wäre schön, wenn der assistent auch bauteile hinzufügen, löschen oder neu verdrahten könnte. Committe gleich aber gerne erstmal einen zwischenstand"**
 Stand: umgesetzt. Das Modell nennt Bauteile, Pins und Knoten beim Namen (`Schematic.Change`, Werkzeug `change_circuit`, eine Änderung je Zeile); Platz und Leitungen findet fire selbst. Alle Änderungen eines Aufrufs gelten ganz oder gar nicht und sind ein Schritt im Undo.
 Vor der Frage an den Benutzer probiert spark sie an einer Kopie; was nicht geht, bekommt das Modell mit dem Grund zurück.
+Ausprobiert mit den lokalen Modellen an *timer555-blinker*: LFM3 1.7B entfernte ein Bauteil richtig und besserte einen abgelehnten Vorschlag nach, scheiterte aber an den meisten anderen Aufgaben; Qwen3.5 2B schaffte keine von vier. Das Werkzeug steht, zuverlässig bedienen können es die kleinen Modelle noch nicht.
