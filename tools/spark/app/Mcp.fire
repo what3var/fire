@@ -155,7 +155,7 @@ namespace SparkApp {
             s.Instructions = "spark is the editor of the fire language. The tools read the documents of the editor and its errors, open files, change the " +
                              "selected text, check (compile) the program, run and stop it. search_docs and read_doc find answers in the documentation of fire, " +
                              "list_samples, list_sample_files and read_sample_file show sample programs. spark also draws and simulates electronic circuits (.biscuit files): " +
-                             "describe_circuit tells their parts, values and nodes, set_circuit_value changes a value. " +
+                             "describe_circuit tells their parts, values and nodes, set_circuit_value changes a value, change_circuit adds, removes and wires parts. " +
                              "Paths are full paths, paths relative to the solution, or the title of an open tab."
             this.server = take s
             this.server.OnActivity = func (string text) on this => { this.bench.Status(text) }
@@ -442,6 +442,17 @@ namespace SparkApp {
                    "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the circuit; empty: the active one\"}," +
                    "\"part\":{\"type\":\"string\",\"description\":\"the name of the part\"},\"property\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"part\",\"property\",\"value\"]}",
                    func (JsonObject a) on this => { return this.SetCircuitValue(a) })
+            s.Tool("change_circuit", "Adds, removes, connects and disconnects parts of a circuit (.biscuit), all in one call, one change a line. " +
+                                     "The lines: add TYPE NAME key=value pin->node (e.g. add Resistor R2 resistance=1k a->VCC b->D1.a), remove NAME, connect R1.b C1.a, " +
+                                     "disconnect R1.b, set R1 resistance=470. A pin that changes its node: connect R1 a->VCC. A node is GND, a name from describe_circuit (N1, VCC), a pin (R1.a) or a new one (N99). " +
+                                     "Each part is a line of its own; an LED with its resistor is two: add Led D9 color=red a->N4 b->N98, then add Resistor R9 resistance=330 a->N98 b->GND. " +
+                                     "To put a part in between: disconnect the pin, then add the part with its two pins on both sides. " +
+                                     "Places and wires are found by themselves. Types: Resistor, Capacitor, Inductor, Led, Diode, Zener, Transistor, Mosfet, OpAmp, " +
+                                     "Timer555, Switch, PushButton, Potentiometer, Source, Rail, Lamp, Buzzer, Motor, Scope, And, Or, Not and more. " +
+                                     "All changes are made or none; the user sees them and can undo them.",
+                   "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the circuit; empty: the active one\"}," +
+                   "\"changes\":{\"type\":\"string\",\"description\":\"the changes, one a line\"}},\"required\":[\"changes\"]}",
+                   func (JsonObject a) on this => { return this.ChangeCircuit(a) })
             s.Tool("open_file", "Opens a file in the editor (or shows it when it is open) and puts the caret on the line.",
                    "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the file (full or relative to the solution)\"}," +
                    "\"line\":{\"type\":\"integer\",\"description\":\"the line (1-based)\"}},\"required\":[\"path\"]}",
@@ -540,6 +551,23 @@ namespace SparkApp {
                 } catch (Exception e) { return Mcp.Result.Error(full + " is no circuit: " + e.Message) }
             }
             if (d.Editor is of SparkCircuit.CircuitEditor editor) { return Mcp.Result.Text(McpService.NameOf(d) + "\n" + editor.Describe()) }
+            return Mcp.Result.Error(McpService.NameOf(d) + " is no circuit.")
+        }
+
+        Mcp.Result ChangeCircuit(JsonObject args) {
+            var d = this.CircuitOf(args, true)
+            if (d == undefined) { return Mcp.Result.Error("There is no such circuit.") }
+            if (d.Editor is of SparkCircuit.CircuitEditor editor) {
+                string changes = McpService.Str(args, "changes")
+                if (changes == undefined || changes.Trim() == "") { return Mcp.Result.Error("changes is needed, one a line.") }
+                // (`try`: whoever asks the user first - the assistant - learns here whether it can be done)
+                string only = McpService.Str(args, "try")
+                var trying = only != undefined && only.ToLower() == "true"
+                var why = editor.Change(changes, trying)
+                if (why != "") { return Mcp.Result.Error("Nothing was changed. " + why) }
+                if (trying) { return Mcp.Result.Text("It can be done.") }
+                return Mcp.Result.Text("Changed " + d.Doc.Title + ". It is now:\n" + editor.Describe())
+            }
             return Mcp.Result.Error(McpService.NameOf(d) + " is no circuit.")
         }
 

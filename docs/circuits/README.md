@@ -780,6 +780,31 @@ print(s.ToText())                      // the schematic as the text of a .biscui
 `schematic.Netlist()` gives the circuit in words: each part with its values and the node every pin is on, the nodes with the pins that meet there, and what is wrong (a pin connected
 to nothing, no ground). `Netlist(true)` adds the voltage of each node, once the circuit has run. Values that are as usual are left out.
 
+#### Changing a circuit by names
+
+`schematic.Change(changes)` changes the circuit without points of the grid: a program says which pin goes to which node, where the parts stand and how the wires run is found
+(near what they go to, with few bends, around other parts). One change a line (or with `;` between):
+
+| | |
+| --- | --- |
+| `add Resistor R2 resistance=1k a->VCC b->N1` | a part: its kind, its name (without one the next free), its values, its pins with the node each goes to. A value alone is the main one (`add Resistor R2 1k`) |
+| `remove C1` | takes it out, with the wires that would lead nowhere then |
+| `connect R1.b C1.a` | joins the two nodes |
+| `connect C1 a->N2` | the pin leaves the node it was on and goes to this one |
+| `disconnect R1.b` | the pin leaves its node; what else is on it stays together (the part moves when it has to) |
+| `set R1 resistance=470` | a value |
+
+A node is `GND`, a name as `Netlist` gave it before the changes (`N1`, `VCC`), a pin (`R1.a`) or a new one (`N99`). Parts without a name are `#1`, `#2`, ... as in `Netlist`. The result is `""`, or why it
+cannot be done: then nothing of it was. `Change(changes, true)` only tells that. In a `CircuitView` its own `Change` is one step of the undo.
+
+```fire
+#import "circuits"
+var circuit = new Circuits.Circuit()
+var schematic = new Circuits.Schematic(circuit)
+print(schematic.Change("add Rail VCC voltage=5\nadd Resistor R1 330 a->VCC b->N1\nadd Led D1 a->N1 b->GND"))
+print(schematic.Netlist())
+```
+
 ### The file and the generated class
 
 A `.biscuit` file is that text: JSON with the elements (`type`, `name`, `from`, `to` and the properties that differ from the defaults), optionally `class`, `namespace`,

@@ -52,6 +52,7 @@ print(spark.CallTool("get_diagnostics").Text)
 | `get_selection` | the selected text with its file and lines; in a circuit the selected parts |
 | `describe_circuit` | a circuit (`.biscuit`) in words: the parts with their values and the node each pin is on, the voltages when its simulation ran, what is wrong ([`Schematic.Netlist`](../circuits/README.md)); without `path` the active one, else the first that is open |
 | `set_circuit_value` | one value of a part (`part`, `property`, `value`), as the Properties panel does - one step of the undo |
+| `change_circuit` | parts added, removed and wired: `changes`, one a line ([the lines](../circuits/README.md#changing-a-circuit-by-names)) - all of them or none, one step of the undo; the answer is the circuit as it is then. `try: true` only says whether it can be done |
 | `get_diagnostics` | the error list: one line per error or warning (severity, code, file:line, message) - a finding that the editor and the last build both report is there once, with the full path |
 | `open_file` | opens a file (or shows it) at a line |
 | `replace_selection` | replaces the selection (or puts text in at the caret) |

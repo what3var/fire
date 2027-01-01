@@ -138,7 +138,7 @@ class McpTests {
         Testing.Assert.IsFalse(Fixture.Has(text, "error "), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "anonymous 401\n"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "server spark\n"), text)
-        Testing.Assert.IsTrue(Fixture.Has(text, "tools spark_state,read_document,get_selection,get_diagnostics,describe_circuit,set_circuit_value,open_file,replace_selection,replace_lines,list_files,check,run,stop,get_output,search_docs,read_doc,list_samples,list_sample_files,read_sample_file\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "tools spark_state,read_document,get_selection,get_diagnostics,describe_circuit,set_circuit_value,change_circuit,open_file,replace_selection,replace_lines,list_files,check,run,stop,get_output,search_docs,read_doc,list_samples,list_sample_files,read_sample_file\n"), text)
         var main = Fixture.Main(sln)
         Testing.Assert.IsTrue(Fixture.Has(text, "open Opened " + main + " at line 2.\n"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "read 1: var g = new Greeter(\"fire\")\n2: print(g.Text())\n"), text)
@@ -238,6 +238,10 @@ class McpTests {
                 out += "set " + client.CallTool("set_circuit_value", "{\"part\":\"R1\",\"property\":\"resistance\",\"value\":\"1k\"}").Text + "\n"
                 out += "bad " + client.CallTool("set_circuit_value", "{\"part\":\"R1\",\"property\":\"resistance\",\"value\":\"much\"}").Text + "\n"
                 out += "none " + client.CallTool("set_circuit_value", "{\"part\":\"R9\",\"property\":\"resistance\",\"value\":\"1k\"}").Text + "\n"
+                out += "build " + client.CallTool("change_circuit", "{\"changes\":\"disconnect D1.a\\nadd Resistor R2 resistance=220 a->N1 b->D1.a\\nadd Capacitor C1 capacitance=100n a->N1 b->GND\"}").Text + "\n"
+                out += "moved " + client.CallTool("change_circuit", "{\"changes\":\"connect C1 a->N2\"}").Text + "\n"
+                out += "try " + client.CallTool("change_circuit", "{\"changes\":\"remove C1\",\"try\":true}").Text + "\n"
+                out += "wrong " + client.CallTool("change_circuit", "{\"changes\":\"remove R2\\nremove R9\"}").Text + "\n"
                 out += "lines " + client.CallTool("replace_lines", "{\"path\":\"notes.txt\",\"firstLine\":1,\"lastLine\":1,\"text\":\"changed\"}").Text + "\n"
                 client.Close()
             } catch (Exception e) { out += "error " + e.Message }
@@ -255,6 +259,14 @@ class McpTests {
         Testing.Assert.IsTrue(Fixture.Has(t, "set Changed Lamp.biscuit: R1.resistance = 1k."), t)
         Testing.Assert.IsTrue(Fixture.Has(t, "bad 'much' is no value for resistance"), t)
         Testing.Assert.IsTrue(Fixture.Has(t, "none There is no part 'R9'. The parts: VCC, R1, D1."), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "- Resistor R2 resistance=220; pins a->N1, b->N2") && Fixture.Has(t, "- N1: R1.b, R2.a, C1.a"), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "wrong Nothing was changed. 'remove R9': There is no part 'R9'. The parts: VCC, R1, D1, C1."), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "- N2: D1.a, R2.b, C1.a"), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "try It can be done.") && circuit.Schematic.Schematic.Find("C1") != undefined, t)
+        Testing.Assert.IsTrue(circuit.Schematic.Schematic.Find("R2") != undefined)
+        circuit.Undo()
+        circuit.Undo()
+        Testing.Assert.IsTrue(circuit.Schematic.Schematic.Find("R2") == undefined)
         Testing.Assert.AreEqual("1k", circuit.Schematic.Schematic.Find("R1").Get("resistance"))
         circuit.Undo()
         Testing.Assert.AreEqual("330", circuit.Schematic.Schematic.Find("R1").Get("resistance"))

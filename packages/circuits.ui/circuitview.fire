@@ -263,6 +263,22 @@ namespace UI {
             this.Changed()
         }
 
+        /// <summary>Changes the circuit by names, one change a line, as one step of the undo (Circuits.Schematic.Change: "add Resistor R2 resistance=1k a->VCC b->GND",
+        /// "remove C1", "connect R1.b C1.a", "disconnect D1.a", "set R1 resistance=470"). "" or why not: then nothing was changed.</summary>
+        public string Change(string changes) {
+            if (this.ReadOnly) { return "The circuit cannot be changed here." }
+            var before = this.Schematic.ToText()
+            var why = this.Schematic.Change(changes)
+            if (why != "") { return why }
+            this.undo.Add(before)
+            if (this.undo.Count > 100) { this.undo.RemoveAt(0) }
+            this.redo.Clear()
+            this.selection.Clear()
+            this.SelectionChanged()
+            this.Changed()
+            return ""
+        }
+
         /// <summary>Removes the selected elements.</summary>
         public undefined DeleteSelection() {
             if (this.ReadOnly || this.selection.Count == 0) { return }

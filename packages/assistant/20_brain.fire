@@ -450,7 +450,7 @@ namespace Assistant {
                 "run commands, use git or work in another folder use write_file, run_command, git and change_folder - the user is asked first. Each question begins " +
                 "with your folder and the tabs that are open in spark: \"the open document\" is the active tab, another tab is meant by its name. Read a tab with " +
                 "read_document, wherever its file is.\n\nA circuit is a .biscuit file. describe_circuit gives its parts, values, nodes and voltages; explain with them and calculate with formulas. To change a " +
-                "value call set_circuit_value with part, property and value; nothing is changed without that call. Parts are placed and wired by the user. " +
+                "value call set_circuit_value with part, property and value; to add, remove or wire parts call change_circuit with all changes, one a line. Nothing is changed without such a call. " +
                 "search_docs has the parts and the simulation: circuits/README.md.\n\n" + Assistant.Brain.CheatSheet()
         }
 
@@ -628,12 +628,25 @@ namespace Assistant {
             string path = Assistant.Brain.Arg(args, "path")
             string where = path == "" ? "the active tab" : IO.Path.GetFileName(path)
             // (a small model forgets an argument: it hears that, the user is not asked for half a change)
-            string needed[] = name == "set_circuit_value" ? ["part", "property", "value"] : ["firstLine", "lastLine"]
+            string needed[] = name == "set_circuit_value" ? ["part", "property", "value"] : (name == "change_circuit" ? ["changes"] : ["firstLine", "lastLine"])
             foreach (n in needed) {
                 if (Assistant.Brain.Arg(args, n).Trim() == "") { return "Error: " + name + " needs the parameters " + ", ".Join(needed) + ", each on its own. Call it again with all of them." }
             }
             if (name == "set_circuit_value") { a.Question = "Set " + Assistant.Brain.Arg(args, "part") + "." + Assistant.Brain.Arg(args, "property") + " to " + Assistant.Brain.Arg(args, "value") + " in " + where + "?" }
-            else {
+            else if (name == "change_circuit") {
+                string changes = Assistant.Brain.Arg(args, "changes").Trim()
+                // (what cannot be done goes back to the model with the reason: the user is asked only for what works)
+                var trial = new JsonObject()
+                if (path != "") { trial.Set("path", path) }
+                trial.Set("changes", changes)
+                trial.Set("try", true)
+                try {
+                    Mcp.Client c = this.spark
+                    var tried = c.CallTool(name, trial)
+                    if (tried.IsError) { return "Error: " + tried.Text + " Correct the changes and call " + name + " again with all of them." }
+                } catch (Exception e) { return "Error: " + e.Message }
+                a.Question = "Change the circuit in " + where + "?\n" + (changes.Length > 600 ? changes.Substring(0, 600) + "..." : changes)
+            } else {
                 string text = Assistant.Brain.Arg(args, "text")
                 if (text.Length > 300) { text = text.Substring(0, 300) + "..." }
                 a.Question = "Replace the lines " + Assistant.Brain.Arg(args, "firstLine") + " to " + Assistant.Brain.Arg(args, "lastLine") + " of " + where + " by:\n" + text
@@ -811,7 +824,7 @@ namespace Assistant {
         }
 
         // The tools of spark that change a document (each can be undone there): the user is asked first.
-        static bool AsksFirst(string name) { return name == "replace_lines" || name == "set_circuit_value" }
+        static bool AsksFirst(string name) { return name == "replace_lines" || name == "set_circuit_value" || name == "change_circuit" }
 
         // ---- asking ----
 
@@ -858,7 +871,7 @@ namespace Assistant {
             else if (name == "read_doc") { what = "Reading" }
             else if (name == "read_file" || name == "read_document") { what = "Reading" }
             else if (name == "describe_circuit") { what = "Looking at the circuit" }
-            else if (name == "set_circuit_value") { what = "Changing" }
+            else if (name == "set_circuit_value" || name == "change_circuit") { what = "Changing" }
             else if (name == "list_files") { what = "Looking around" }
             else if (name == "write_file") { what = "Writing" }
             else if (name == "run_command") { what = "Running" }

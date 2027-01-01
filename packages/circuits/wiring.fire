@@ -1,0 +1,909 @@
+// Changes of a schematic by names instead of points (docs/circuits/README.md, "Changing a circuit by names"): whoever has no mouse - a program, the
+// assistant of spark - says which pin goes to which node, as Schematic.Netlist names them; where a part is put and how its wires run is found here.
+namespace Circuits {
+
+    // A node of the netlist: its name and the pins on it.
+    class CircuitNode {
+        public string Name
+        public List<Circuits.Element> Elements = new List<Circuits.Element>()
+        public List<int> Slots = new List<int>()
+
+        construct(string name) { this.Name = name }
+
+        public undefined Put(Circuits.Element e, defined int slot) {
+            this.Elements.Add(e)
+            this.Slots.Add(slot)
+        }
+
+        // the pin (from 0) of the element leaves; -1: all of its pins
+        public undefined Take(Circuits.Element e, defined int slot) {
+            for (defined int i = this.Elements.Count - 1; i >= 0; i--) {
+                if (this.Elements[i] == e && (slot < 0 || this.Slots[i] == slot)) {
+                    this.Elements.RemoveAt(i)
+                    this.Slots.RemoveAt(i)
+                }
+            }
+        }
+    }
+
+    class Wiring {
+        Circuits.Schematic schematic
+        List<Circuits.CircuitNode> nodes = new List<Circuits.CircuitNode>()
+        // the parts without a name: #1, #2, ...
+        List<Circuits.Element> unnamed = new List<Circuits.Element>()
+
+        construct(Circuits.Schematic schematic) { this.schematic = schematic }
+
+        /// <summary>Changes the schematic, one change a line: "add TYPE NAME key=value pin->node", "remove NAME", "connect NAME.pin NODE", "disconnect NAME.pin",
+        /// "set NAME key=value". A node is GND, a name of the netlist of before the changes, another pin, or a new one (N and a number that is free). Throws an
+        /// ArgumentException that names the line; what the lines before it did stays (Schematic.Change puts it back).</summary>
+        public undefined Run(string changes) {
+            this.nodes.Clear()
+            this.unnamed.Clear()
+            this.schematic.Describe(false, this.nodes, this.unnamed)
+            var done = 0
+            foreach (line in Circuits.Wiring.Lines(changes)) {
+                try { this.Step(Circuits.Wiring.Words(line)) }
+                catch (Exception e) { throw new ArgumentException("'" + line + "': " + e.Message) }
+                done = done + 1
+            }
+            if (done == 0) { throw new ArgumentException("There is no change in it: one a line, e.g. add Resistor R2 resistance=1k a->VCC b->GND") }
+        }
+
+        static List<string> Lines(string text) {
+            var out = new List<string>()
+            var line = new StringBuilder()
+            var quoted = false
+            foreach (c in text.Replace("\r", "") + "\n") {
+                string ch = "" + c
+                if (ch == "\"") { quoted = !quoted }
+                if (ch == "\n" || (ch == ";" && !quoted)) {
+                    var s = line.ToString().Trim()
+                    while (s.StartsWith("- ")) { s = s.Substring(2).Trim() }
+                    if (s != "") { out.Add(s) }
+                    line.Clear()
+                    quoted = false
+                    continue
+                }
+                line.Append(ch)
+            }
+            return out
+        }
+
+        // the words of a line ("..." keeps blanks together; a comma behind a word is none of it)
+        static List<string> Words(string line) {
+            var s = line.Replace("→", "->")
+            while (s.IndexOf(" ->") >= 0) { s = s.Replace(" ->", "->") }
+            while (s.IndexOf("-> ") >= 0) { s = s.Replace("-> ", "->") }
+            var out = new List<string>()
+            var word = new StringBuilder()
+            var quoted = false
+            foreach (c in s + " ") {
+                string ch = "" + c
+                if (ch == "\"") {
+                    quoted = !quoted
+                    continue
+                }
+                if (ch == " " && !quoted) {
+                    var w = word.ToString()
+                    while (w.EndsWith(",")) { w = w.Substring(0, w.Length - 1) }
+                    if (w != "") { out.Add(w) }
+                    word.Clear()
+                    continue
+                }
+                word.Append(ch)
+            }
+            return out
+        }
+
+        undefined Step(List<string> w) {
+            var verb = w[0].ToLower()
+            if (verb == "add") {
+                this.Add(w)
+                return
+            }
+            if (verb == "remove" || verb == "delete") {
+                if (w.Count < 2) { throw new ArgumentException("remove needs the name of a part.") }
+                // (its values and pins may be told with it)
+                for (defined int i = 1; i < w.Count; i++) { if (w[i].IndexOf("=") < 0 && w[i].IndexOf("->") < 0) { this.Remove(this.Part(w[i])) } }
+                return
+            }
+            if (verb == "set") {
+                if (w.Count < 3) { throw new ArgumentException("set needs a part and key=value, e.g. set R1 resistance=1k") }
+                this.Edit(this.Part(w[1]), w)
+                return
+            }
+            if (verb == "connect") {
+                // (connect R1 a->VCC b->N1)
+                if (w.Count > 2 && w[1].IndexOf(".") < 0 && w[1].IndexOf("->") < 0 && w[2].IndexOf("->") > 0) {
+                    this.Edit(this.Part(w[1]), w)
+                    return
+                }
+                var ends = new List<string>()
+                for (defined int i = 1; i < w.Count; i++) {
+                    var word = w[i]
+                    var arrow = word.IndexOf("->")
+                    if (arrow > 0) {
+                        ends.Add(word.Substring(0, arrow))
+                        ends.Add(word.Substring(arrow + 2))
+                    } else if (word != "to" && word != "and" && word != "with") { ends.Add(word) }
+                }
+                if (ends.Count != 2) { throw new ArgumentException("connect needs two ends, e.g. connect R1.b C1.a") }
+                this.Connect(ends[0], ends[1])
+                return
+            }
+            if (verb == "disconnect") {
+                if (w.Count < 2) { throw new ArgumentException("disconnect needs a pin, e.g. disconnect R1.b") }
+                var dot = w[1].LastIndexOf(".")
+                var e = this.Part(dot > 0 && this.PartOrNone(w[1]) == undefined ? w[1].Substring(0, dot) : w[1])
+                if (dot < 0 && e.PinCount != 1) { throw new ArgumentException("Which pin of " + w[1] + "? It has " + Circuits.Wiring.PinList(e) + ".") }
+                this.Disconnect(e, dot < 0 ? 0 : Circuits.Wiring.Pin(e, w[1].Substring(dot + 1)))
+                return
+            }
+            throw new ArgumentException("'" + w[0] + "' is no change: add, remove, connect, disconnect or set.")
+        }
+
+        // ---- parts, pins, nodes ----
+
+        Circuits.Element PartOrNone(string name) {
+            if (name.StartsWith("#")) {
+                var k = name.Substring(1).TryToInt()
+                return k == undefined || k < 1 || k > this.unnamed.Count ? undefined : this.unnamed[k - 1]
+            }
+            var exact = this.schematic.Find(name)
+            if (exact != undefined || name == "") { return exact }
+            foreach (e in this.schematic.Elements()) { if (e.Name.ToLower() == name.ToLower()) { return e } }
+            return undefined
+        }
+
+        Circuits.Element Part(string name) {
+            var e = this.PartOrNone(name)
+            if (e != undefined) { return e }
+            var names = new List<string>()
+            foreach (x in this.schematic.Elements()) { if (x.Name != "" && x.Type != "Wire") { names.Add(x.Name) } }
+            throw new ArgumentException("There is no part '" + name + "'. The parts: " + ", ".Join(names) + ".")
+        }
+
+        static string PinList(Circuits.Element e) {
+            var names = new List<string>()
+            for (defined int i = 0; i < e.PinCount; i++) { names.Add(Circuits.Schematic.PinLabel(e, i)) }
+            return ", ".Join(names)
+        }
+
+        static defined int PinOrNone(Circuits.Element e, string name) {
+            var number = name.TryToInt()
+            for (defined int i = 0; i < e.PinCount; i++) { if (Circuits.Schematic.PinLabel(e, i).ToLower() == name.ToLower()) { return i } }
+            if (number != undefined && number >= 1 && number <= e.PinCount) { return number - 1 }
+            if (e.PinCount == 2) {
+                // (what the ends of a diode, a source and the like are called)
+                var n = name.ToLower()
+                var source = e.Type == "Source" || e.Type == "CurrentSource"
+                if (n == "anode" || n == "in" || (n == "+" && !source)) { return 0 }
+                if (n == "cathode" || n == "k" || n == "out" || (n == "-" && !source)) { return 1 }
+            }
+            return -1
+        }
+
+        static defined int Pin(Circuits.Element e, string name) {
+            var k = Circuits.Wiring.PinOrNone(e, name)
+            if (k < 0) { throw new ArgumentException((e.Name == "" ? e.Type : e.Name) + " has no pin '" + name + "'. It has " + Circuits.Wiring.PinList(e) + (e.Has("supply") ? " (its supply is the value supply=" + e.Get("supply") + ", it has no pin)" : "") + ".") }
+            return k
+        }
+
+        static bool IsGround(string name) {
+            var n = name.ToLower()
+            return n == "gnd" || n == "ground" || n == "0" || n == "masse"
+        }
+
+        // The node a word names: one of the list (a new one is added to it); undefined: ground.
+        Circuits.CircuitNode Node(string name) {
+            if (Circuits.Wiring.IsGround(name) && this.PartOrNone(name) == undefined) { return undefined }
+            var dot = name.LastIndexOf(".")
+            foreach (n in this.nodes) { if (n.Name.ToLower() == name.ToLower() && !Circuits.Wiring.IsGround(n.Name)) { return n } }
+            var whole = this.PartOrNone(name)
+            if (whole != undefined && whole.PinCount != 1) { throw new ArgumentException("Which pin of " + name + "? It has " + Circuits.Wiring.PinList(whole) + ".") }
+            if (whole != undefined || dot > 0) {
+                var e = whole != undefined ? whole : this.Part(name.Substring(0, dot))
+                var slot = whole != undefined ? 0 : Circuits.Wiring.Pin(e, name.Substring(dot + 1))
+                var own = new Circuits.CircuitNode(name)
+                own.Put(e, slot)
+                this.nodes.Add(take own)
+                return this.nodes[this.nodes.Count - 1]
+            }
+            if (name.ToUpper().StartsWith("N") && name.Length > 1 && name.Substring(1).TryToInt() != undefined) {
+                this.nodes.Add(new Circuits.CircuitNode(name))
+                return this.nodes[this.nodes.Count - 1]
+            }
+            var names = new List<string>()
+            foreach (n in this.nodes) { if (n.Name.IndexOf(".") < 0) { names.Add(n.Name) } }
+            throw new ArgumentException("There is no node '" + name + "'. The nodes: " + ", ".Join(names) +
+                                        "; a pin as R1.a; a new node as N99; a supply is a part: add Rail VCC voltage=5")
+        }
+
+        // ---- the changes ----
+
+        // the values and pins of a part that is there: a pin leaves the node it is on for the one it is told
+        undefined Edit(Circuits.Element e, List<string> w) {
+            for (defined int i = 2; i < w.Count; i++) {
+                var arrow = w[i].IndexOf("->")
+                if (arrow <= 0) {
+                    if (w[i] != "pins") { this.SetWord(e, w[i]) }
+                    continue
+                }
+                var slot = Circuits.Wiring.Pin(e, w[i].Substring(0, arrow))
+                var to = w[i].Substring(arrow + 2)
+                var free = !this.Meets(e, e.PinX(slot), e.PinY(slot))
+                if (to.ToLower() == "nothing") {
+                    if (!free) { this.Disconnect(e, slot) }
+                    continue
+                }
+                var n = this.Node(to)
+                if (n == undefined) {
+                    if (this.OnGround(e.PinX(slot), e.PinY(slot))) { continue }
+                    if (!free) { this.Disconnect(e, slot) }
+                    this.Ground(e, slot)
+                    continue
+                }
+                // (on it already)
+                if (n.Elements.Count > 0 && Circuits.Wiring.Has(this.Flood(e.PinX(slot), e.PinY(slot), true), n.Elements[0].PinX(n.Slots[0]), n.Elements[0].PinY(n.Slots[0]))) { continue }
+                if (!free) { this.Disconnect(e, slot) }
+                if (n.Elements.Count > 0) { this.Join(e, slot, n.Elements[0], n.Slots[0]) }
+                n.Put(e, slot)
+            }
+        }
+
+        undefined SetWord(Circuits.Element e, string word) {
+            var eq = word.IndexOf("=")
+            if (eq <= 0) { throw new ArgumentException("'" + word + "' is no key=value.") }
+            this.Set(e, word.Substring(0, eq), word.Substring(eq + 1))
+        }
+
+        undefined Set(Circuits.Element e, string key, string value) {
+            var why = Circuits.Wiring.Check(e, key, value)
+            if (why != "") { throw new ArgumentException(why) }
+            this.schematic.Set(e, key, value)
+            if (e.Error != "") { throw new ArgumentException(e.Error) }
+        }
+
+        /// <summary>Why a property of an element cannot have a value ("" if it can).</summary>
+        public static string Check(Circuits.Element e, string key, string value) {
+            var props = ";" + Circuits.Symbols.Entry(e.Type).Split("|")[2]
+            defined int at = props.IndexOf(";" + key + ":")
+            if (at < 0) { return (e.Name == "" ? "It" : e.Name) + " is a " + e.Type + " and has no '" + key + "'. It has: " + ", ".Join(e.Keys) + "." + (key == "resistance" ? " A resistor for it is a part of its own: add Resistor ..." : "") }
+            // (a kind that is a unit, or a plain number)
+            var rest = props.Substring(at + key.Length + 2)
+            var kind = rest.Substring(0, rest.IndexOf("="))
+            if (kind.StartsWith("choice:") && ("/" + kind.Substring(7) + "/").IndexOf("/" + value + "/") < 0) { return "'" + value + "' is no value for " + key + ". It can be: " + kind.Substring(7).Replace("/", ", ") + "." }
+            if (kind == "bool" && value != "true" && value != "false") { return "'" + value + "' is no value for " + key + ": true or false." }
+            if (kind != "bool" && kind != "text" && !kind.StartsWith("choice:") && !kind.StartsWith("model:") && Circuits.Symbols.Number(value) == undefined) {
+                return "'" + value + "' is no value for " + key + " (a number with a prefix, e.g. 4.7k or 100n)."
+            }
+            return ""
+        }
+
+        // the property a value alone means: the first that can have it ("add Resistor R1 1k", "add Rail VCC 9", "add Led D1 green")
+        static string MainKey(Circuits.Element e, string value) {
+            foreach (k in e.Keys) { if (Circuits.Wiring.Check(e, k, value) == "") { return k } }
+            return ""
+        }
+
+        static string TypeOf(string word) {
+            var w = word.ToLower()
+            var names = new List<string>()
+            foreach (line in Circuits.Symbols.Catalog()) {
+                var t = line.Split("|")[1]
+                if (t.ToLower() == w) { return t }
+                names.Add(t)
+            }
+            if (w == "battery" || w == "voltagesource") { return "Source" }
+            if (w == "button") { return "PushButton" }
+            if (w == "npn" || w == "pnp") { return "Transistor" }
+            if (w == "555") { return "Timer555" }
+            if (w == "pushbutton") { return "PushButton" }
+            throw new ArgumentException("There is no kind of part '" + word + "'. The kinds: " + ", ".Join(names) + ".")
+        }
+
+        undefined Add(List<string> w) {
+            if (w.Count < 2) { throw new ArgumentException("add needs the kind of part, e.g. add Resistor R2 resistance=1k a->VCC b->GND") }
+            // (add R1 a->VCC, and R1 is there: its pins go there)
+            var known = this.PartOrNone(w[1])
+            if (known != undefined && w.Count > 2) {
+                this.Edit(known, w)
+                return
+            }
+            var type = Circuits.Wiring.TypeOf(w[1])
+            if (type == "Wire") { throw new ArgumentException("A wire is made by connect, e.g. connect R1.b C1.a") }
+            if (type == "Ground") { throw new ArgumentException("Ground is there as the node GND: connect a pin to it, e.g. connect R1.b GND") }
+            var s = this.schematic
+            defined int first = 2
+            var name = ""
+            if (w.Count > 2 && w[2].IndexOf("=") < 0 && w[2].IndexOf("->") < 0) {
+                name = w[2]
+                first = 3
+            }
+            if (name == "") { name = s.FreeName(type) }
+            if (!Circuits.Schematic.IsName(name)) { throw new ArgumentException("'" + name + "' is no name for a part (letters and digits, e.g. R2).") }
+            if (this.PartOrNone(name) != undefined) { throw new ArgumentException("There is a part '" + name + "' already.") }
+            // (away from the others first: its pins have names only once it is there)
+            var box = this.All()
+            var e = s.Add(type, box[2] + 400, 0, box[2] + 400 + Circuits.Symbols.DefaultLength(type), 0, "", name)
+            if (w[1].ToLower() == "pnp") { this.Set(e, "model", "2N3906") }
+            var pins = new List<string>()
+            for (defined int i = first; i < w.Count; i++) {
+                var word = w[i]
+                if (word == "pins") { continue }
+                if (word.IndexOf("->") > 0) { pins.Add(word) }
+                else if (word.IndexOf("=") > 0) { this.SetWord(e, word) }
+                else if (i == first && Circuits.Wiring.MainKey(e, word) != "") { this.Set(e, Circuits.Wiring.MainKey(e, word), word) }
+                else { throw new ArgumentException("'" + word + "' is neither key=value nor pin->node.") }
+            }
+            if (e.Error != "") { throw new ArgumentException(e.Error) }
+            var slots = new List<int>()
+            var to = new List<Circuits.CircuitNode>()
+            var ground = new List<int>()
+            foreach (p in pins) {
+                var arrow = p.IndexOf("->")
+                var slot = Circuits.Wiring.Pin(e, p.Substring(0, arrow))
+                var node = p.Substring(arrow + 2)
+                if (node.ToLower() == "nothing") { continue }
+                var n = this.Node(node)
+                if (n == undefined) { ground.Add(slot) }
+                else {
+                    slots.Add(slot)
+                    to.Add(n)
+                }
+            }
+            this.Place(e, slots, to, ground)
+            this.Wire(e, slots, to, ground)
+        }
+
+        // puts the pins of an element on their nodes, those on ground last (a ground goes where there is room then)
+        undefined Wire(Circuits.Element e, List<int> slots, List<Circuits.CircuitNode> to, List<int> ground) {
+            for (defined int i = 0; i < slots.Count; i++) {
+                var n = to[i]
+                if (n.Elements.Count > 0) { this.Join(e, slots[i], n.Elements[0], n.Slots[0]) }
+                n.Put(e, slots[i])
+            }
+            foreach (k in ground) { this.Ground(e, k) }
+        }
+
+        undefined Connect(string a, string b) {
+            var na = this.Node(a)
+            var nb = this.Node(b)
+            if (na == undefined && nb == undefined) { throw new ArgumentException("Both ends are ground.") }
+            if (na == undefined || nb == undefined) {
+                var n = na == undefined ? nb : na
+                if (n.Elements.Count == 0) { throw new ArgumentException("There is nothing on " + n.Name + " yet.") }
+                this.Ground(n.Elements[0], n.Slots[0])
+                return
+            }
+            if (na.Elements.Count == 0 && nb.Elements.Count == 0) { throw new ArgumentException("There is nothing on " + a + " and " + b + " yet.") }
+            if (na.Elements.Count == 0) { na.Put(nb.Elements[0], nb.Slots[0]) }
+            else if (nb.Elements.Count == 0) { nb.Put(na.Elements[0], na.Slots[0]) }
+            else { this.Join(na.Elements[0], na.Slots[0], nb.Elements[0], nb.Slots[0]) }
+        }
+
+        undefined Remove(Circuits.Element e) {
+            var loose = this.Loose()
+            this.Forget(e, -1)
+            this.schematic.Remove(e)
+            this.Prune(loose)
+        }
+
+        undefined Forget(Circuits.Element e, defined int slot) { foreach (n in this.nodes) { n.Take(e, slot) } }
+
+        // A pin leaves its node; what else is on it stays together.
+        undefined Disconnect(Circuits.Element e, defined int slot) {
+            var x = e.PinX(slot)
+            var y = e.PinY(slot)
+            var wires = new List<Circuits.Element>()
+            var marks = new List<Circuits.Element>()
+            var others = 0
+            foreach (f in this.schematic.Elements()) {
+                for (defined int i = 0; i < f.PinCount; i++) {
+                    if (f.PinX(i) != x || f.PinY(i) != y || (f == e && i == slot)) { continue }
+                    if (f.Type == "Wire") { wires.Add(f) }
+                    else if (f.Type == "Ground" || f.Type == "Label") { marks.Add(f) }
+                    else { others = others + 1 }
+                }
+            }
+            if (wires.Count + marks.Count + others == 0) { throw new ArgumentException("This pin is connected to nothing.") }
+            this.Forget(e, slot)
+            var loose = this.Loose()
+            if (others == 0 && wires.Count + marks.Count == 1) {
+                this.schematic.Remove(wires.Count == 1 ? wires[0] : marks[0])
+                this.Prune(loose)
+                return
+            }
+            // (the others meet at this very point: the part goes elsewhere and takes its other connections along)
+            var slots = new List<int>()
+            var to = new List<Circuits.CircuitNode>()
+            var ground = new List<int>()
+            var kept = new List<Circuits.CircuitNode>()
+            for (defined int i = 0; i < e.PinCount; i++) {
+                if (i == slot || (e.PinX(i) == x && e.PinY(i) == y)) { continue }
+                if (this.OnGround(e.PinX(i), e.PinY(i))) {
+                    ground.Add(i)
+                    continue
+                }
+                var n = this.Neighbour(e, i)
+                if (n == undefined) { continue }
+                slots.Add(i)
+                kept.Add(take n)
+                to.Add(kept[kept.Count - 1])
+            }
+            var box = this.All()
+            var wasX = e.X1
+            var wasY = e.Y1
+            this.schematic.Move(e, e.X1 + box[2] - box[0] + 400, e.Y1, e.X2 + box[2] - box[0] + 400, e.Y2)
+            this.Prune(loose)
+            this.Place(e, slots, to, ground, wasX, wasY)
+            this.Wire(e, slots, to, ground)
+        }
+
+        // another pin on the node of a pin, as a node of its own; undefined: there is none
+        Circuits.CircuitNode Neighbour(Circuits.Element e, defined int slot) {
+            var points = this.Flood(e.PinX(slot), e.PinY(slot), true)
+            foreach (f in this.schematic.Elements()) {
+                if (f == e || f.Type == "Wire" || f.Type == "Label") { continue }
+                for (defined int i = 0; i < f.PinCount; i++) {
+                    if (Circuits.Wiring.Has(points, f.PinX(i), f.PinY(i))) {
+                        var n = new Circuits.CircuitNode("")
+                        n.Put(f, i)
+                        return n
+                    }
+                }
+            }
+            return undefined
+        }
+
+        // ---- the drawing ----
+
+        static bool Has(List<int> points, defined int x, defined int y) {
+            for (defined int i = 0; i + 1 < points.Count; i += 2) { if (points[i] == x && points[i + 1] == y) { return true } }
+            return false
+        }
+
+        // The points wires join with a point (x, y, x, y, ...); `named`: also those of labels with the same text.
+        List<int> Flood(defined int x, defined int y, bool named = false) {
+            var out = new List<int>()
+            out.Add(x)
+            out.Add(y)
+            for (defined int i = 0; i < out.Count; i += 2) {
+                defined int px = out[i]
+                defined int py = out[i + 1]
+                foreach (e in this.schematic.Elements()) {
+                    if (e.Type == "Wire" && e.PinCount == 2) {
+                        for (defined int k = 0; k < 2; k++) {
+                            if (e.PinX(k) == px && e.PinY(k) == py && !Circuits.Wiring.Has(out, e.PinX(1 - k), e.PinY(1 - k))) {
+                                out.Add(e.PinX(1 - k))
+                                out.Add(e.PinY(1 - k))
+                            }
+                        }
+                    } else if (named && e.Type == "Label" && e.PinX(0) == px && e.PinY(0) == py) {
+                        foreach (f in this.schematic.Elements()) {
+                            if (f.Type == "Label" && f.Get("text") == e.Get("text") && !Circuits.Wiring.Has(out, f.PinX(0), f.PinY(0))) {
+                                out.Add(f.PinX(0))
+                                out.Add(f.PinY(0))
+                            }
+                        }
+                    }
+                }
+            }
+            return out
+        }
+
+        bool OnGround(defined int x, defined int y) {
+            var points = this.Flood(x, y, true)
+            foreach (e in this.schematic.Elements()) { if (e.Type == "Ground" && Circuits.Wiring.Has(points, e.PinX(0), e.PinY(0))) { return true } }
+            return false
+        }
+
+        // is there a pin of another element at this point
+        bool Meets(Circuits.Element e, defined int x, defined int y) {
+            foreach (f in this.schematic.Elements()) {
+                if (f == e) { continue }
+                for (defined int i = 0; i < f.PinCount; i++) { if (f.PinX(i) == x && f.PinY(i) == y) { return true } }
+            }
+            return false
+        }
+
+        // the wires with an end at nothing, and the grounds and labels at nothing
+        List<Circuits.Element> Loose() {
+            var out = new List<Circuits.Element>()
+            foreach (e in this.schematic.Elements()) {
+                if (e.Type != "Wire" && e.Type != "Ground" && e.Type != "Label") { continue }
+                for (defined int i = 0; i < e.PinCount; i++) {
+                    if (!this.Meets(e, e.PinX(i), e.PinY(i))) {
+                        out.Add(e)
+                        break
+                    }
+                }
+            }
+            return out
+        }
+
+        // takes away what became loose by a change (not what was before it)
+        undefined Prune(List<Circuits.Element> before) {
+            while (true) {
+                Circuits.Element found = undefined
+                foreach (e in this.Loose()) {
+                    if (before.IndexOf(e) < 0) {
+                        found = e
+                        break
+                    }
+                }
+                if (found == undefined) { return }
+                this.Forget(found, -1)
+                this.schematic.Remove(found)
+            }
+        }
+
+        static defined int Least(defined int a, defined int b) { return a < b ? a : b }
+        static defined int Most(defined int a, defined int b) { return a > b ? a : b }
+        static defined int Apart(defined int a, defined int b) { return a < b ? b - a : a - b }
+
+        // the room an element takes: left, top, right, bottom
+        static int[] Extent(Circuits.Element e) {
+            defined int l = Circuits.Wiring.Least(e.X1, e.X2)
+            defined int r = Circuits.Wiring.Most(e.X1, e.X2)
+            defined int t = Circuits.Wiring.Least(e.Y1, e.Y2)
+            defined int b = Circuits.Wiring.Most(e.Y1, e.Y2)
+            if (Circuits.Symbols.IsChip(e.Type)) { b = t }
+            for (defined int i = 0; i < e.PinCount; i++) {
+                l = Circuits.Wiring.Least(l, e.PinX(i))
+                r = Circuits.Wiring.Most(r, e.PinX(i))
+                t = Circuits.Wiring.Least(t, e.PinY(i))
+                b = Circuits.Wiring.Most(b, e.PinY(i))
+            }
+            if (e.Type == "Text") { r = Circuits.Wiring.Most(r, l + e.Get("text").Length) }
+            if (Circuits.Symbols.IsChip(e.Type)) {
+                t = t - 2
+                b = b + 2
+            }
+            if (e.Type != "Wire") {
+                if (r - l < 4) {
+                    l = l - 2
+                    r = r + 2
+                }
+                if (b - t < 4) {
+                    t = t - 2
+                    b = b + 2
+                }
+            }
+            return [l, t, r, b]
+        }
+
+        // the room of the whole drawing
+        int[] All() {
+            var out = [0, 0, 0, 0]
+            var any1 = false
+            foreach (e in this.schematic.Elements()) {
+                var x = Circuits.Wiring.Extent(e)
+                if (!any1) { out = x }
+                else {
+                    out[0] = Circuits.Wiring.Least(out[0], x[0])
+                    out[1] = Circuits.Wiring.Least(out[1], x[1])
+                    out[2] = Circuits.Wiring.Most(out[2], x[2])
+                    out[3] = Circuits.Wiring.Most(out[3], x[3])
+                }
+                any1 = true
+            }
+            return out
+        }
+
+        // Moves an element to a free place near what its pins go to (a part without connections: beside the others, or near `nearX`, `nearY`).
+        undefined Place(Circuits.Element e, List<int> slots, List<Circuits.CircuitNode> to, List<int> ground, int nearX = undefined, int nearY = undefined) {
+            var s = this.schematic
+            // what is in the way
+            var boxes = new List<int>()
+            var wires = new List<int>()
+            var points = new List<int>()
+            defined int right = 0
+            defined int top = 0
+            var alone = true
+            foreach (f in s.Elements()) {
+                if (f == e) { continue }
+                var x = Circuits.Wiring.Extent(f)
+                var list = f.Type == "Wire" ? wires : boxes
+                foreach (v in x) { list.Add(v) }
+                right = alone ? x[2] : Circuits.Wiring.Most(right, x[2])
+                top = alone ? x[1] : Circuits.Wiring.Least(top, x[1])
+                alone = false
+                for (defined int i = 0; i < f.PinCount; i++) {
+                    points.Add(f.PinX(i))
+                    points.Add(f.PinY(i))
+                }
+            }
+            var targets = new List<any>()
+            defined int baseX = nearX != undefined ? nearX : (alone ? 0 : right + 8)
+            defined int baseY = nearY != undefined ? nearY : (alone ? 0 : top + 4)
+            var anchored = false
+            foreach (n in to) {
+                var goal = new List<int>()
+                if (n.Elements.Count > 0) { goal = this.Flood(n.Elements[0].PinX(n.Slots[0]), n.Elements[0].PinY(n.Slots[0])) }
+                if (goal.Count > 0 && !anchored) {
+                    baseX = goal[0]
+                    baseY = goal[1]
+                    anchored = true
+                }
+                targets.Add(take goal)
+            }
+            var mark = e.Type == "Ground"
+            defined int gap = mark ? 0 : 3
+            defined int len = Circuits.Symbols.DefaultLength(e.Type)
+            // the directions: a chip and a part with more than two pins stand as they are drawn, a supply upwards, the ground downwards
+            var dirs = [len, 0]
+            if (mark) { dirs = [0, len, len, 0, -len, 0] }
+            else if (e.Type == "Rail") { dirs = [0, -len] }
+            else if (e.PinCount == 2 && !Circuits.Symbols.IsChip(e.Type)) { dirs = [len, 0, 0, len, -len, 0, 0, -len] }
+            defined int best = 1000000000
+            defined int bx = baseX
+            defined int by = baseY
+            defined int bd = -1
+            for (defined int d = 0; d < dirs.length; d += 2) {
+                // (its pins and its room as if it stood at 0, 0)
+                var probe = Circuits.Symbols.Make(e.Type, 0, 0, dirs[d], dirs[d + 1])
+                for (defined int i = 0; i < e.Keys.Count; i++) { probe.Set(e.Keys[i], e.Values[i]) }
+                Circuits.Symbols.Pins(probe)
+                var room = Circuits.Wiring.Extent(probe)
+                for (defined int gy = -18; gy <= 18; gy++) {
+                    for (defined int gx = -18; gx <= 18; gx++) {
+                        defined int x = baseX + gx * 4
+                        defined int y = baseY + gy * 4
+                        // (the anchor is the point the first connected pin goes to, not the first point of the part)
+                        if (anchored && slots.Count > 0 && slots[0] < probe.PinCount) {
+                            x = x - probe.PinX(slots[0])
+                            y = y - probe.PinY(slots[0])
+                        }
+                        defined int cost = d * (mark ? 4 : 1)
+                        if (!anchored) { cost = cost + Circuits.Wiring.Apart(x, baseX) + Circuits.Wiring.Apart(y, baseY) }
+                        for (defined int i = 0; i < slots.Count; i++) {
+                            List<int> goal = targets[i]
+                            if (goal.Count == 0) { continue }
+                            // (a pin that looks away from where it goes: its wire would run around the part)
+                            defined int px = x + probe.PinX(slots[i])
+                            defined int py = y + probe.PinY(slots[i])
+                            defined int ox = px * 2 - (x * 2 + room[0] + room[2])
+                            defined int oy = py * 2 - (y * 2 + room[1] + room[3])
+                            defined int near = 1000000
+                            for (defined int k = 0; k + 1 < goal.Count; k += 2) {
+                                defined int ax = Circuits.Wiring.Apart(px, goal[k])
+                                defined int ay = Circuits.Wiring.Apart(py, goal[k + 1])
+                                near = Circuits.Wiring.Least(near, ax + ay + (ax != 0 && ay != 0 ? 4 : 0) + (ox * (goal[k] - px) + oy * (goal[k + 1] - py) < 0 ? 12 : 0))
+                            }
+                            cost = cost + near
+                        }
+                        foreach (k in ground) { if (y + probe.PinY(k) < y + room[3] - 2) { cost = cost + 6 } }
+                        if (cost >= best) { continue }
+                        defined int l = x + room[0] - gap
+                        defined int t = y + room[1] - gap
+                        defined int r = x + room[2] + gap
+                        defined int b = y + room[3] + gap
+                        var free = true
+                        for (defined int i = 0; i < boxes.Count && free; i += 4) {
+                            if (l < boxes[i + 2] && r > boxes[i] && t < boxes[i + 3] && b > boxes[i + 1]) { free = false }
+                        }
+                        for (defined int i = 0; i < wires.Count && free; i += 4) {
+                            if (l < wires[i + 2] && r > wires[i] && t < wires[i + 3] && b > wires[i + 1]) { free = false }
+                            // (a wire has no width: lying in the room is enough)
+                            else if (wires[i] == wires[i + 2] && l < wires[i] && r > wires[i] && t < wires[i + 3] && b > wires[i + 1]) { free = false }
+                            else if (wires[i + 1] == wires[i + 3] && t < wires[i + 1] && b > wires[i + 1] && l < wires[i + 2] && r > wires[i]) { free = false }
+                        }
+                        // its pins must not come to lie on those of another node
+                        for (defined int i = 0; i < probe.PinCount && free; i++) {
+                            if (!Circuits.Wiring.Has(points, x + probe.PinX(i), y + probe.PinY(i))) { continue }
+                            defined int at = slots.IndexOf(i)
+                            if (at < 0) { free = false }
+                            else {
+                                List<int> goal = targets[at]
+                                if (!Circuits.Wiring.Has(goal, x + probe.PinX(i), y + probe.PinY(i))) { free = false }
+                            }
+                        }
+                        if (!free) { continue }
+                        best = cost
+                        bx = x
+                        by = y
+                        bd = d
+                    }
+                }
+            }
+            if (bd < 0) {
+                // (no room near it: below everything)
+                var box = this.All()
+                bd = 0
+                bx = baseX
+                by = box[3] + 12
+            }
+            s.Move(e, bx, by, bx + dirs[bd], by + dirs[bd + 1])
+        }
+
+        // a pin to ground: a ground at it, or near it with a wire
+        undefined Ground(Circuits.Element e, defined int slot) {
+            if (this.OnGround(e.PinX(slot), e.PinY(slot))) { return }
+            var box = this.All()
+            var g = this.schematic.Add("Ground", box[2] + 400, 0, box[2] + 400, 4)
+            var n = new Circuits.CircuitNode("")
+            n.Put(e, slot)
+            var slots = new List<int>()
+            slots.Add(0)
+            var to = new List<Circuits.CircuitNode>()
+            to.Add(n)
+            this.Place(g, slots, to, new List<int>())
+            this.Join(g, 0, e, slot)
+        }
+
+        // two pins on one node: wires between the nearest points of what each is connected to; where no way is left, a label at each
+        undefined Join(Circuits.Element a, defined int i, Circuits.Element b, defined int k) {
+            if (Circuits.Wiring.Has(this.Flood(a.PinX(i), a.PinY(i), true), b.PinX(k), b.PinY(k))) { return }
+            var path = this.Route(this.Flood(a.PinX(i), a.PinY(i)), this.Flood(b.PinX(k), b.PinY(k)))
+            if (path.Count == 0) {
+                defined int n = 1
+                while (this.HasLabel("L" + n)) { n = n + 1 }
+                this.schematic.Add("Label", a.PinX(i), a.PinY(i), a.PinX(i), a.PinY(i) - 4, "text=L" + n)
+                this.schematic.Add("Label", b.PinX(k), b.PinY(k), b.PinX(k), b.PinY(k) - 4, "text=L" + n)
+                return
+            }
+            for (defined int p = 0; p + 3 < path.Count; p += 2) { this.schematic.Add("Wire", path[p], path[p + 1], path[p + 2], path[p + 3]) }
+        }
+
+        bool HasLabel(string text) {
+            foreach (e in this.schematic.Elements()) { if (e.Type == "Label" && e.Get("text") == text) { return true } }
+            return false
+        }
+
+        // The corners of the cheapest way from one of the points to one of the others: few bends, around the parts, never over a pin that is none of theirs nor along
+        // another wire (across one it may go). Empty: there is none.
+        List<int> Route(List<int> from, List<int> to) {
+            var box = this.All()
+            defined int left = box[0] - 12
+            defined int top = box[1] - 12
+            defined int width = box[2] + 12 - left + 1
+            defined int height = box[3] + 12 - top + 1
+            defined int cells = width * height
+            // per cell: what it costs to enter (-1: never), and whether a wire runs through it; per cell the wire to its right and below it
+            var price = new int[cells]
+            var crossed = new bool[cells]
+            var across = new bool[cells]
+            var down = new bool[cells]
+            for (defined int i = 0; i < cells; i++) {
+                price[i] = 1
+                crossed[i] = false
+                across[i] = false
+                down[i] = false
+            }
+            var ways = new List<int>()
+            foreach (e in this.schematic.Elements()) {
+                if (e.Type == "Wire" && e.PinCount == 2) {
+                    defined int x1 = Circuits.Wiring.Least(e.X1, e.X2) - left
+                    defined int x2 = Circuits.Wiring.Most(e.X1, e.X2) - left
+                    defined int y1 = Circuits.Wiring.Least(e.Y1, e.Y2) - top
+                    defined int y2 = Circuits.Wiring.Most(e.Y1, e.Y2) - top
+                    if (y1 == y2) {
+                        for (defined int x = x1; x <= x2; x++) {
+                            if (x < x2) { across[y1 * width + x] = true }
+                            if (x > x1 && x < x2) { crossed[y1 * width + x] = true }
+                            ways.Add(y1 * width + x)
+                        }
+                    } else if (x1 == x2) {
+                        for (defined int y = y1; y <= y2; y++) {
+                            if (y < y2) { down[y * width + x1] = true }
+                            if (y > y1 && y < y2) { crossed[y * width + x1] = true }
+                            ways.Add(y * width + x1)
+                        }
+                    }
+                    continue
+                }
+                var r = Circuits.Wiring.Extent(e)
+                // (the pins at the sides of a gate or an amplifier lie on the edge of its room: along them is through it too)
+                defined int edge = e.PinCount > 2 ? 0 : 1
+                for (defined int y = r[1] + edge; y <= r[3] - edge; y++) {
+                    for (defined int x = r[0] + 1; x < r[2]; x++) { price[(y - top) * width + x - left] = 60 }
+                }
+                // (beside the middle stand its value and its name)
+                if (e.PinCount == 2 && !Circuits.Symbols.IsChip(e.Type)) {
+                    defined int mx = (r[0] + r[2]) / 2
+                    defined int my = (r[1] + r[3]) / 2
+                    defined int dx = e.X1 == e.X2 ? 5 : 3
+                    defined int dy = e.X1 == e.X2 ? 1 : 4
+                    for (defined int y = my - dy; y <= my + dy; y++) {
+                        for (defined int x = mx - dx; x <= mx + dx; x++) {
+                            defined int c = (y - top) * width + x - left
+                            if (price[c] < 6) { price[c] = 6 }
+                        }
+                    }
+                }
+            }
+            // (close beside a wire it is hard to read)
+            foreach (c in ways) {
+                foreach (n in [c - 1, c + 1, c - width, c + width]) { if (price[n] < 3) { price[n] = 3 } }
+            }
+            foreach (e in this.schematic.Elements()) {
+                for (defined int i = 0; i < e.PinCount; i++) { price[(e.PinY(i) - top) * width + e.PinX(i) - left] = -1 }
+            }
+            var goal = new bool[cells]
+            var begin = new bool[cells]
+            for (defined int i = 0; i < cells; i++) {
+                goal[i] = false
+                begin[i] = false
+            }
+            for (defined int i = 0; i + 1 < to.Count; i += 2) { goal[(to[i + 1] - top) * width + to[i] - left] = true }
+            // the cheapest first: the states (cell * 4 + direction) lie in a ring of lists by their cost (one step costs less than the ring is long)
+            var cost = new int[cells * 4]
+            var back = new int[cells * 4]
+            for (defined int i = 0; i < cells * 4; i++) {
+                cost[i] = 1000000000
+                back[i] = -1
+            }
+            var ring = new List<any>()
+            for (defined int i = 0; i < 128; i++) { ring.Add(new List<int>()) }
+            List<int> start = ring[0]
+            for (defined int i = 0; i + 1 < from.Count; i += 2) {
+                defined int c = (from[i + 1] - top) * width + from[i] - left
+                begin[c] = true
+                for (defined int d = 0; d < 4; d++) {
+                    cost[c * 4 + d] = 0
+                    start.Add(c * 4 + d)
+                }
+            }
+            var stepX = [1, 0, -1, 0]
+            var stepY = [0, 1, 0, -1]
+            defined int now = 0
+            defined int idle = 0
+            defined int end = -1
+            while (idle < 128 && end < 0) {
+                List<int> list = ring[now % 128]
+                if (list.Count == 0) {
+                    idle = idle + 1
+                    now = now + 1
+                    continue
+                }
+                idle = 0
+                defined int state = list[list.Count - 1]
+                list.RemoveAt(list.Count - 1)
+                if (cost[state] != now) { continue }
+                defined int cell = state / 4
+                defined int dir = state % 4
+                if (goal[cell]) {
+                    end = state
+                    break
+                }
+                defined int cx = cell % width
+                defined int cy = cell / width
+                for (defined int d = 0; d < 4; d++) {
+                    // (not back, and no bend on another wire: it would look joined)
+                    if (d == (dir + 2) % 4 && !begin[cell]) { continue }
+                    if (d != dir && crossed[cell]) { continue }
+                    defined int nx = cx + stepX[d]
+                    defined int ny = cy + stepY[d]
+                    if (nx < 0 || ny < 0 || nx >= width || ny >= height) { continue }
+                    defined int next = ny * width + nx
+                    if ((d == 0 && across[cell]) || (d == 2 && across[next]) || (d == 1 && down[cell]) || (d == 3 && down[next])) { continue }
+                    if (price[next] < 0 && !goal[next]) { continue }
+                    defined int sum = now + (price[next] < 0 ? 1 : price[next]) + (d != dir ? 5 : 0) + (crossed[next] ? 8 : 0)
+                    if (sum >= cost[next * 4 + d]) { continue }
+                    cost[next * 4 + d] = sum
+                    back[next * 4 + d] = state
+                    List<int> into = ring[sum % 128]
+                    into.Add(next * 4 + d)
+                }
+            }
+            var out = new List<int>()
+            if (end < 0) { return out }
+            // the corners, from the end back to the start
+            defined int at = end
+            defined int last = -1
+            while (at >= 0) {
+                defined int c = at / 4
+                // (the direction a state was entered with: a corner is where the next one has another)
+                if (last < 0 || back[at] < 0 || at % 4 != last) {
+                    out.Add(c % width + left)
+                    out.Add(c / width + top)
+                }
+                last = at % 4
+                at = back[at]
+            }
+            return out
+        }
+    }
+}

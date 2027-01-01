@@ -147,7 +147,24 @@ namespace Circuits {
         /// <summary>The circuit in words, for whoever reads it without the drawing (a program, the assistant of spark): the parts with their values and the node each
         /// pin is on, the nodes with the pins that meet there, and what is wrong. `voltages`: also the voltage of each node against ground now, which says
         /// something only when the circuit runs or ran.</summary>
-        public string Netlist(bool voltages = false) {
+        public string Netlist(bool voltages = false) { return this.Describe(voltages, undefined, undefined) }
+
+        /// <summary>Changes the circuit by names, one change a line (docs/circuits/README.md): "add Resistor R2 resistance=1k a->VCC b->N1", "remove C1",
+        /// "connect R1.b GND", "disconnect D1.a", "set R1 resistance=470". The nodes are those of Netlist before the changes. "" when all of them were made; else
+        /// why not, and the circuit is as before. `tryOnly`: only says whether it could be done.</summary>
+        public string Change(string changes, bool tryOnly = false) {
+            // (tried on a copy first: here nothing is half done, and what the circuit simulated goes on)
+            var spare = new Circuits.Circuit()
+            var trial = new Circuits.Schematic(spare)
+            trial.Load(this.ToText())
+            try { new Circuits.Wiring(trial).Run(changes) } catch (Exception e) { return e.Message }
+            if (tryOnly) { return "" }
+            new Circuits.Wiring(this).Run(changes)
+            return ""
+        }
+
+        // the text of Netlist; `nodes` and `unnamed` get what its names stand for (Wiring)
+        public string Describe(bool voltages, List<Circuits.CircuitNode> nodes, List<Circuits.Element> nameless) {
             var roots = new List<Port>()
             var names = new List<string>()
             var pins = new List<string>()
@@ -185,7 +202,8 @@ namespace Circuits {
                 var who = e.Name
                 if (who == "" && e.Type != "Scope") {
                     unnamed = unnamed + 1
-                    who = "(unnamed " + unnamed + ")"
+                    who = "#" + unnamed
+                    if (nameless != undefined) { nameless.Add(e) }
                 }
                 var line = "- " + e.Type + (who == "" ? "" : " " + who)
                 var values = ""
@@ -218,6 +236,10 @@ namespace Circuits {
                         node = names[k]
                         pins[k] = pins[k] + (pins[k] == "" ? "" : ", ") + who + "." + label
                         counts[k] = counts[k] + 1
+                        if (nodes != undefined) {
+                            while (nodes.Count <= k) { nodes.Add(new Circuits.CircuitNode(names[nodes.Count])) }
+                            nodes[k].Put(e, i)
+                        }
                     }
                     ends = ends + (ends == "" ? "" : ", ") + label + "->" + node
                 }
@@ -245,7 +267,7 @@ namespace Circuits {
         }
 
         // the name of a pin: the port of the part, else its number from 1
-        static string PinLabel(Circuits.Element e, defined int i) {
+        public static string PinLabel(Circuits.Element e, defined int i) {
             Port p = i < e.PinPorts.Count ? e.PinPorts[i] : undefined
             return p == undefined || p.Name == "" ? "" + (i + 1) : p.Name
         }

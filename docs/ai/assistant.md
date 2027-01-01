@@ -70,7 +70,8 @@ tool `spark_state` says - the way of a question to spark and back without a mode
   others, so "the open document" is the active tab and another one is meant by its name. Reading a tab needs no *Allow*; changing lines in one (`replace_lines`) does, and can
   be undone in spark. A file outside the folder that is no open tab stays out of reach.
 * **Circuits** (`.biscuit`): the circuit that is active, or open when the question is about one, goes with the question in words (parts, values, nodes, voltages), so that also a small model
-  knows it. It can look again (`describe_circuit`) and change a value after *Allow* (`set_circuit_value`); parts are placed and wired by hand. Tried with both models on the sample
+  knows it. It can look again (`describe_circuit`) and, after *Allow*, change a value (`set_circuit_value`) or add, remove and wire parts (`change_circuit`; the
+  question shows the changes, one a line, and spark has tried them on a copy before: what cannot be done goes back to the model and is not asked). All of it is one step of the undo. Tried with both models on the sample
   *timer555-blinker*: Qwen3.5 0.8B names the circuit and its values but explains it badly and rarely calls the tool that changes something; LFM3 1.7B explained it and
   changed the value it was asked to.
 * **Tools** without spark too: `list_files`, `read_file` at once; `write_file`, `run_command`, `git` (what changes the repository - reading like `status`,

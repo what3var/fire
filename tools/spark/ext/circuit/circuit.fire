@@ -1167,15 +1167,8 @@ namespace SparkCircuit {
                 foreach (x in this.Schematic.Schematic.Elements()) { if (x.Name != "") { names.Add(x.Name) } }
                 return "There is no part '" + name + "'. The parts: " + ", ".Join(names) + "."
             }
-            var props = ";" + Circuits.Symbols.Entry(e.Type).Split("|")[2]
-            defined int at = props.IndexOf(";" + key + ":")
-            if (at < 0) { return name + " is a " + e.Type + " and has no '" + key + "'. It has: " + ", ".Join(e.Keys) + "." }
-            // (a kind that is a unit, or a plain number)
-            var rest = props.Substring(at + key.Length + 2)
-            var kind = rest.Substring(0, rest.IndexOf("="))
-            if (kind != "bool" && kind != "text" && !kind.StartsWith("choice:") && !kind.StartsWith("model:") && Circuits.Symbols.Number(value) == undefined) {
-                return "'" + value + "' is no value for " + key + " (a number with a prefix, e.g. 4.7k or 100n)."
-            }
+            var no = Circuits.Wiring.Check(e, key, value)
+            if (no != "") { return no }
             var before = e.Get(key)
             this.Schematic.SetProperty(e, key, value)
             if (e.Error != "") {
@@ -1185,6 +1178,16 @@ namespace SparkCircuit {
             }
             this.UpdateProperties()
             return ""
+        }
+
+        // Adds, removes and wires parts by their names (one step of the undo); "" or why not.
+        public string Change(string changes, bool tryOnly = false) {
+            if (this.Broken != "") { return "This is no valid circuit: " + this.Broken }
+            if (this.Schematic.ReadOnly) { return this.Document.Title + " cannot be changed here." }
+            if (tryOnly) { return this.Schematic.Schematic.Change(changes, true) }
+            var why = this.Schematic.Change(changes)
+            if (why == "") { this.UpdateProperties() }
+            return why
         }
 
         public override string Position() {
