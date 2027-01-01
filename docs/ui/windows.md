@@ -325,7 +325,7 @@ window.Run()
 ## Closing a window
 
 `window.OnClosing` (in the markup `<Window OnClosing="...">`, `ui.OnClosing` on the `UI.Root`) is asked before the window closes; `false` keeps it open. `window.OnClosed` comes once, when it has
-closed. A window without them closes as it always did.
+closed. A window without them closes as it always did. A closed window leaves the screen at once, also when the program keeps its object, and is not opened again.
 
 | what closes the window | `OnClosing` | `OnClosed` |
 |---|---|---|

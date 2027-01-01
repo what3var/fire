@@ -737,8 +737,15 @@ static int64_t fire_proc_startRunas(const char* file, const char* params, const 
     info.lpParameters = wparams;
     info.lpDirectory = wdir;
     info.nShow = SW_SHOWNORMAL;
+    /* (Windows asks the user, which takes as long as they think: the other fire threads - the one with the window - go on meanwhile) */
+#if defined(FIRE_THREADS) || defined(FIRE_LIBRARY)
+    gilRelease();
+#endif
     started = ShellExecuteExW(&info);
     e = GetLastError();
+#if defined(FIRE_THREADS) || defined(FIRE_LIBRARY)
+    gilAcquire();
+#endif
     free(wfile); free(wparams); free(wdir);
     if (!started) {
         SetLastError(e);

@@ -1,16 +1,15 @@
 #import "ui"
-#import "time"
 #import "platform"
 
 namespace Installer {
-    // What has to be known before the first page: what is installed already, and whether it is running. For an update that can take seconds (Windows is asked about every program and library), so
-    // main.fire finds it out in a thread, and PreparingWindow is shown meanwhile.
+    // What has to be known before the first page: what is installed already, and whether it is running. For an update that can take seconds, so main.fire finds it out in a thread, and
+    // PreparingWindow is shown meanwhile.
     class Prepared {
         public Platform.Installation Installation
         // What is wrong with the command line ("": nothing).
         public string Wrong = ""
         // Programs that use the files of the installed version (see ProgramsPage).
-        public bool ProgramsRun = false
+        public List<Platform.RunningProgram> Programs = new List<Platform.RunningProgram>()
 
         construct(Platform.Installation installation) { this.Installation = try take installation }
 
@@ -25,15 +24,14 @@ namespace Installer {
         public static Prepared Make(Platform.Product product, Platform.CommandLine line) {
             var r = new Prepared(Prepared.Find(take product, line))
             r.Wrong = r.Installation.Use(line)
-            if (r.Wrong == "") { r.ProgramsRun = r.Installation.ProgramsInUse().Count > 0 }
+            if (r.Wrong == "") { r.Programs = r.Installation.ProgramsInUse() }
             return r
         }
 
         // The assistant for it.
         public SetupWindow Open() {
             var state = new SetupState(take this.Installation, new Resource("license.txt").Text())
-            state.ProgramsRun = this.ProgramsRun
-            state.ProgramsAsked = DateTime.Now
+            state.Programs = this.Programs
             return new SetupWindow(take state)
         }
     }

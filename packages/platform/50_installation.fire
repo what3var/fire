@@ -405,6 +405,24 @@ namespace Platform {
             if (this.own == undefined) { this.own = this.OwnFiles() }
             return RunningProgram.Using(this.folder, this.own)
         }
+        /// The same for a window: a thread asks the system meanwhile. undefined while it does - call it again in the next cycle; then the answer, once: the next call asks anew. A failure is an empty list.
+        public List<RunningProgram> TryProgramsInUse() {
+            if (this.testMode || this.found == undefined) { return this.ProgramsInUse() }
+            if (this.asking != undefined) {
+                var r = this.asking.TryReceive()
+                if (r != undefined) { this.asking = undefined }
+                return r
+            }
+            if (this.own == undefined) { this.own = this.OwnFiles() }
+            var answer = new Channel<List<RunningProgram>>()
+            var folder = this.folder
+            var files = copy this.own
+            // (the channel may be gone when the answer comes: nobody waits for it any more)
+            fire with answer handover files taking folder { try { answer.Send(RunningProgram.TryUsing(folder, files)) } catch (Exception e) { } }
+            this.asking = take answer
+            return undefined
+        }
+        Channel<List<RunningProgram>> asking = undefined
         // (asked again and again while programs close: the list is made once)
         List<string> own = undefined
         // The files of the installed version and of the new one: what else is in the folder may run.
@@ -481,21 +499,32 @@ namespace Platform {
                     return
                 }
             }
-            var using = this.ClosePrograms ? new List<RunningProgram>() : this.ProgramsInUse()
-            if (using.Count > 0) {
-                this.Explain(Reason.FileInUse, using[0].File)
-                this.End(State.Failed, Result.ProgramRunning, "A program uses the files of the installation.")
+            if (this.testMode) {
+                if (!this.ClosePrograms && this.ProgramsInUse().Count > 0) {
+                    this.RefuseFor(this.ProgramsInUse()[0])
+                    return
+                }
+                this.state = State.Running
+                this.run = new TestRun(this, this.Files())
                 return
             }
-            // (what an earlier uninstaller left in the folder for temporary files)
-            if (!this.testMode && this.news == undefined && Environment.Platform == "windows" && this.Product.Uninstaller != "") {
-                Aside.Collect(this.Product.Id, IO.Path.GetFileName(Primitives.ProgramFile(this.Product.Uninstaller)))
-            }
+            this.asking = undefined
             this.state = State.Running
-            if (this.testMode) { this.run = new TestRun(this, this.Files()) }
-            else if (this.NeedsElevation) { this.run = new ElevatedRun(this) }
-            else { this.run = new FileRun(this) }
+            this.run = new CheckRun(this)
         }
+        /// After Start: it still looks whether the programs are closed, or the system still asks the user for the rights of an administrator. Nothing has been changed yet; a window stays on its page
+        /// and shows that it is busy. (Linux asks with a window of pkexec, Windows with the one of its user account control.)
+        public bool Starting { get { return this.state == State.Running && this.run.Starting } }
+        // (CheckRun: no program is in the way)
+        public undefined Begin() {
+            if (this.NeedsElevation) { this.run = new ElevatedRun(this) } else { this.run = new FileRun(this) }
+        }
+        public undefined RefuseFor(RunningProgram program) {
+            this.Explain(Reason.FileInUse, program.File)
+            this.End(State.Failed, Result.ProgramRunning, "A program uses the files of the installation.")
+        }
+        // (the name of the uninstaller when what earlier ones left in the folder for temporary files is to be removed; "": nothing)
+        public string Leftover { get { return this.news == undefined && Environment.Platform == "windows" && this.Product.Uninstaller != "" ? IO.Path.GetFileName(Primitives.ProgramFile(this.Product.Uninstaller)) : "" } }
         /// Works for about `budget` and returns true while there is more to do. A single file is copied in pieces, so a call hardly takes longer; a window calls it from a timer.
         public bool Work(defined int[64]:ms budget = 20ms) {
             if (this.state != State.Running && this.state != State.RollingBack) { return false }
@@ -622,6 +651,7 @@ namespace Platform {
         }
         public undefined LookAgain() {
             this.own = undefined
+            this.asking = undefined
             this.takesOver = false
             this.found = this.Installed()
             this.Judge()
@@ -682,6 +712,7 @@ namespace Platform {
             this.LeftOver.Clear()
             this.found = undefined
             this.own = undefined
+            this.asking = undefined
             this.takesOver = false
             if (this.testMode) {
                 if (this.removing || this.scenario != Scenario.New) { this.found = this.InventFound() }

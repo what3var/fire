@@ -76,7 +76,7 @@
     <ScrollViewer Name="scroll" Grid.Row="2" HorizontalScrollMode="Disabled">
       <Grid Name="pages" Margin="28,22,28,10">
         <local:WelcomePage Visible="false"/>
-        <local:ProgramsPage Visible="false"/>
+        <local:ProgramsPage Name="inUse" Visible="false"/>
         <local:ProgressPage Name="progress" Visible="false"/>
         <local:DonePage Visible="false"/>
         <local:FailedPage Visible="false"/>

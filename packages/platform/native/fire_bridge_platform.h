@@ -323,29 +323,55 @@ static Value fire_plat_ShortcutTarget(Value path, OwnList* list) {
 }
 
 /* is the full path one of the files? */
-static int fire_plat_among(Value files, const wchar_t* path) {
-    FireLen i;
-    int found = 0;
-    for (i = 0; !found && files.kind == K_Array && i < arrOf(files)->length; i++) {
-        wchar_t* w = fire_plat_wide(arrItems(arrOf(files))[i]);
-        found = _wcsicmp(w, path) == 0;
-        free(w);
-    }
-    return found;
+static int fire_plat_among(wchar_t* const* files, size_t count, const wchar_t* path) {
+    size_t i;
+    for (i = 0; i < count; i++) if (_wcsicmp(files[i], path) == 0) return 1;
+    return 0;
 }
-/* Does the Restart Manager have to be asked about this file? It takes long for each one (thousands are a minute), so it gets only what can be in use: programs and libraries (a loaded one
- * is not open), and every other file that somebody holds open so that it cannot be replaced. Where this process may not ask (a folder for administrators), such a file is left out: the
- * process with the rights looks once more. */
+/* Does the Restart Manager have to be asked about this file? It takes long for each one (a few hundred programs and libraries are a minute), so it gets only what somebody holds: Windows
+ * refuses to open a program or a library for writing while it is loaded, and other files for deleting while they are open without leave for it. 2: this process may not ask (a folder for
+ * administrators). A program or library is then looked for in the processes (fire_plat_modulesUse), another file is left out: the process with the rights looks once more. */
 static int fire_plat_mayBeUsed(const wchar_t* path) {
     static const wchar_t* const images[] = { L".exe", L".dll", L".com", L".ocx", L".cpl", L".scr" };
     size_t n = wcslen(path);
     HANDLE h;
-    int i;
-    for (i = 0; i < 6; i++) if (n > 4 && _wcsicmp(path + n - 4, images[i]) == 0) return GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES;
-    h = CreateFileW(path, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
-    if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION;
+    int i, image = 0;
+    for (i = 0; i < 6; i++) if (n > 4 && _wcsicmp(path + n - 4, images[i]) == 0) image = 1;
+    h = CreateFileW(path, image ? FILE_WRITE_DATA : DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        return e == ERROR_SHARING_VIOLATION ? 1 : image && e == ERROR_ACCESS_DENIED ? 2 : 0;
+    }
     CloseHandle(h);
     return 0;
+}
+/* has the process loaded a program or a library of the folder that is one of the files? (a process of another user does not say) */
+static int fire_plat_modulesUse(DWORD pid, const wchar_t* dir, size_t dirLen, wchar_t* const* files, size_t count) {
+    typedef BOOL (WINAPI *Modules)(HANDLE, HMODULE*, DWORD, DWORD*, DWORD);
+    typedef DWORD (WINAPI *ModuleName)(HANDLE, HMODULE, LPWSTR, DWORD);
+    Modules modules = (Modules)(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32EnumProcessModulesEx");
+    ModuleName name = (ModuleName)(void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetModuleFileNameExW");
+    HMODULE* list;
+    wchar_t* path;
+    DWORD needed = 0, i;
+    int found = 0;
+    HANDLE h;
+    if (!modules || !name) return 0;
+    h = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
+    if (!h) return 0;
+    list = (HMODULE*)calloc(2048, sizeof(HMODULE));
+    path = (wchar_t*)calloc(32768, sizeof(wchar_t));
+    if (list && path && modules(h, list, 2048 * sizeof(HMODULE), &needed, 3 /* LIST_MODULES_ALL */)) {
+        needed /= sizeof(HMODULE);
+        for (i = 0; i < needed && i < 2048 && !found; i++) {
+            if (!name(h, list[i], path, 32767)) continue;
+            found = _wcsnicmp(path, dir, dirLen) == 0 && path[dirLen] == L'\\' && fire_plat_among(files, count, path);
+        }
+    }
+    free(list);
+    free(path);
+    CloseHandle(h);
+    return found;
 }
 /* the programs that run out of `folder` or use one of `files` (the Restart Manager knows those; without it - Wine - only the programs whose file lies in the folder) */
 static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnList* list) {
@@ -368,19 +394,30 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnL
     size_t dirLen = wcslen(dir);
     DWORD session = 0;
     WCHAR key[64] = { 0 };
-    LPCWSTR* names = NULL;
+    wchar_t** all = NULL;      /* the files */
+    size_t allCount = 0, at;
+    LPCWSTR* names = NULL;     /* those the Restart Manager is asked about */
     UINT count = 0;
+    int modules = 0, onlyFiles = only.i != 0;
     HANDLE snap;
-    if (start && reg && get && end && files.kind == K_Array && arrOf(files)->length > 0) {
-        FireLen n = arrOf(files)->length, at;
-        names = (LPCWSTR*)calloc((size_t)n, sizeof(LPCWSTR));
-        if (names == NULL) allocFailed();
-        for (at = 0; at < n; at++) {
-            wchar_t* w = fire_plat_wide(arrItems(arrOf(files))[at]);
-            if (fire_plat_mayBeUsed(w)) names[count++] = w; else free(w);
-        }
+    if (files.kind == K_Array && arrOf(files)->length > 0) {
+        allCount = (size_t)arrOf(files)->length;
+        all = (wchar_t**)calloc(allCount, sizeof(wchar_t*));
+        names = (LPCWSTR*)calloc(allCount, sizeof(LPCWSTR));
+        if (all == NULL || names == NULL) allocFailed();
+        for (at = 0; at < allCount; at++) all[at] = fire_plat_wide(arrItems(arrOf(files))[at]);
     }
-    if (count > 0 && start(&session, 0, key) == 0) {
+    /* (thousands of files and every process: the other fire threads - the one with the window - go on meanwhile; no value of the runtime is touched from here on) */
+#if defined(FIRE_THREADS) || defined(FIRE_LIBRARY)
+    gilRelease();
+#endif
+    while (dirLen > 0 && (dir[dirLen - 1] == L'\\' || dir[dirLen - 1] == L'/')) dir[--dirLen] = 0;
+    for (at = 0; at < allCount; at++) {
+        int used = fire_plat_mayBeUsed(all[at]);
+        if (used == 1) names[count++] = all[at];
+        if (used) modules = 1;   /* (the Restart Manager does not name every program either) */
+    }
+    if (count > 0 && start && reg && get && end && start(&session, 0, key) == 0) {
         /* (all at once: every call has a price of its own) */
         int good = reg(session, count, names, 0, NULL, 0, NULL) == 0;
         if (good) {
@@ -391,16 +428,13 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnL
             if (e == ERROR_MORE_DATA && needed > 0) {
                 got = needed + 8;
                 infos = (Info*)calloc(got, sizeof(Info));
-                if (infos == NULL) allocFailed();
-                if (get(session, &needed, &got, infos, &reasons) == 0) for (i = 0; i < got && userCount < 256; i++) users[userCount++] = infos[i].process.pid;
+                if (infos != NULL && get(session, &needed, &got, infos, &reasons) == 0) for (i = 0; i < got && userCount < 256; i++) users[userCount++] = infos[i].process.pid;
                 free(infos);
             }
         }
         end(session);
     }
-    while (count) free((void*)names[--count]);
     free((void*)names);
-    while (dirLen > 0 && (dir[dirLen - 1] == L'\\' || dir[dirLen - 1] == L'/')) dir[--dirLen] = 0;
     snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap != INVALID_HANDLE_VALUE) {
         PROCESSENTRY32W p;
@@ -414,11 +448,12 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnL
             if (p.th32ProcessID == GetCurrentProcessId() || p.th32ProcessID == 0) continue;
             for (i = 0; i < userCount; i++) if (users[i] == p.th32ProcessID) uses = 1;
             path = (wchar_t*)calloc(32768, sizeof(wchar_t));
-            if (path == NULL) allocFailed();
+            if (path == NULL) break;
             h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, FALSE, p.th32ProcessID);
             if (h && (!image || !image(h, 0, path, &size))) path[0] = 0;
             if (h) CloseHandle(h);
-            if (dirLen && _wcsnicmp(path, dir, dirLen) == 0 && path[dirLen] == L'\\') uses = uses || !only.i || fire_plat_among(files, path);
+            if (dirLen && _wcsnicmp(path, dir, dirLen) == 0 && path[dirLen] == L'\\') uses = uses || !onlyFiles || fire_plat_among(all, allCount, path);
+            if (!uses && modules && dirLen) uses = fire_plat_modulesUse(p.th32ProcessID, dir, dirLen, all, allCount);
             if (uses) {
                 char* name = fire_plat_narrow(p.szExeFile);
                 char* file = fire_plat_narrow(path);
@@ -432,6 +467,11 @@ static Value fire_plat_ProgramsUsing(Value folder, Value files, Value only, OwnL
         }
         CloseHandle(snap);
     }
+#if defined(FIRE_THREADS) || defined(FIRE_LIBRARY)
+    gilAcquire();
+#endif
+    for (at = 0; at < allCount; at++) free(all[at]);
+    free((void*)all);
     free(dir);
     return fire_plat_take(&t, list);
 }

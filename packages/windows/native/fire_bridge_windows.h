@@ -648,7 +648,7 @@ static int fire_winb_ensureOpen(FireWinShared* s, int vsync) {
     if (s->darkReq && s->dark != 0) { fire_display_setDark(&s->display, s->dark); s->darkReq = 0; }
 #endif
 #ifdef FIRE_DISPLAY_OWNER
-    if (s->styleReq >= 0 && (s->styleReq & FIRE_STYLE_NOACTIVATE)) fire_display_openInactive(&s->display);
+    if (s->styleReq > 0) fire_display_openStyle(&s->display, s->styleReq);
     /* (the owner it is made with: Windows makes it an owned window, X11 says WM_TRANSIENT_FOR and the modal state before it is mapped) */
     if (s->ownerReq) { fire_display_setOwner(&s->display, s->ownerHandle, s->ownerModal); s->ownerReq = 0; }
 #endif
@@ -1172,6 +1172,9 @@ static int fire_winb_anyQueued(void) {
     }
     return 0;
 }
+#if defined(FIRE_LIBRARY) && defined(FIRE_RT_HELPING_WAIT)
+static bool fire_winb_queued(void* p) { (void)p; return fire_winb_anyQueued() != 0; }
+#endif
 static void fire_winb_rest(int64_t ms) {
 #if defined(FIRE_RT_IDLE_HOOKS) && defined(FIRE_THREADS) && !defined(FIRE_LIBRARY) && !defined(FIRE_WINB_NO_IDLE_WAIT)
     static uint32_t seen = 0;
@@ -1197,6 +1200,10 @@ static void fire_winb_rest(int64_t ms) {
         seen = (uint32_t)fire_atomic_load(&g_evTick);
         return;
     }
+#endif
+#if defined(FIRE_LIBRARY) && defined(FIRE_RT_HELPING_WAIT)
+    /* (the VM waits, and looks at the windows meanwhile: its threads and the handlers that wait go on) */
+    if (fire_waitHelping(fire_winb_queued, NULL, ms)) return;
 #endif
     /* (no wait of the system here - the library for the VM, a platform without threads: short sleeps between the looks at the windows) */
 #ifdef FIRE_WINDOW_THREADS
@@ -1790,7 +1797,7 @@ static Value fire_win_WinSetCursor(Value id, Value cursor) {
         fire_winb_lock(&s->m);
         s->cursorReq = c;
         fire_winb_unlock(&s->m);
-    } else if (s->opened) fire_display_setCursor(&s->display, c);
+    } else if (s->opened && !s->failed) fire_display_setCursor(&s->display, c);
     return Undef();
 }
 /* Window.SetTextInputArea: where the text cursor of the program is (framebuffer pixels) - an input method opens its window there. */
@@ -1989,6 +1996,21 @@ static Value fire_win_WinClass(Value id, Value op, Value text) {
     } else if (op.i == 4) {
         s->activateReq = 1;
         if (!threaded && s->opened && !s->failed) fire_winb_applyRequests(s);
+    } else if (op.i == 6) {
+        /* Window.TellClosed: the window has closed - it leaves the screen now, not when its object goes (the program may keep that). `failed`: nothing opens it again.
+         * (A manager with a thread of its own has closed it already: fire_winb_detachFrom) */
+        if (!threaded) {
+            if (s->opened && !s->failed) {
+                FIRE_WINB_DISPLAY_BEGIN();
+                if (s->direct) { s->presentFn(s->presentCtx, 0, &s->native, NULL, 0, 0); s->direct = 0; }
+                fire_display_close(&s->display);
+                FIRE_WINB_DISPLAY_END();
+            }
+            s->opened = 1; s->failed = 1; s->closed = 1;
+#if defined(FIRE_RT_IDLE_HOOKS)
+            s->idleHome = NULL;
+#endif
+        }
     } else if (op.i == 5) {
         /* Window.IsActive: 1 / 0, -1 when the display does not know */
 #ifdef FIRE_DISPLAY_OWNER

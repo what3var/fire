@@ -10,31 +10,28 @@ namespace Uninstaller {
         DateTime looked = DateTime.Now
 
         public override string Title() { return "programs.title" }
-        // The window asks several times in a row when a page changes, and the system needs a moment to find out: the answer holds for two seconds.
         public override bool IsShown() {
-            var installation = this.State.Installation
-            if (installation.TestMode) { return installation.ProgramsInUse().Count > 0 }
-            if (this.asked == undefined || (DateTime.Now - this.asked).TotalSeconds > 2.0) {
-                this.found = installation.ProgramsInUse().Count > 0
-                this.asked = DateTime.Now
-            }
-            return this.found
+            if (this.State.Installation.TestMode) { this.State.LookForPrograms() }      // (at once: nobody is asked)
+            return this.State.Programs.Count > 0
         }
-        DateTime asked = undefined
-        bool found = false
         public override bool CanGoNext() { return this.running.Count == 0 }
         public override bool IsStep() { return false }
         public override UI.Element First() { return this.again }           // (not Close: a second Enter must not close programs)
 
-        public override undefined Enter() { this.Look() }
+        public override undefined Enter() {
+            this.Show(this.State.Programs)
+            this.Look()
+        }
         // (a program that was asked to close takes a moment, and its user may have to answer first)
-        public override undefined Tick() { if (this.running.Count > 0 && (DateTime.Now - this.looked).TotalSeconds > 1.0) { this.Look() } }
+        public override undefined Tick() { if (this.looking || (this.running.Count > 0 && (DateTime.Now - this.looked).TotalSeconds > 1.0)) { this.Look() } }
 
+        // Asks the system; the answer comes with a later Tick.
+        bool looking = false
         undefined Look() {
-            this.Show(this.State.Installation.ProgramsInUse())
+            this.looking = !this.State.LookForPrograms()
+            if (this.looking) { return }
             this.looked = DateTime.Now
-            this.asked = this.looked
-            this.found = this.running.Count > 0
+            this.Show(this.State.Programs)
         }
 
         // A program with a window can still ask its user to save. One without ends at once on Linux and macOS, and Windows cannot close it from here: say so before the button is pressed.

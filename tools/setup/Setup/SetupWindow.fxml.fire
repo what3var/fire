@@ -75,11 +75,12 @@ namespace Installer {
             var ended = following == undefined
             this.next.Text = ended ? Texts.Text(this.State.Succeeded ? "button.finish" : "button.close") : following == this.progress ? Texts.Text("button." + this.State.Kind) : Texts.Text("button.next")
             this.next.Visible = !working
-            this.next.Enabled = this.Page.CanGoNext()
-            if (!this.next.Enabled && this.next.Focused && this.Page.First() is of UI.Element first) { first.Focus() }
+            this.next.Enabled = this.Page.CanGoNext() && !this.beginning
+            this.back.Enabled = !this.beginning
+            if (!this.next.Enabled && !this.beginning && this.next.Focused && this.Page.First() is of UI.Element first) { first.Focus() }
             this.back.Visible = !working && !ended && this.before.Count > 0
             this.cancel.Visible = !ended
-            this.cancel.Enabled = !working || this.State.Installation.CanCancel
+            this.cancel.Enabled = (!working && !this.beginning) || this.State.Installation.CanCancel
         }
 
         // "Step 2 of 6" and the bar below it.
@@ -103,8 +104,50 @@ namespace Installer {
                 this.Window.Close()
                 return
             }
+            if (following == this.progress) {
+                this.Begin()
+                return
+            }
             this.before.Add(this.Page)
             this.Go(following)
+        }
+
+        // The button that starts the work: nothing can be clicked any more and the pointer is busy, until the work has really begun - the programs that use the files are closed, and the system
+        // has given the rights of an administrator where they are needed. Only then the progress page comes.
+        bool beginning = false
+        bool looked = false
+        undefined Begin() {
+            this.beginning = true
+            this.looked = this.State.Installation.ClosePrograms      // (then they are closed on the way)
+            this.UIRoot.BeginBusy(UI.Cursor.Wait)
+            this.pages.Enabled = false
+            this.UpdateButtons()
+            this.GoOnBeginning()
+        }
+        undefined GoOnBeginning() {
+            var installation = this.State.Installation
+            if (!this.looked) {
+                if (!this.State.LookForPrograms()) { return }
+                this.looked = true
+            }
+            if (installation.State == Platform.State.Ready) {
+                // (one was started since the page before)
+                if (this.State.Programs.Count > 0 && !installation.ClosePrograms) {
+                    this.EndBeginning(this.inUse)
+                    return
+                }
+                installation.Start()
+            }
+            installation.Work()
+            if (!installation.Starting) { this.EndBeginning(this.progress) }
+            else if (this.cancel.Enabled != installation.CanCancel) { this.UpdateButtons() }
+        }
+        undefined EndBeginning(SetupPage page) {
+            this.beginning = false
+            this.pages.Enabled = true
+            this.UIRoot.EndBusy()
+            if (page != this.Page) { this.before.Add(this.Page) }
+            this.Go(page)
         }
 
         public override undefined BackClicked(any sender) {
@@ -115,7 +158,7 @@ namespace Installer {
 
         // While files are copied Cancel takes everything back; before that there is nothing to take back.
         public override undefined CancelClicked(any sender) {
-            if (this.Page == this.progress) { this.State.Installation.Cancel() } else { this.Window.Close() }
+            if (this.Page == this.progress || this.beginning) { this.State.Installation.Cancel() } else { this.Window.Close() }
         }
 
         // Enter is Next wherever it does nothing of its own (a button, an open list), Escape is Cancel - but not by accident in the middle of the work.
@@ -124,7 +167,7 @@ namespace Installer {
                 this.NextClicked(this.next)
                 return true
             }
-            if (key == UI.Keys.Escape && this.cancel.Visible && this.Page != this.progress) {
+            if (key == UI.Keys.Escape && this.cancel.Visible && this.Page != this.progress && !this.beginning) {
                 this.CancelClicked(this.cancel)
                 return true
             }
@@ -133,7 +176,7 @@ namespace Installer {
 
         // The cross of the window is Cancel, too: it stays open until everything is taken back.
         public override bool Closing(any sender) {
-            if (this.Page != this.progress) { return true }
+            if (this.Page != this.progress && !this.beginning) { return true }
             this.State.Installation.Cancel()
             return false
         }
@@ -141,6 +184,10 @@ namespace Installer {
 
         // The page works; when what it says about Next changes, the buttons follow.
         public override undefined OnTick() {
+            if (this.beginning) {
+                this.GoOnBeginning()
+                return
+            }
             this.Page.Tick()
             if (this.Page == this.progress && (this.State.Succeeded || this.State.TakenBack)) { this.NextClicked(this.next) }
             else if (this.next.Enabled != this.Page.CanGoNext() || this.Page == this.progress) { this.UpdateButtons() }

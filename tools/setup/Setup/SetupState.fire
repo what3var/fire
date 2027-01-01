@@ -1,5 +1,4 @@
 #import "platform"
-#import "time"
 
 namespace Installer {
     // What the pages share. The work itself is done by Platform.Installation; the rest is what the user has said on the pages.
@@ -12,13 +11,20 @@ namespace Installer {
         public bool Change = false
         // The last page starts the program.
         public bool StartProgram = true
-        // Programs that use the files run, and when the system was asked last (ProgramsPage).
-        public bool ProgramsRun = false
-        public DateTime ProgramsAsked = undefined
+        // The programs that use the files, as the system said last. The window never waits for that answer, it can take a moment: LookForPrograms asks in a thread.
+        public List<Platform.RunningProgram> Programs = new List<Platform.RunningProgram>()
 
         construct(Platform.Installation installation, string license = "") {
             this.Installation = try take installation
             this.License = license.Trim()
+        }
+
+        // Call it in every cycle until it is true: then Programs is new.
+        public bool LookForPrograms() {
+            var found = this.Installation.TryProgramsInUse()
+            if (found == undefined) { return false }
+            this.Programs = take found
+            return true
         }
 
         public bool IsNew { get { return this.Installation.Operation == Platform.Operation.New } }

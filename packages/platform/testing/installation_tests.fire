@@ -301,6 +301,7 @@ class InstallationTests {
         for (int n = 1; n < 1000; n++) {
             var i = InstallationTests.Make("2.0", InstallationTests.Two())
             i.Start()
+            while (i.Starting) { i.Work(0ms) }
             for (int k = 0; k < n; k++) { i.Work(0ms) }
             if (!i.CanCancel) { break }
             i.Cancel()
@@ -378,6 +379,7 @@ class InstallationTests {
         // two at once
         var one = InstallationTests.Make("2.0", InstallationTests.Two())
         one.Start()
+        while (one.Starting) { one.Work(0ms) }
         for (int k = 0; k < 6; k++) { one.Work(0ms) }
         i = InstallationTests.Make("2.0", InstallationTests.Two())
         Testing.Assert.IsTrue(i.Run() == Platform.Result.Failed && i.Error.Contains("Another installation") && i.Reason == Platform.Reason.AnotherInstallation, i.Error)
@@ -402,6 +404,14 @@ class InstallationTests {
         for (int k = 0; k < 100 && Platform.RunningProgram.Using(h.Home(".local/share/shop")).Count == 0; k++) { Sleep(20ms) }
         var i = InstallationTests.Make("2.0", InstallationTests.Two())
         Testing.Assert.IsTrue(i.ProgramsInUse().Count == 1 && !i.ProgramsInUse()[0].HasWindow)
+        // (without waiting: first nothing, then the same once, then it asks anew)
+        Testing.Assert.IsTrue(i.TryProgramsInUse() == undefined)
+        var found = i.TryProgramsInUse()
+        for (int k = 0; k < 500 && found == undefined; k++) {
+            Sleep(10ms)
+            found = i.TryProgramsInUse()
+        }
+        Testing.Assert.IsTrue(found.Count == 1 && found[0].Id == p.Id && i.TryProgramsInUse() == undefined)
         Testing.Assert.IsTrue(i.Run() == Platform.Result.ProgramRunning && i.Reason == Platform.Reason.FileInUse && i.FailedFile.EndsWith("/sleep"), i.FailedFile)
         i = InstallationTests.Make("2.0", InstallationTests.Two())
         i.ClosePrograms = true
@@ -563,7 +573,14 @@ class InstallationTests {
         var h = new FakeHome("nothing")
         InstallationTests.Install("1.0", InstallationTests.One())
         var i = InstallationTests.Make("2.0", InstallationTests.Two())
+        // (cancelled while it still looks for programs: nothing has begun)
         i.Start()
+        Testing.Assert.IsTrue(i.Starting && i.CanCancel)
+        i.Cancel()
+        Testing.Assert.IsTrue(!i.Work() && !i.Starting && i.Result == Platform.Result.Cancelled && i.LogFile == "")
+        i = InstallationTests.Make("2.0", InstallationTests.Two())
+        i.Start()
+        while (i.Starting) { i.Work(0ms) }
         i.Work(0ms)
         i.Cancel()
         while (i.Work()) { }

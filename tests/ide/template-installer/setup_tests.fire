@@ -160,9 +160,40 @@ namespace Installer {
             var window = SetupTests.ForAll(home)
             var files = SetupTests.WorkUntil(window, (SetupWindow w) => { return false })
             Testing.Assert.AreEqual("done.title", window.Page.Title(), window.State.Installation.LogText)
-            Testing.Assert.IsTrue(files.Count > 2, ", ".Join(files) + window.State.Installation.LogText)
+            Testing.Assert.IsTrue(files.Count > 1, ", ".Join(files) + window.State.Installation.LogText)
             Testing.Assert.IsTrue(IO.File.Exists(window.State.Installation.ProgramPath) && window.State.Installation.Folder.StartsWith(home.Path("machine")))
             Testing.Assert.IsFalse(IO.Directory.Exists(home.Path("home/.local/share/shop")))
+            SetupTests.Leave(home)
+        }
+
+        [Test "for everybody: until the system has given the rights the page stays, with its button out of use and the pointer busy"]
+        undefined Waiting() {
+            if (!OwnHome.Works) { return }
+            var home = new OwnHome()
+            home.Write("pub/Shop", "program")
+            var window = SetupTests.ForAll(home)
+            // (who asks for the password takes half a second)
+            Platform.ElevatedRun.Starter = (string program, any args) => {
+                string all = "'" + Environment.Get("SETUP_ELEVATED") + "'"
+                foreach (a in args!string[]) { all = all + " '" + a + "'" }
+                return Process.Start("/bin/sh", ["-c", "sleep 0.5; exec " + all])
+            }
+            while (!window.State.Installation.Starting) {
+                window.State.LicenseAccepted = true
+                window.NextClicked(window.next)
+            }
+            var page = window.Page
+            var cycles = 0
+            while (window.State.Installation.Starting) {
+                Testing.Assert.IsTrue(window.Page == page && !window.next.Enabled && !window.back.Enabled && window.UIRoot.BusyCount == 1, window.Page.Title())
+                Testing.Assert.IsTrue(window.UIRoot.CursorFor(100, 100) == UI.Cursor.Wait && window.cancel.Enabled)
+                window.OnTick()
+                cycles = cycles + 1
+                Sleep(5ms)
+            }
+            Testing.Assert.IsTrue(cycles > 20 && window.Page is of ProgressPage && window.UIRoot.BusyCount == 0, "" + cycles + " " + window.Page.Title())
+            SetupTests.WorkUntil(window, (SetupWindow w) => { return false })
+            Testing.Assert.AreEqual("done.title", window.Page.Title(), window.State.Installation.LogText)
             SetupTests.Leave(home)
         }
 

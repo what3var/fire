@@ -13,9 +13,44 @@ namespace Platform {
         public bool AtEnd { get { return false } }
         // it waits for something: nothing to do right now
         public bool Waiting { get { return false } }
+        // nothing has been changed yet, and it cannot say how long that takes (Installation.Starting)
+        public bool Starting { get { return false } }
         public undefined Announce(Change change) { }
         public undefined Touching(string kind, string target) { }
         public undefined Touched(string kind, string target) { }
+    }
+
+    // Before anything else: does a program use the files? A thread asks the system, which can take a moment.
+    class CheckRun : Run {
+        Installation owner
+        bool tidy = true
+
+        construct(Installation owner) { this.owner = owner }
+        public override bool Waiting { get { return true } }
+        public override bool Starting { get { return true } }
+
+        public override undefined Work(defined int[64]:ms budget) {
+            var o = this.owner
+            if (o.Cancelling) {
+                o.End(State.Cancelled, Result.Cancelled, "")
+                return
+            }
+            if (this.tidy) {
+                this.tidy = false
+                var id = o.Product.Id
+                var program = o.Leftover
+                if (program != "") { fire taking id taking program { Aside.Collect(id, program) } }
+            }
+            if (!o.ClosePrograms) {
+                var using = o.TryProgramsInUse()
+                if (using == undefined) { return }
+                if (using.Count > 0) {
+                    o.RefuseFor(using[0])
+                    return
+                }
+            }
+            o.Begin()
+        }
     }
 
     // What happens to a file of the folder.
@@ -85,7 +120,9 @@ namespace Platform {
         }
 
         public override bool AtEnd { get { return this.committed } }
-        public override bool Waiting { get { return this.phase == RunPhase.Close && this.asked != 0 && !this.back } }
+        public override bool Waiting { get { return this.phase == RunPhase.Close && (this.asked != 0 || this.waits) && !this.back } }
+        // the system is being asked which programs use the files
+        bool waits = false
         static defined int[64] Now() { return DateTime.UtcNow.Ticks / 10000 }
 
         public override undefined Work(defined int[64]:ms budget) {
@@ -468,8 +505,10 @@ namespace Platform {
         undefined Close() {
             var now = FileRun.Now()
             if (this.asked != 0 && now - this.looked < 250) { return }
+            var using = this.owner.TryProgramsInUse()
+            this.waits = using == undefined
+            if (using == undefined) { return }
             this.looked = now
-            var using = this.owner.ProgramsInUse()
             var p = this.owner.Progress
             if (using.Count == 0) {
                 this.asked = 0

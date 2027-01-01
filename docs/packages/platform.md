@@ -42,12 +42,14 @@ With `Platform.Payload.FromFolder(folder)` as the second argument it installs th
 | `Options`, `Has(id)`, `Choose(id, chosen)` | what the user chose of `Product.Options` |
 | `AllowOlder`, `ClosePrograms`, `RemoveSettings` | also over a newer version; ask programs that use the files to close; removal: also `Product.KeepExisting` |
 | `CheckFolder()`, `NeededSpace`, `FreeSpace`, `NeedsElevation` | whether it can work. `FolderProblem.ForeignFiles` is only a hint; `FreeSpace` -1: not known |
-| `ProgramsInUse()` | the programs that use files of the installed or the new version now (not others in the same folder); each has `Name`, `IsRunning`, `HasWindow`, `RequestClose()`. It asks the system anew each time, which can take a moment: a window keeps the answer instead of asking in every cycle |
+| `ProgramsInUse()` | the programs that use files of the installed or the new version now (not others in the same folder); each has `Name`, `IsRunning`, `HasWindow`, `RequestClose()`. It asks the system anew each time, which can take a moment |
+| `TryProgramsInUse()` | the same for a window, which must not stand still: `undefined` while a thread asks the system, then the answer, once. Call it in every cycle until it is there |
 | `Installation.ToRemove(product, folder)` | the removal; without a manifest in `folder`: test mode |
 
 | Work | |
 |---|---|
 | `Start()`, `Work(budget)`, `Run()` | begin, a slice (`true`: there is more), all at once |
+| `Starting` | after `Start()`: it still looks whether programs use the files, or the system asks the user for the rights of an administrator. Nothing has been changed yet; a window stays on its page and shows that it is busy |
 | `State` | `Ready`, `Running`, `RollingBack`, then `Done`, `Failed` or `Cancelled` |
 | `Progress` | one object that changes: `Step`, `File`, `Done` of `Total` in this step, `Fraction` from 0 to 1 (back to 0 while it rolls back) |
 | `Cancel()`, `CanCancel` | takes back what was done; not possible in the last step |

@@ -4,8 +4,18 @@ namespace Uninstaller {
     // What the pages share. The work itself is done by Platform.Installation.
     class SetupState {
         public Platform.Installation Installation
+        // The programs that use the files, as the system said last. The window never waits for that answer, it can take a moment: LookForPrograms asks in a thread.
+        public List<Platform.RunningProgram> Programs = new List<Platform.RunningProgram>()
 
         construct(Platform.Installation installation) { this.Installation = try take installation }
+
+        // Call it in every cycle until it is true: then Programs is new.
+        public bool LookForPrograms() {
+            var found = this.Installation.TryProgramsInUse()
+            if (found == undefined) { return false }
+            this.Programs = take found
+            return true
+        }
 
         public bool Succeeded { get { return this.Installation.State == Platform.State.Done } }
         // Failed or cancelled: everything is as it was before.

@@ -13,9 +13,11 @@ namespace Installer {
             Texts.Load(product)
             I18n.Culture = "en"
             var line = Platform.CommandLine.Parse(["--from", folder])
-            var installation = new Platform.Installation(take product, Platform.Payload.FromFolder(line.From))
-            Testing.Assert.AreEqual("", installation.Use(line))
-            return new SetupWindow(new SetupState(take installation))
+            var prepared = Prepared.Make(take product, line)
+            Testing.Assert.AreEqual("", prepared.Wrong)
+            var state = new SetupState(take prepared.Installation)
+            state.Programs = prepared.Programs
+            return new SetupWindow(take state)
         }
 
         // Next, wherever it works, until the last page. Gives the headings of the pages, separated by commas.

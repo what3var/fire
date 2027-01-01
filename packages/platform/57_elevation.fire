@@ -158,6 +158,21 @@ namespace Platform {
         }
     }
 
+    // What came of the question for the rights (ElevatedRun.Begin): the process, or why there is none.
+    class Asked {
+        public Process Process = undefined
+        public bool Refused = false
+        public string Error = ""
+        public static Asked For(string args[]) {
+            var r = new Asked()
+            try { r.Process = Process.StartElevated(Environment.ProgramPath, args) } catch (Exception e) {
+                r.Refused = e is of ProcessException
+                r.Error = e.Message
+            }
+            return r
+        }
+    }
+
     // The side of the user: starts this program once more with the rights (the system asks), and shows its progress as its own.
     class ElevatedRun : Run {
         Installation owner
@@ -179,10 +194,15 @@ namespace Platform {
         construct(Installation owner) { this.owner = owner }
         public override bool AtEnd { get { return !this.canCancel } }
         public override bool Waiting { get { return true } }
+        // (until the other process has said something; while programs are asked to close there is something to see)
+        public override bool Starting { get { return this.asked == 0 && this.position == 0 } }
+        // what the thread has to say that asks for the rights
+        Channel<Asked> asks = undefined
 
         public override undefined Work(defined int[64]:ms budget) {
             try { this.Next() } catch (Exception e) {
                 if (this.other == undefined) {
+                    this.asks = undefined
                     this.Clean()
                     this.owner.End(State.Failed, e is of ProcessException ? Result.NoRights : Result.Failed, e.Message)
                 } else { this.owner.Log("the other process cannot be watched: " + e.Message) }
@@ -193,14 +213,29 @@ namespace Platform {
                 this.Watch()
                 return
             }
+            if (this.asks != undefined) {
+                var said = this.asks.TryReceive()
+                if (said == undefined) { return }
+                this.asks = undefined
+                if (said.Process == undefined) {
+                    this.Clean()
+                    if (this.owner.Cancelling) { this.owner.End(State.Cancelled, Result.Cancelled, "") }
+                    else { this.owner.End(State.Failed, said.Refused ? Result.NoRights : Result.Failed, said.Error) }
+                    return
+                }
+                this.other = take said.Process
+                return
+            }
             if (this.owner.Cancelling) {
                 this.owner.End(State.Cancelled, Result.Cancelled, "")
                 return
             }
             var now = DateTime.UtcNow.Ticks / 10000
             if (this.asked != 0 && now - this.looked < 250) { return }
+            // (without ClosePrograms it has been looked at already, see CheckRun)
+            var using = this.owner.ClosePrograms ? this.owner.TryProgramsInUse() : new List<RunningProgram>()
+            if (using == undefined) { return }
             this.looked = now
-            var using = this.owner.ProgramsInUse()
             if (using.Count > 0) {
                 var p = this.owner.Progress
                 p.Step = Step.ClosePrograms
@@ -231,7 +266,12 @@ namespace Platform {
             this.owner.Log("ask for the rights of an administrator")
             var args = ["--apply", this.plan, "--hash", Hash.Sha256.HexOf(bytes).ToLower()]
             if (ElevatedRun.Starter != undefined) { this.other = ElevatedRun.Starter(Environment.ProgramPath, args) }
-            else { this.other = Process.StartElevated(Environment.ProgramPath, args) }
+            else {
+                // (Windows comes back when the user has answered: a thread waits, and the window stays alive)
+                var answer = new Channel<Asked>()
+                fire with answer handover args { try { answer.Send(Asked.For(args)) } catch (Exception e) { } }
+                this.asks = take answer
+            }
         }
         undefined Clean() {
             if (this.plan == "") { return }

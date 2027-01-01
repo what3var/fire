@@ -3,14 +3,13 @@
 #import "platform"
 
 namespace Installer {
-    // Starts the installation when it comes to the front and does a slice of the work at a time, so that the window stays alive. When it has ended the window goes on by itself.
+    // Comes to the front when the work has begun (SetupWindow.Begin) and does a slice of the work at a time, so that the window stays alive. When it has ended the window goes on by itself.
     [Markup]
     class ProgressPage : ProgressPageBase {
         public override string Title() { return "progress.title." + this.State.Kind }
 
         public override undefined Enter() {
             this.SetDataContext(this.State.Installation)      // the bar and the file are bound to its Progress
-            this.State.Installation.Start()
         }
 
         public override undefined Tick() {

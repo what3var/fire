@@ -17,16 +17,18 @@ namespace Installer {
         }
 
         public override undefined OnTick() {
-            if (this.Prepared != undefined) { return }
+            if (this.Prepared != undefined) {
+                // (the assistant has shown itself in the cycle before: had this window gone first, the system would have brought another program to the front)
+                this.Window.Close()
+                return
+            }
             var prepared = this.ready.TryReceive()
             if (prepared == undefined) { return }
             this.Prepared = take prepared
-            // (the assistant opens before this window goes: else the system would bring another program to the front)
             if (this.Prepared.Wrong == "") {
                 this.Setup = this.Prepared.Open()
                 this.Open(this.Setup)
             }
-            this.Window.Close()
         }
     }
 }

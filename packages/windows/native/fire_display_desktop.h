@@ -367,12 +367,13 @@ static int fire_display_prepare(FireDisplayWindow* w, int hasPos, int x, int y, 
         default: (void)hasPos; (void)x; (void)y; (void)state; return 0;
     }
 }
-/* Window.ActivateOnShow false, before the window opens: it shows without taking the activation (FIRE_STYLE_NOACTIVATE alone - the rest of the style comes after the
- * opening: Windows gives a window without a frame no place of its own). Wayland, macOS and the browser decide themselves. */
-static void fire_display_openInactive(FireDisplayWindow* w) {
+/* Before the window opens: what it must be made with (`style`: FIRE_STYLE_*). Window.ActivateOnShow false shows it without taking the activation. TopMost on
+ * Windows: a program that is not in front may not lift its window later (SetWindowPos), but one that is made topmost stays above the others. The rest of the style comes after the
+ * opening: Windows gives a window without a frame no place of its own. Wayland, macOS and the browser decide themselves. */
+static void fire_display_openStyle(FireDisplayWindow* w, int style) {
     switch (w->kind) {
-        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: w->u.x11.style = FIRE_STYLE_NOACTIVATE; return;)
-        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: w->u.w32.style = FIRE_STYLE_NOACTIVATE; return;)
+        FIRE_DD_IF_X11(case FIRE_DD_KIND_X11: w->u.x11.style = style & FIRE_STYLE_NOACTIVATE; return;)
+        FIRE_DD_IF_W32(case FIRE_DD_KIND_WIN32: w->u.w32.style = style & (FIRE_STYLE_NOACTIVATE | FIRE_STYLE_TOPMOST); return;)
         default: return;
     }
 }

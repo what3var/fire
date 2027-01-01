@@ -166,6 +166,7 @@ class Window {
     public undefined TellClosed() {
         if (!this.IsClosed || this.closedTold) { return }
         this.closedTold = true
+        __GRPHWinClass(this.Id, 6, "")   // (off the screen, also when the program keeps the object)
         var callback = Handler.Live(this.OnClosed)
         if (callback != undefined) { callback() }
     }

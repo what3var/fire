@@ -149,6 +149,7 @@ typedef struct FireDw32Window {
     int startPos, startX, startY, startState;   /* before it opens (Window.StartupPosition): where its frame goes (startPos 0: where Windows puts it) and how it shows */
     WCHAR* cls;            /* Window.WindowClass as the AppUserModelID of the window (NULL: none - the program's own identity); given again to a window made anew */
     HWND owner;            /* Window.Owner: the window it is owned by (NULL: none) - it stays above it, has no button of its own in the task bar */
+    HWND topFront;         /* Window.TopMost: the window in front when the order was last looked at (fire_dw32_keepOnTop) */
     int ownerModal, ownerDisabled;   /* modal (Show(true)): the owner is disabled while the window is open (ownerDisabled: by us, enabled again on close) */
     /* Window.AutoResize = Fluent (fire_display_setLive): while the user drags the edge Windows runs a loop of its own inside DispatchMessage; from its messages (WM_SIZE
      * and a timer) the program gets cycles - liveFn(liveCtx) - so that it keeps drawing. liveSizing: that loop is on and it is a resize (WM_SIZING came); liveBusy: liveFn
@@ -1318,6 +1319,23 @@ static double fire_dw32_scale(FireDw32Window* w) { return w->scale; }
 /* Window.AutoResize = Fluent: `fn(ctx)` is called from inside the loop Windows runs while the user drags the edge (see fire_dw32_live); NULL: none. */
 static void fire_dw32_setLive(FireDw32Window* w, void (*fn)(void*), void* ctx) { w->liveFn = fn; w->liveCtx = ctx; }
 
+/* TopMost, looked at whenever another window came to the front: Windows can leave a window that bears the style below an ordinary one (a program in the background that asked for it, a
+ * window that was full screen). Then it is put on top once more, without the activation. */
+static void fire_dw32_keepOnTop(FireDw32Window* w) {
+    HWND front = GetForegroundWindow(), above;
+    int k, wrong;
+    if (front == w->topFront) return;
+    w->topFront = front;
+    if (front == w->hwnd || !IsWindowVisible(w->hwnd) || IsIconic(w->hwnd)) return;
+    wrong = (GetWindowLongPtrW(w->hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0;
+    for (above = GetWindow(w->hwnd, GW_HWNDPREV), k = 0; above != NULL && !wrong && k < 1000; above = GetWindow(above, GW_HWNDPREV), k++)
+        wrong = IsWindowVisible(above) && (GetWindowLongPtrW(above, GWL_EXSTYLE) & WS_EX_TOPMOST) == 0;
+    if (!wrong) return;
+    /* (out of the topmost ones first: Windows does nothing for a window that it takes for one already) */
+    SetWindowPos(w->hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetWindowPos(w->hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
 static int fire_dw32_pump(FireDw32Window* w, FireDisplayEvents* out, int fbWidth, int fbHeight) {
     MSG m;
     if (w->hwnd == NULL) return 0;
@@ -1328,6 +1346,7 @@ static int fire_dw32_pump(FireDw32Window* w, FireDisplayEvents* out, int fbWidth
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
+    if (w->style & FIRE_STYLE_TOPMOST) fire_dw32_keepOnTop(w);
     if (w->closed) fire_display_queueSimple(&w->queue, FIRE_EV_CLOSE);
     fire_display_queueTake(&w->queue, out, w->winW, w->winH, fbWidth, fbHeight);
     return !w->queue.quit;

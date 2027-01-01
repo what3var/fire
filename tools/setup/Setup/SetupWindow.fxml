@@ -80,7 +80,7 @@
         <local:LicensePage Visible="false"/>
         <local:FolderPage Visible="false"/>
         <local:OptionsPage Visible="false"/>
-        <local:ProgramsPage Visible="false"/>
+        <local:ProgramsPage Name="inUse" Visible="false"/>
         <local:ProgressPage Name="progress" Visible="false"/>
         <local:DonePage Visible="false"/>
         <local:FailedPage Visible="false"/>

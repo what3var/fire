@@ -266,6 +266,11 @@ namespace Platform {
             return r
         }
 
+        // (for a thread, which has nobody to hear an exception)
+        public static List<RunningProgram> TryUsing(string folder, List<string> only) {
+            try { return RunningProgram.Using(folder, only) } catch (Exception e) { return new List<RunningProgram>() }
+        }
+
         /// Whether it still runs.
         public bool IsRunning { get { return this.invented ? !this.closed : Process.IsAlive(this.Id) } }
 
