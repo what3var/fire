@@ -28,6 +28,7 @@ namespace SparkApp {
         string project = ""
         string folder = ""
         string seen = ""
+        bool isOpen = false
         bool wasRunning = false
         // the builds that ended (BuildEnded), and the count when `check` started its build; whether the last one succeeded
         defined int buildEnds = 0
@@ -84,10 +85,11 @@ namespace SparkApp {
         public static string ConnectionFileOf() { return IO.Path.Combine(McpService.Folder(), "spark-mcp.json") }
         public static string InstanceFolder() { return IO.Path.Combine(McpService.Folder(), "spark-mcp") }
 
-        // The text of the files: {"url", "token", "pid", "server", "project", "folder"}.
+        // The text of the files: {"url", "token", "pid", "server", "project", "folder", "open", "root"}; "open": a solution or project is open
+        // (and "folder" is its folder, else the one of the active document); "root": where new projects go (the folder spark in the user's folder).
         string FileText() {
             return "{\"url\":" + McpService.Q(this.Url) + ",\"token\":" + McpService.Q(this.Token) + ",\"pid\":" + Process.CurrentId + ",\"server\":\"spark\",\"project\":" +
-                   McpService.Q(this.project) + ",\"folder\":" + McpService.Q(this.folder) + "}"
+                   McpService.Q(this.project) + ",\"folder\":" + McpService.Q(this.folder) + ",\"open\":" + (this.isOpen ? "true" : "false") + ",\"root\":" + McpService.Q(TemplateDialog.DefaultRoot()) + "}"
         }
 
         // Writes a file only the user can read (POSIX: 0600 before the token goes in; Windows: the profile of the user is the user's).
@@ -131,7 +133,9 @@ namespace SparkApp {
             string name = "spark"
             if (this.bench.Explorer.IsOpen) { name = IO.Path.GetFileNameWithoutExtension(this.bench.Explorer.Workspace) }
             else if (dir != "") { name = IO.Path.GetFileName(dir) }
-            if (name == this.project && dir == this.folder) { return }
+            var open = this.bench.Explorer.IsOpen
+            if (name == this.project && dir == this.folder && open == this.isOpen) { return }
+            this.isOpen = open
             this.project = name
             this.folder = dir
             this.WriteFiles()
@@ -150,7 +154,9 @@ namespace SparkApp {
             var s = new Mcp.Server("spark", Spark.Services.AboutInfo.Version)
             s.Instructions = "spark is the editor of the fire language. The tools read the documents of the editor and its errors, open files, change the " +
                              "selected text, check (compile) the program, run and stop it. search_docs and read_doc find answers in the documentation of fire, " +
-                             "list_samples, list_sample_files and read_sample_file show sample programs. Paths are full paths or paths relative to the solution."
+                             "list_samples, list_sample_files and read_sample_file show sample programs. spark also draws and simulates electronic circuits (.biscuit files): " +
+                             "describe_circuit tells their parts, values and nodes, set_circuit_value changes a value. " +
+                             "Paths are full paths, paths relative to the solution, or the title of an open tab."
             this.server = take s
             this.server.OnActivity = func (string text) on this => { this.bench.Status(text) }
             this.Register()
@@ -241,7 +247,7 @@ namespace SparkApp {
 
         string StateKey() {
             string a = this.bench.Active == undefined ? "" : this.bench.Active.Doc.Path + "|" + this.bench.Active.Doc.Title
-            return a + "|" + this.Running() + "|" + this.Building() + "|" + this.bench.Open.Count
+            return a + "|" + (this.bench.Explorer.IsOpen ? this.bench.Explorer.Workspace : "") + "|" + this.Running() + "|" + this.Building() + "|" + this.bench.Open.Count
         }
 
         // A build ended (Runner.BuildEnded): the clients hear it, `check` gets its answer.
@@ -300,10 +306,28 @@ namespace SparkApp {
             return IO.Path.GetFullPath(path)
         }
 
-        // The open document of a full path (undefined: the active one).
-        OpenDocument DocumentOf(string full) {
-            if (full == undefined) { return this.bench.Active }
-            return this.bench.OpenOfPath(full)
+        // The document a tool means: the path of an open tab, its title or file name (any tab, also one outside the solution or never saved), else the
+        // active one without a path. `openOnly` (the assistant): only a tab - Problem says which are there.
+        OpenDocument TabOf(JsonObject args) {
+            string path = McpService.Str(args, "path")
+            if (path == undefined || path.Trim() == "") { return this.bench.Active }
+            var d = this.bench.OpenOfPath(this.Resolve(path))
+            if (d != undefined) { return d }
+            var name = IO.Path.GetFileName(path.Trim()).ToLower()
+            foreach (o in this.bench.Open) {
+                if (o.Doc.Title.ToLower() == name || (o.Doc.Path != "" && IO.Path.GetFileName(o.Doc.Path).ToLower() == name)) { return o }
+            }
+            return undefined
+        }
+
+        static bool OpenOnly(JsonObject args) { return McpService.Str(args, "openOnly") == "true" || McpService.Str(args, "openOnly") == "True" }
+
+        // why there is no document for the arguments
+        string NoTab(JsonObject args) {
+            if (this.bench.Open.Count == 0) { return "No document is open." }
+            var names = new List<string>()
+            foreach (o in this.bench.Open) { names.Add(McpService.NameOf(o)) }
+            return McpService.Str(args, "path") + " is not open in spark. Open are: " + ", ".Join(names) + "."
         }
 
         static UI.Code.CodeEditor CodeOf(OpenDocument d) {
@@ -401,7 +425,7 @@ namespace SparkApp {
                    func (JsonObject a) on this => { return Mcp.Result.Text(this.StateJson()) })
             s.Tool("read_document", "The text of a document: the open one as it is in the editor (also unsaved changes), else the file. Without a path the active document. " +
                                     "firstLine/lastLine (1-based) give only those lines; each line starts with its number.",
-                   "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the file (full or relative to the solution); empty: the active document\"}," +
+                   "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the file (full or relative to the solution) or the title of an open tab; empty: the active document\"}," +
                    "\"firstLine\":{\"type\":\"integer\"},\"lastLine\":{\"type\":\"integer\"}}}",
                    func (JsonObject a) on this => { return this.ReadDocument(a) })
             s.Tool("get_selection", "The selected text of the active document, with its file and lines (empty when nothing is selected).", "",
@@ -409,6 +433,15 @@ namespace SparkApp {
             s.Tool("get_diagnostics", "The errors and warnings of the error list (the last check or build, else the live analysis of the active script): one a line, " +
                                       "severity code file:line message.", "",
                    func (JsonObject a) on this => { return Mcp.Result.Text(this.DiagnosticsText()) })
+            s.Tool("describe_circuit", "An electronic circuit (.biscuit) in words: its parts with their values and the node each pin is on, the voltages when its simulation " +
+                                       "ran, and what is wrong. Without a path the active document, else the first circuit that is open.",
+                   "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the .biscuit file or the title of an open tab\"}}}",
+                   func (JsonObject a) on this => { return this.DescribeCircuit(a) })
+            s.Tool("set_circuit_value", "Changes one value of a part of a circuit (.biscuit), e.g. part R1, property resistance, value 4.7k. " +
+                                        "The file is opened when it is not; the user sees the change and can undo it.",
+                   "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the circuit; empty: the active one\"}," +
+                   "\"part\":{\"type\":\"string\",\"description\":\"the name of the part\"},\"property\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"part\",\"property\",\"value\"]}",
+                   func (JsonObject a) on this => { return this.SetCircuitValue(a) })
             s.Tool("open_file", "Opens a file in the editor (or shows it when it is open) and puts the caret on the line.",
                    "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the file (full or relative to the solution)\"}," +
                    "\"line\":{\"type\":\"integer\",\"description\":\"the line (1-based)\"}},\"required\":[\"path\"]}",
@@ -444,7 +477,8 @@ namespace SparkApp {
 
         Mcp.Result ReadDocument(JsonObject args) {
             string full = this.Resolve(McpService.Str(args, "path"))
-            var d = this.DocumentOf(full)
+            var d = this.TabOf(args)
+            if (d == undefined && McpService.OpenOnly(args)) { return Mcp.Result.Error(this.NoTab(args)) }
             string text = undefined
             if (d != undefined) { text = McpService.TextOf(d) }
             if (text == undefined) {
@@ -466,11 +500,62 @@ namespace SparkApp {
 
         Mcp.Result Selection() {
             var d = this.bench.Active
+            if (d != undefined && d.Editor is of SparkCircuit.CircuitEditor circuit) {
+                return Mcp.Result.Text("{\"path\":" + McpService.Q(d.Doc.Path == "" ? undefined : d.Doc.Path) + ",\"selectedParts\":" + McpService.Q(circuit.DescribeSelection()) + "}")
+            }
             var code = McpService.CodeOf(d)
             if (d == undefined || code == undefined) { return Mcp.Result.Text("{\"text\":\"\"}") }
             var lines = McpService.SelectionLines(code)
             return Mcp.Result.Text("{\"path\":" + McpService.Q(d.Doc.Path == "" ? undefined : d.Doc.Path) + ",\"firstLine\":" + lines[0] + ",\"lastLine\":" + lines[1] +
                                    ",\"text\":" + McpService.Q(code.SelectedText) + "}")
+        }
+
+        // The circuit the arguments name as a tab: without a path the active one, else the first that is open; `open`: a file that is not open is opened.
+        OpenDocument CircuitOf(JsonObject args, bool open) {
+            string path = McpService.Str(args, "path")
+            var d = this.TabOf(args)
+            if (path == undefined || path.Trim() == "") {
+                if (d != undefined && d.Editor is of SparkCircuit.CircuitEditor) { return d }
+                foreach (o in this.bench.Open) { if (o.Editor is of SparkCircuit.CircuitEditor) { return o } }
+                return undefined
+            }
+            string full = this.Resolve(path)
+            if (d == undefined && open && IO.File.Exists(full) && this.bench.OpenPath(full)) { d = this.bench.OpenOfPath(full) }
+            return d
+        }
+
+        Mcp.Result DescribeCircuit(JsonObject args) {
+            string path = McpService.Str(args, "path")
+            var d = this.CircuitOf(args, false)
+            if (d == undefined) {
+                if (path == undefined || path.Trim() == "") { return Mcp.Result.Error("No circuit is open.") }
+                if (McpService.OpenOnly(args)) { return Mcp.Result.Error(this.NoTab(args)) }
+                string full = this.Resolve(path)
+                if (!IO.File.Exists(full)) { return Mcp.Result.Error("There is no file " + full + ".") }
+                try {
+                    var c = new Circuits.Circuit()
+                    var s = new Circuits.Schematic(c)
+                    s.Load(IO.File.ReadAllText(full))
+                    return Mcp.Result.Text(full + "\n" + s.Netlist())
+                } catch (Exception e) { return Mcp.Result.Error(full + " is no circuit: " + e.Message) }
+            }
+            if (d.Editor is of SparkCircuit.CircuitEditor editor) { return Mcp.Result.Text(McpService.NameOf(d) + "\n" + editor.Describe()) }
+            return Mcp.Result.Error(McpService.NameOf(d) + " is no circuit.")
+        }
+
+        Mcp.Result SetCircuitValue(JsonObject args) {
+            var d = this.CircuitOf(args, true)
+            if (d == undefined) { return Mcp.Result.Error("There is no such circuit.") }
+            if (d.Editor is of SparkCircuit.CircuitEditor editor) {
+                string part = McpService.Str(args, "part")
+                string key = McpService.Str(args, "property")
+                string value = McpService.Str(args, "value")
+                if (part == undefined || key == undefined || value == undefined) { return Mcp.Result.Error("part, property and value are needed.") }
+                var why = editor.SetPart(part.Trim(), key.Trim(), value.Trim())
+                if (why != "") { return Mcp.Result.Error(why) }
+                return Mcp.Result.Text("Changed " + d.Doc.Title + ": " + part + "." + key + " = " + value + ".")
+            }
+            return Mcp.Result.Error(McpService.NameOf(d) + " is no circuit.")
         }
 
         Mcp.Result OpenFile(JsonObject args) {
@@ -505,13 +590,14 @@ namespace SparkApp {
             if (text == undefined) { text = "" }
             text = text.Replace("\r\n", "\n")
             if (text != "" && !text.EndsWith("\n")) { text = text + "\n" }
-            var d = this.DocumentOf(full)
+            var d = this.TabOf(args)
+            if (d != undefined && full != undefined) { full = d.Doc.Path == "" ? undefined : d.Doc.Path }
             if (d == undefined && full != undefined && IO.File.Exists(full)) {
                 this.bench.OpenPath(full)
                 d = this.bench.OpenOfPath(full)
             }
             if (d == undefined) { return Mcp.Result.Error(full == undefined ? "No document is open." : "There is no file " + full + ".") }
-            if (full != undefined) { this.bench.OpenPath(full) }
+            this.bench.dock.Documents().Activate(d.Tab)
             var code = McpService.CodeOf(d)
             defined int count = code == undefined ? 0 : code.LineCount
             if (code == undefined || code.ReadOnly || first < 1 || last < first - 1 || last > count || first > count + 1) {

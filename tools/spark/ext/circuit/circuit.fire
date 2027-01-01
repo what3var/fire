@@ -1142,6 +1142,51 @@ namespace SparkCircuit {
 
         public override string SelectedText() { return "" }
 
+        // ---- for the MCP tools (spark's McpService): the circuit in words, a value of a part ----
+
+        // The parts, their values and the nodes (Circuits.Schematic.Netlist), with the voltages it has now when the simulation has run.
+        public string Describe() {
+            if (this.Broken != "") { return "This is no valid circuit: " + this.Broken }
+            var ran = this.Circuit.Time > 0s
+            return (ran ? "The simulation " + (this.Schematic.Running ? "runs" : "is paused") + ".\n" : "") + this.Schematic.Schematic.Netlist(ran)
+        }
+
+        // The selected parts, one a line ("" none).
+        public string DescribeSelection() {
+            var lines = new List<string>()
+            foreach (e in this.Schematic.Selection()) { lines.Add("; ".Join(this.Schematic.InfoLines(e))) }
+            return "\n".Join(lines)
+        }
+
+        // Sets a value of a part as the Properties panel does (one step of the undo); "" or why not.
+        public string SetPart(string name, string key, string value) {
+            if (this.Schematic.ReadOnly) { return this.Document.Title + " cannot be changed here." }
+            var e = this.Schematic.Schematic.Find(name)
+            if (e == undefined) {
+                var names = new List<string>()
+                foreach (x in this.Schematic.Schematic.Elements()) { if (x.Name != "") { names.Add(x.Name) } }
+                return "There is no part '" + name + "'. The parts: " + ", ".Join(names) + "."
+            }
+            var props = ";" + Circuits.Symbols.Entry(e.Type).Split("|")[2]
+            defined int at = props.IndexOf(";" + key + ":")
+            if (at < 0) { return name + " is a " + e.Type + " and has no '" + key + "'. It has: " + ", ".Join(e.Keys) + "." }
+            // (a kind that is a unit, or a plain number)
+            var rest = props.Substring(at + key.Length + 2)
+            var kind = rest.Substring(0, rest.IndexOf("="))
+            if (kind != "bool" && kind != "text" && !kind.StartsWith("choice:") && !kind.StartsWith("model:") && Circuits.Symbols.Number(value) == undefined) {
+                return "'" + value + "' is no value for " + key + " (a number with a prefix, e.g. 4.7k or 100n)."
+            }
+            var before = e.Get(key)
+            this.Schematic.SetProperty(e, key, value)
+            if (e.Error != "") {
+                var why = e.Error
+                this.Schematic.SetProperty(e, key, before)
+                return why
+            }
+            this.UpdateProperties()
+            return ""
+        }
+
         public override string Position() {
             var e = this.Schematic.SelectedElement
             var n = this.Schematic.Schematic.Elements().Count

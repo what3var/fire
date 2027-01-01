@@ -5,7 +5,7 @@ namespace Assistant {
     // Something the assistant wants to do that changes things (a file written, a command, a git operation that is not only reading, another folder):
     // it waits for the user's "Allow" in the bubble.
     class PendingAction {
-        // "write", "command", "git", "folder", "installgit"
+        // "write", "command", "git", "folder", "installgit", "spark" (a tool of spark that changes something: Path its name, Content its arguments as JSON)
         public string Kind = ""
         public string Path = ""
         public string Content = ""

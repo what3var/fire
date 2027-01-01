@@ -7,6 +7,7 @@
 //                                   "character <id>" (another one chosen: the assistant's menu, spark's event "settings"), "model <id> answer|session"
 //                                   (spark's event "settings": another model, taken after the next answer or with the next session) and "model taken
 //                                   <id>" (it takes that model: at once when idle, after the answer, at a new or another session, at its start).
+//                                   "folder <path>" (it works there now: spark opened a solution there), "context <text>" (what the model is told with a question)
 //   FIRE_ASSISTANT_FAKE_MODEL=1     a stand-in for the model: none is loaded (and none offered); a poke asks it at once what is open in spark, and it answers
 //                                   with what spark's tool spark_state says (through MCP) - the way of a question to spark and back, without a model.
 namespace Assistant {

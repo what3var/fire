@@ -144,6 +144,112 @@ namespace Circuits {
             return names
         }
 
+        /// <summary>The circuit in words, for whoever reads it without the drawing (a program, the assistant of spark): the parts with their values and the node each
+        /// pin is on, the nodes with the pins that meet there, and what is wrong. `voltages`: also the voltage of each node against ground now, which says
+        /// something only when the circuit runs or ran.</summary>
+        public string Netlist(bool voltages = false) {
+            var roots = new List<Port>()
+            var names = new List<string>()
+            var pins = new List<string>()
+            var counts = new List<int>()
+            // (ground first, then the nodes that have a name on the drawing)
+            roots.Add(this.circuit.Ground.Root())
+            names.Add("GND")
+            pins.Add("")
+            counts.Add(0)
+            foreach (e in this.elements) {
+                if (e.Type != "Label" && e.Type != "Rail" && e.Type != "Pin") { continue }
+                var name = e.Type == "Label" ? e.Get("text") : (e.Type == "Pin" ? e.Get("port") : e.Name)
+                if (name == "" || e.Nets.Count == 0 || e.Nets[0] == undefined) { continue }
+                var root = e.Nets[0].Root()
+                if (Circuits.Schematic.NodeOf(roots, root) >= 0) { continue }
+                roots.Add(root)
+                names.Add(name)
+                pins.Add("")
+                counts.Add(0)
+            }
+            var parts = new StringBuilder()
+            var notes = new StringBuilder()
+            var unnamed = 0
+            var next = 1
+            defined int shown = 0
+            var grounded = false
+            foreach (e in this.elements) {
+                if (e.GroundPorts.Count > 0) { grounded = true }
+                if (e.Type == "Wire" || e.Type == "Ground" || e.Type == "Label") { continue }
+                if (e.Type == "Text") {
+                    notes.Append("- " + e.Get("text") + "\n")
+                    continue
+                }
+                shown = shown + 1
+                var who = e.Name
+                if (who == "" && e.Type != "Scope") {
+                    unnamed = unnamed + 1
+                    who = "(unnamed " + unnamed + ")"
+                }
+                var line = "- " + e.Type + (who == "" ? "" : " " + who)
+                var values = ""
+                var defaults = ";" + Circuits.Symbols.Entry(e.Type).Split("|")[2] + ";"
+                for (int i = 0; i < e.Keys.Count; i++) {
+                    string key = e.Keys[i]
+                    // (the first value of a kind is what it is about; of the others only what is not as usual)
+                    defined int at = defaults.IndexOf(";" + key + ":")
+                    if (at > 0 && defaults.Substring(at + 1).Split(";")[0].EndsWith("=" + e.Values[i])) { continue }
+                    // (how it is drawn says nothing about the circuit)
+                    if (e.Values[i] == "" || key == "flip" || key == "layout" || key == "spacing" || key == "width") { continue }
+                    values = values + (values == "" ? "" : ", ") + key + "=" + e.Values[i]
+                }
+                if (values != "") { line = line + " " + values }
+                var ends = ""
+                for (int i = 0; i < e.Pins.Count / 2; i++) {
+                    Port at = i < e.Nets.Count ? e.Nets[i] : undefined
+                    var label = Circuits.Schematic.PinLabel(e, i)
+                    var node = "nothing"
+                    if (at != undefined) {
+                        var k = Circuits.Schematic.NodeOf(roots, at.Root())
+                        if (k < 0) {
+                            k = roots.Count
+                            roots.Add(at.Root())
+                            names.Add("N" + next)
+                            next = next + 1
+                            pins.Add("")
+                            counts.Add(0)
+                        }
+                        node = names[k]
+                        pins[k] = pins[k] + (pins[k] == "" ? "" : ", ") + who + "." + label
+                        counts[k] = counts[k] + 1
+                    }
+                    ends = ends + (ends == "" ? "" : ", ") + label + "->" + node
+                }
+                if (ends != "") { line = line + "; pins " + ends }
+                if (e.Error != "") { line = line + "; ERROR: " + e.Error }
+                parts.Append(line + "\n")
+            }
+            if (shown == 0) { return "The circuit is empty." + (notes.Length > 0 ? "\nNotes on the drawing:\n" + notes.ToString() : "") }
+            var out = new StringBuilder()
+            out.Append("Parts:\n" + parts.ToString() + "Nodes" + (voltages ? " (voltage against GND now)" : "") + ":\n")
+            for (int i = 0; i < roots.Count; i++) {
+                if (counts[i] == 0) { continue }
+                var volts = voltages && i > 0 ? " " + Circuits.Schematic.Format(Math.Round(roots[i].Raw() * 1000.0) / 1000.0) + " V" : ""
+                out.Append("- " + names[i] + volts + ": " + pins[i] + (counts[i] == 1 && names[i].StartsWith("N") ? " (connected to nothing else)" : "") + "\n")
+            }
+            if (counts[0] == 0 && !grounded) { out.Append("- There is no ground: the circuit needs one.\n") }
+            foreach (d in this.portDefs) { out.Append((d.Direction == "output" ? "Output " : "Input ") + d.Name + ": pin " + d.Pin + (d.Error == "" ? "" : "; ERROR: " + d.Error) + "\n") }
+            if (notes.Length > 0) { out.Append("Notes on the drawing:\n" + notes.ToString()) }
+            return out.ToString()
+        }
+
+        static defined int NodeOf(List<Port> roots, Port root) {
+            for (defined int i = 0; i < roots.Count; i++) { if (roots[i] == root) { return i } }
+            return -1
+        }
+
+        // the name of a pin: the port of the part, else its number from 1
+        static string PinLabel(Circuits.Element e, defined int i) {
+            Port p = i < e.PinPorts.Count ? e.PinPorts[i] : undefined
+            return p == undefined || p.Name == "" ? "" + (i + 1) : p.Name
+        }
+
         /// <summary>The pin (from 0) of the element that "which" names: a number counted from 1 or the name of the port of its part; -1 if none.</summary>
         public static defined int PinIndex(Circuits.Element target, string which) {
             var count = target.Pins.Count / 2

@@ -23,8 +23,25 @@ namespace Assistant {
         public string Id = ""
         public string Project = ""
         public string Folder = ""
+        // a solution or a project is open there (Folder is its folder); where spark puts new projects ("": it does not say)
+        public bool IsOpen = false
+        public string Root = ""
         public Mcp.HttpTransport Transport = undefined
         public Mcp.Client Client = undefined
+
+        // What the connection file says of the work of that spark.
+        public undefined Take(any conn) {
+            any project = conn.Get("project")
+            any folder = conn.Get("folder")
+            any root = conn.Get("root")
+            this.Project = project == undefined ? "spark" : "" + project
+            this.Folder = folder == undefined ? "" : "" + folder
+            this.IsOpen = conn.Get("open") == true
+            this.Root = root == undefined ? "" : "" + root
+        }
+
+        // Where the assistant works with that spark: the folder of its solution, else the folder spark keeps its projects in.
+        public string Place() { return this.IsOpen && this.Folder != "" ? this.Folder : this.Root }
 
         public undefined Close() {
             if (this.Client != undefined) {
@@ -60,6 +77,10 @@ namespace Assistant {
         // every open spark (one assistant serves all of them); `spark` is the client of the current one, `SparkId` its id
         List<Assistant.SparkLink> links = new List<Assistant.SparkLink>()
         public string SparkId = ""
+        // The folder spark moved to (a solution or project was opened): taken as soon as the assistant is idle; "" none waits.
+        string wantedFolder = ""
+        // The circuit the model was told last in this conversation (a small model does not look by itself): told again only when it changed.
+        string toldCircuit = ""
         bool sparkToolsAdded = false
         // when the open sparks are looked at again (Clock); when it started, and whether it ever saw a spark (ExitWithSpark: one that never sees one ends)
         defined int[64] nextScan = 0
@@ -119,6 +140,7 @@ namespace Assistant {
 
         // The agent takes the conversation of the session (a session that goes on, or another one).
         undefined ReplaySession() {
+            this.toldCircuit = ""
             if (this.agent == undefined) { return }
             this.agent.Forget()
             foreach (x in this.Current.Messages) {
@@ -151,6 +173,7 @@ namespace Assistant {
             this.Settings.Session = this.Current.Id
             this.Settings.Save()
             this.LookAtFolder()
+            this.toldCircuit = ""
             if (this.agent != undefined) { this.agent.Forget() }
             this.Say("A new session. What would you like to know?")
             this.Asking = true
@@ -164,15 +187,29 @@ namespace Assistant {
             this.TakeWaitingModel()
         }
 
-        // The session works in `folder` from now on (the user agreed).
+        // The session works in `folder` from now on (the user agreed, or spark opened something there).
         public undefined SetFolder(string folder) {
             this.Current.Folder = folder
             this.Current.Save()
             this.LookAtFolder()
-            if (this.agent != undefined) {
-                this.agent.Instructions = this.Instructions()
-                this.agent.Prepare()
-            }
+            this.wantedFolder = ""
+        }
+
+        // The folder of spark `l` is to be taken: now, or when the answer that runs is through and no change waits for the user.
+        undefined FollowSpark(Assistant.SparkLink l) {
+            string place = l.Place()
+            this.wantedFolder = place != "" && place != this.Current.Folder ? place : ""
+            this.TakeWaitingFolder()
+        }
+
+        undefined TakeWaitingFolder() {
+            if (this.wantedFolder == "" || this.Busy || this.Pending != undefined || this.WantsCommitMessage) { return }
+            string folder = this.wantedFolder
+            this.wantedFolder = ""
+            // (the folder of spark comes with the first project: the assistant works in it before)
+            try { if (!IO.Directory.Exists(folder)) { IO.Directory.CreateDirectory(folder) } } catch (Exception e) { return }
+            this.SetFolder(folder)
+            Assistant.Probe.Trace("folder " + folder)
         }
 
         destruct() { this.Close() }
@@ -269,6 +306,7 @@ namespace Assistant {
             this.Say(answer)
             this.Asking = true
             Assistant.Probe.Trace("answer " + answer)
+            Assistant.Probe.Trace("context " + this.Context())
         }
 
         undefined OfferModel() {
@@ -406,11 +444,66 @@ namespace Assistant {
 
         // What the model is told: who it is, what fire looks like (a small model guesses another language otherwise) and how to find out more.
         string Instructions() {
-            return this.Character.Voice + " You are the assistant in spark, the editor of the programming language fire. Answer in a few sentences, " +
+            return this.Character.Voice + " You are the assistant in spark, the editor of the programming language fire, which also draws and simulates electronic circuits. Answer in a few sentences, " +
                 "in the language of the question. fire is a new language you do not know well: look things up with search_docs and read_doc (or a sample) " +
                 "before you write fire code, and only use what the documentation shows. To look at files use list_files and read_file; to change files, " +
-                "run commands, use git or work in another folder use write_file, run_command, git and change_folder - the user is asked first.\n\nYou work in the folder " + this.Current.Folder +
-                (this.Branch != "" ? " (a git repository, branch " + this.Branch + ")" : "") + ".\n\n" + Assistant.Brain.CheatSheet()
+                "run commands, use git or work in another folder use write_file, run_command, git and change_folder - the user is asked first. Each question begins " +
+                "with your folder and the tabs that are open in spark: \"the open document\" is the active tab, another tab is meant by its name. Read a tab with " +
+                "read_document, wherever its file is.\n\nA circuit is a .biscuit file. describe_circuit gives its parts, values, nodes and voltages; explain with them and calculate with formulas. To change a " +
+                "value call set_circuit_value with part, property and value; nothing is changed without that call. Parts are placed and wired by the user. " +
+                "search_docs has the parts and the simulation: circuits/README.md.\n\n" + Assistant.Brain.CheatSheet()
+        }
+
+        // What the model is told with a question: the folder, and what is open in spark now (the instructions stay the same: they need not be read again).
+        public string Context(string question = "") {
+            var isCircuit = false
+            string text = "[You work in the folder " + this.Current.Folder + (this.Branch != "" ? " (a git repository, branch " + this.Branch + ")" : "") + "."
+            if (this.spark != undefined) {
+                try {
+                    any state = Json.Parse(this.spark.CallTool("spark_state", new JsonObject()).Text)
+                    any solution = state.Get("solution")
+                    if (solution != undefined) { text += " Open in spark: " + solution + "." }
+                    any active = state.Get("activeDocument")
+                    if (active == undefined) { text += " No tab is open in spark." }
+                    else {
+                        text += " The active tab: " + Assistant.Brain.TabText(active)
+                        isCircuit = active.Get("kind") == "circuit"
+                        any line = active.Get("caretLine")
+                        if (line != undefined) { text += ", caret in line " + line }
+                        text += "."
+                        string others = ""
+                        defined int n = 0
+                        foreach (d in state.Get("openDocuments")) {
+                            string tab = Assistant.Brain.TabText(d)
+                            if (tab == Assistant.Brain.TabText(active)) { continue }
+                            n++
+                            if (n > 12) { continue }
+                            others += (others == "" ? "" : "; ") + tab
+                        }
+                        if (others != "") { text += " Other tabs: " + others + (n > 12 ? "; and " + (n - 12) + " more" : "") + "." }
+                    }
+                }
+                catch (Exception e) { }
+            }
+            return text + this.CircuitContext(isCircuit, question.ToLower()) + "]"
+        }
+
+        // The circuit in words when it is the active tab or the question is about one ("" none is open, or the model knows it already).
+        string CircuitContext(bool active, string question) {
+            foreach (w in ["circuit", "schematic", "biscuit", "schaltung", "schaltplan"]) { if (question.IndexOf(w) >= 0) { active = true } }
+            if (!active || this.spark == undefined) { return "" }
+            try {
+                var r = this.spark.CallTool("describe_circuit", new JsonObject())
+                if (r.IsError || r.Text == this.toldCircuit) { return "" }
+                this.toldCircuit = r.Text
+                return "\nThe circuit as describe_circuit gives it now:\n" + (r.Text.Length > 3000 ? r.Text.Substring(0, 3000) + "\n(... cut)" : r.Text)
+            }
+            catch (Exception e) { return "" }
+        }
+
+        static string TabText(any d) {
+            any path = d.Get("path")
+            return (path == undefined ? d.Get("name") + " (not saved yet)" : "" + path) + (d.Get("kind") == "circuit" ? " (a circuit: describe_circuit reads it)" : "")
         }
 
         // The basics of fire, short enough for a small context.
@@ -449,6 +542,9 @@ namespace Assistant {
                 if (Assistant.Brain.Allowed(name)) {
                     this.agent.ToolWithSchema(name, tool.Description, tool.Schema, func (JsonObject args) on this => CallSpark((taking name), args))
                 }
+                else if (Assistant.Brain.AsksFirst(name)) {
+                    this.agent.ToolWithSchema(name, tool.Description + " The user is asked first.", tool.Schema, func (JsonObject args) on this => ToolSpark((taking name), args))
+                }
             }
         }
 
@@ -456,6 +552,8 @@ namespace Assistant {
             if (this.spark == undefined) { return "Error: spark is not open." }
             try {
                 Mcp.Client c = this.spark
+                // (the model reads the tabs, wherever their files are - no other file outside its folder)
+                if (name == "read_document" || name == "describe_circuit") { args.Set("openOnly", true) }
                 return c.CallTool(name, args).Text
             }
             catch (Exception e) { return "Error: " + e.Message }
@@ -502,7 +600,46 @@ namespace Assistant {
         }
 
         string ToolList(JsonObject args) { return new Assistant.Actions(this.Current.Folder).List(Assistant.Brain.Arg(args, "path")) }
-        string ToolRead(JsonObject args) { return new Assistant.Actions(this.Current.Folder).Read(Assistant.Brain.Arg(args, "path")) }
+
+        // A file of the folder - and a tab of spark, wherever its file is, as the editor has it.
+        string ToolRead(JsonObject args) {
+            var actions = new Assistant.Actions(this.Current.Folder)
+            string path = Assistant.Brain.Arg(args, "path")
+            string file = actions.Resolve(path)
+            if (this.spark != undefined && path.Trim() != "" && (file == "" || !IO.File.Exists(file))) {
+                var ask = new JsonObject()
+                ask.Set("path", path)
+                ask.Set("openOnly", true)
+                try {
+                    var r = this.spark.CallTool("read_document", ask)
+                    if (!r.IsError) { return r.Text }
+                }
+                catch (Exception e) { }
+            }
+            return actions.Read(path)
+        }
+
+        // A tool of spark that changes a document: after the user's "Allow".
+        string ToolSpark(string name, JsonObject args) {
+            var a = new Assistant.PendingAction()
+            a.Kind = "spark"
+            a.Path = name
+            a.Content = Json.Serialize(args)
+            string path = Assistant.Brain.Arg(args, "path")
+            string where = path == "" ? "the active tab" : IO.Path.GetFileName(path)
+            // (a small model forgets an argument: it hears that, the user is not asked for half a change)
+            string needed[] = name == "set_circuit_value" ? ["part", "property", "value"] : ["firstLine", "lastLine"]
+            foreach (n in needed) {
+                if (Assistant.Brain.Arg(args, n).Trim() == "") { return "Error: " + name + " needs the parameters " + ", ".Join(needed) + ", each on its own. Call it again with all of them." }
+            }
+            if (name == "set_circuit_value") { a.Question = "Set " + Assistant.Brain.Arg(args, "part") + "." + Assistant.Brain.Arg(args, "property") + " to " + Assistant.Brain.Arg(args, "value") + " in " + where + "?" }
+            else {
+                string text = Assistant.Brain.Arg(args, "text")
+                if (text.Length > 300) { text = text.Substring(0, 300) + "..." }
+                a.Question = "Replace the lines " + Assistant.Brain.Arg(args, "firstLine") + " to " + Assistant.Brain.Arg(args, "lastLine") + " of " + where + " by:\n" + text
+            }
+            return this.AskFirst(take a)
+        }
 
         // A change the model asks for: it waits for the user; the model hears that it was asked.
         string AskFirst(Assistant.PendingAction action) {
@@ -632,6 +769,7 @@ namespace Assistant {
                 if (a.Kind == "write") { result = act.Write(a.Path, a.Content) }
                 else if (a.Kind == "command") { result = act.Command(a.Content) }
                 else if (a.Kind == "git") { result = act.Git(a.Args) }
+                else if (a.Kind == "spark") { result = this.CallSpark(a.Path, Json.Parse(a.Content)!JsonObject) }
                 else if (a.Kind == "commit") {
                     string added = act.Git(Assistant.Actions.Words("add -A"))
                     var c = new List<string>()
@@ -669,8 +807,11 @@ namespace Assistant {
 
         static bool Allowed(string name) {
             return name == "search_docs" || name == "read_doc" || name == "list_samples" || name == "list_sample_files" || name == "read_sample_file" ||
-                name == "get_selection" || name == "get_diagnostics" || name == "spark_state"
+                name == "get_selection" || name == "get_diagnostics" || name == "spark_state" || name == "read_document" || name == "describe_circuit"
         }
+
+        // The tools of spark that change a document (each can be undone there): the user is asked first.
+        static bool AsksFirst(string name) { return name == "replace_lines" || name == "set_circuit_value" }
 
         // ---- asking ----
 
@@ -694,7 +835,7 @@ namespace Assistant {
                 this.OfferModel()
                 return
             }
-            try { this.agent.Start(question) }
+            try { this.agent.Start(question, this.Context(question)) }
             catch (Exception e) {
                 this.Phase = Assistant.Phase.Failed
                 this.Say("Something went wrong: " + e.Message)
@@ -715,7 +856,9 @@ namespace Assistant {
             if (detail == "") { detail = Assistant.Brain.Arg(args, "command") }
             if (name == "search_docs") { what = "Searching the docs" }
             else if (name == "read_doc") { what = "Reading" }
-            else if (name == "read_file") { what = "Reading" }
+            else if (name == "read_file" || name == "read_document") { what = "Reading" }
+            else if (name == "describe_circuit") { what = "Looking at the circuit" }
+            else if (name == "set_circuit_value") { what = "Changing" }
             else if (name == "list_files") { what = "Looking around" }
             else if (name == "write_file") { what = "Writing" }
             else if (name == "run_command") { what = "Running" }
@@ -764,6 +907,7 @@ namespace Assistant {
 
         // Forgets the conversation ("new topic").
         public undefined Forget() {
+            this.toldCircuit = ""
             if (this.agent != undefined) { this.agent.Forget() }
         }
 
@@ -830,8 +974,10 @@ namespace Assistant {
                         Assistant.SparkLink k = known!Assistant.SparkLink
                         try {
                             any j = Json.Parse(IO.File.ReadAllText(file))
-                            k.Project = "" + j.Get("project")
-                            k.Folder = "" + j.Get("folder")
+                            string before = k.IsOpen ? k.Folder : ""
+                            k.Take(j)
+                            // (a solution or project was opened in the spark the assistant works with: it goes there; it stays when one is closed)
+                            if (id == this.SparkId && k.IsOpen && k.Folder != before) { this.FollowSpark(k) }
                         }
                         catch (Exception e) { }
                         continue
@@ -840,10 +986,7 @@ namespace Assistant {
                         any conn = Json.Parse(IO.File.ReadAllText(file))
                         var link = new Assistant.SparkLink()
                         link.Id = id
-                        any pr = conn.Get("project")
-                        any fo = conn.Get("folder")
-                        link.Project = pr == undefined ? "spark" : "" + pr
-                        link.Folder = fo == undefined ? "" : "" + fo
+                        link.Take(conn)
                         link.Transport = new Mcp.HttpTransport(conn.Get("url"))
                         link.Transport.Headers.Set("Authorization", "Bearer " + conn.Get("token"))
                         link.Client = new Mcp.Client(link.Transport)
@@ -857,7 +1000,7 @@ namespace Assistant {
                         this.sawSpark = true
                         Assistant.Probe.Trace("spark " + id)
                         // the first spark is the current one
-                        if (this.spark == undefined) { this.UseSpark(id, false) }
+                        if (this.spark == undefined) { this.UseSpark(id) }
                     }
                     catch (Exception e) { this.lastError = e.Message }
                 }
@@ -883,16 +1026,16 @@ namespace Assistant {
             return undefined
         }
 
-        // The spark `id` becomes the current one: its tools answer the model; with `folder` the session works in its folder.
-        public undefined UseSpark(string id, bool folder) {
+        // The spark `id` becomes the current one: its tools answer the model, and the session works in its folder.
+        public undefined UseSpark(string id) {
             any found = this.LinkOf(id)
             if (found == undefined) { return }
             Assistant.SparkLink l = found!Assistant.SparkLink
             this.spark = l.Client
             this.SparkId = id
             this.SparkTools()
-            if (folder && l.Folder != "" && l.Folder != this.Current.Folder) { this.SetFolder(l.Folder) }
-            else if (this.agent != undefined) { this.agent.Prepare() }
+            if (this.agent != undefined) { this.agent.Prepare() }
+            this.FollowSpark(l)
         }
 
         // A spark is gone (closed, or its file is gone): without any left the assistant ends when spark started it.
@@ -912,7 +1055,7 @@ namespace Assistant {
             }
             if (this.spark == undefined && this.links.Count > 0) {
                 Assistant.SparkLink first = this.links[0]
-                this.UseSpark(first.Id, false)
+                this.UseSpark(first.Id)
             }
             if (this.links.Count == 0 && this.ExitWithSpark) {
                 this.Quit = true
@@ -981,7 +1124,7 @@ namespace Assistant {
             Assistant.Probe.Trace("event " + ev + " " + id)
             if (ev == "poke") {
                 // Ctrl+^ in a spark: the assistant works with that spark (and its folder) from now on
-                if (id != this.SparkId) { this.UseSpark(id, true) }
+                if (id != this.SparkId) { this.UseSpark(id) }
                 this.Poke()
                 return false
             }
@@ -1052,7 +1195,7 @@ namespace Assistant {
                         this.Say("Done! Loading the model...")
                         this.Load(path)
                         if (this.Phase == Assistant.Phase.Idle && this.agent != undefined && this.Text.StartsWith("Done!")) {
-                            this.Say("Ready. Ask me anything about fire.")
+                            this.Say("Ready. Ask me anything about fire - or about the circuit you are drawing.")
                         }
                     }
                     else {
@@ -1112,6 +1255,7 @@ namespace Assistant {
             this.SparkEvents()
             // a model spark chose that waits for the end of the answer
             if (this.ModelWhen == "answer") { this.TakeWaitingModel() }
+            this.TakeWaitingFolder()
             return this.Text != before || this.Choices.Count != choices
         }
     }

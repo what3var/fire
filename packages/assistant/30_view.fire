@@ -657,7 +657,7 @@ namespace Assistant {
             else if (what.StartsWith("character:")) { this.SetCharacter(what.Substring(10)) }
             else if (what.StartsWith("spark:")) {
                 string id = what.Substring(6)
-                this.Brain.UseSpark(id, true)
+                this.Brain.UseSpark(id)
                 this.Brain.Say("Now with " + this.Brain.SparkTitle(id) + ".")
                 this.Brain.Asking = true
             }

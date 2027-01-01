@@ -63,7 +63,16 @@ tool `spark_state` says - the way of a question to spark and back without a mode
 
 * **Sessions** (`sessions/<id>.json` beside the settings): the conversation and the folder; the assistant goes on with the last one. The arrows at the top of
   the bubble open the list - a new session, or another one (its conversation comes back).
-* **The folder** it works in is in the header (in a git repository its name and the branch, in bold). The right click on the character changes it.
+* **The folder** it works in is in the header (in a git repository its name and the branch, in bold). With spark it begins in spark's folder for projects (`spark` in
+  the user's folder), not in the one of its last session; when a solution or project is opened in the spark it works with, it goes to that folder as soon as it is idle (no
+  answer runs, no change waits for *Allow*) and stays there when the solution is closed. The right click on the character changes it until then.
+* **The open tabs** of spark, wherever their files are - also text that was never saved: each question goes to the model with the folder, the active tab and the names of the
+  others, so "the open document" is the active tab and another one is meant by its name. Reading a tab needs no *Allow*; changing lines in one (`replace_lines`) does, and can
+  be undone in spark. A file outside the folder that is no open tab stays out of reach.
+* **Circuits** (`.biscuit`): the circuit that is active, or open when the question is about one, goes with the question in words (parts, values, nodes, voltages), so that also a small model
+  knows it. It can look again (`describe_circuit`) and change a value after *Allow* (`set_circuit_value`); parts are placed and wired by hand. Tried with both models on the sample
+  *timer555-blinker*: Qwen3.5 0.8B names the circuit and its values but explains it badly and rarely calls the tool that changes something; LFM3 1.7B explained it and
+  changed the value it was asked to.
 * **Tools** without spark too: `list_files`, `read_file` at once; `write_file`, `run_command`, `git` (what changes the repository - reading like `status`,
   `log`, `diff` runs at once) and `change_folder` only after the user's *Allow* in the bubble. Without git it says how to install it (on Windows: with winget,
   after asking).

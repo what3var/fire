@@ -19,6 +19,9 @@ namespace Assistant {
             if (Assistant.Tips.Has(q, "window|fenster|button|ui ")) {
                 return "#import \"ui\": var ui = new UI.Root(fb, win), then UI.Button, UI.Label, UI.TextBox... - or a .fxml file. See the sample \"UI\"."
             }
+            if (Assistant.Tips.Has(q, "circuit|schematic|biscuit|schaltung|schaltplan|resistor|widerstand")) {
+                return "File > New > Circuit makes a .biscuit file: take parts from the toolbox, draw wires between their pins, add a Ground, and start the simulation. Help > circuits has all parts."
+            }
             if (Assistant.Tips.Has(q, "help|hilfe|docs|doku")) { return "The documentation is under Help (F1); the samples under File > New > From Sample." }
             return ""
         }

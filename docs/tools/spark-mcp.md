@@ -20,7 +20,8 @@ request needs a token. spark writes both into a file only the user can read, and
 | macOS | `~/Library/Application Support/fire/spark-mcp.json` (the ApplicationData folder of macOS) |
 
 With several sparks open, `spark-mcp.json` is the one started last; each spark also writes its own file beside it, `spark-mcp/<pid>.json`, with `project`
-(the solution's name) and `folder` (its folder) as well - a client that serves all of them (the assistant) reads that folder.
+(the solution's name) and `folder` (its folder) as well, `open` (whether a solution or project is open; else `folder` is the one of the active document) and
+`root` (where spark puts new projects: `spark` in the user's folder) - a client that serves all of them (the assistant) reads that folder.
 
 ```json
 {"url": "http://127.0.0.1:40155/mcp", "token": "abcd...", "pid": 8405, "server": "spark"}
@@ -47,8 +48,10 @@ print(spark.CallTool("get_diagnostics").Text)
 | Tool | |
 | --- | --- |
 | `spark_state` | the solution, the active document (path, caret line and column, selection), the open documents, whether a program runs or a build goes on, the number of errors and warnings (JSON) |
-| `read_document` | the text of a document - the open one as it is in the editor, else the file; `firstLine` / `lastLine`; each line with its number |
-| `get_selection` | the selected text with its file and lines |
+| `read_document` | the text of a document - the open one as it is in the editor, else the file; `firstLine` / `lastLine`; each line with its number. `path` can also be the title of an open tab (one outside the solution, or never saved); `openOnly: true` refuses what is no open tab |
+| `get_selection` | the selected text with its file and lines; in a circuit the selected parts |
+| `describe_circuit` | a circuit (`.biscuit`) in words: the parts with their values and the node each pin is on, the voltages when its simulation ran, what is wrong ([`Schematic.Netlist`](../circuits/README.md)); without `path` the active one, else the first that is open |
+| `set_circuit_value` | one value of a part (`part`, `property`, `value`), as the Properties panel does - one step of the undo |
 | `get_diagnostics` | the error list: one line per error or warning (severity, code, file:line, message) - a finding that the editor and the last build both report is there once, with the full path |
 | `open_file` | opens a file (or shows it) at a line |
 | `replace_selection` | replaces the selection (or puts text in at the caret) |

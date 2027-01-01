@@ -138,7 +138,7 @@ class McpTests {
         Testing.Assert.IsFalse(Fixture.Has(text, "error "), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "anonymous 401\n"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "server spark\n"), text)
-        Testing.Assert.IsTrue(Fixture.Has(text, "tools spark_state,read_document,get_selection,get_diagnostics,open_file,replace_selection,replace_lines,list_files,check,run,stop,get_output,search_docs,read_doc,list_samples,list_sample_files,read_sample_file\n"), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "tools spark_state,read_document,get_selection,get_diagnostics,describe_circuit,set_circuit_value,open_file,replace_selection,replace_lines,list_files,check,run,stop,get_output,search_docs,read_doc,list_samples,list_sample_files,read_sample_file\n"), text)
         var main = Fixture.Main(sln)
         Testing.Assert.IsTrue(Fixture.Has(text, "open Opened " + main + " at line 2.\n"), text)
         Testing.Assert.IsTrue(Fixture.Has(text, "read 1: var g = new Greeter(\"fire\")\n2: print(g.Text())\n"), text)
@@ -191,6 +191,75 @@ class McpTests {
         Testing.Assert.IsFalse(IO.File.Exists(own), "the file of this spark stays")
         Testing.Assert.AreEqual(false, w.Settings.Get("spark", "mcpServer", true))
         Testing.Assert.IsTrue(Fixture.Has(w.statusText.Text, "MCP server stopped."), w.statusText.Text)
+    }
+
+    [Test "any open tab: one outside the solution is found by its title, as it is in the editor; openOnly refuses a file that is no tab; a circuit in words, its selected part, a value changed and undone"]
+    undefined TabsAndCircuits() {
+        McpFixture.Folder("tabs")
+        var w = Fixture.Opened("mcp-tabs", Fixture.Solution("mcp-tabs"))
+        var away = IO.Path.Combine(IO.Path.GetTempPath(), "spark-frame-mcp-away")
+        if (IO.Directory.Exists(away)) { IO.Directory.Delete(away, true) }
+        IO.Directory.CreateDirectory(away)
+        var notes = IO.Path.Combine(away, "notes.txt")
+        IO.File.WriteAllText(notes, "first\n")
+        IO.File.WriteAllText(IO.Path.Combine(away, "secret.txt"), "closed\n")
+        var file = IO.Path.Combine(away, "Lamp.biscuit")
+        IO.File.WriteAllText(file, "{\"elements\":[{\"type\":\"Rail\",\"name\":\"VCC\",\"from\":[0,0],\"to\":[0,-4],\"voltage\":\"5V\"}," +
+            "{\"type\":\"Resistor\",\"name\":\"R1\",\"from\":[0,0],\"to\":[8,0],\"resistance\":\"330\"},{\"type\":\"Led\",\"name\":\"D1\",\"from\":[8,0],\"to\":[8,8]}," +
+            "{\"type\":\"Ground\",\"from\":[8,8],\"to\":[8,12]}]}")
+        Testing.Assert.IsTrue(w.OpenPath(notes))
+        SparkApp.TextEditor text = w.ActiveDocument.Editor!SparkApp.TextEditor
+        text.Code.InsertText("unsaved ")
+        Testing.Assert.IsTrue(w.OpenPath(file))
+        SparkCircuit.CircuitEditor circuit = w.ActiveDocument.Editor!SparkCircuit.CircuitEditor
+        circuit.Schematic.Select(circuit.Schematic.Schematic.Find("R1"))
+        w.Settings.Set("spark", "mcpServer", true)
+        w.Mcp.Apply()
+        Testing.Assert.IsTrue(w.Mcp.IsRunning, w.Mcp.Error)
+        var probe = new McpProbe()
+        string url = w.Mcp.Url
+        string token = w.Mcp.Token
+        string secret = IO.Path.Combine(away, "secret.txt")
+        fire taking probe taking url taking token taking secret {
+            string out = ""
+            try {
+                var transport = new Mcp.HttpTransport(url)
+                transport.Headers.Set("Authorization", "Bearer " + token)
+                var client = new Mcp.Client(transport)
+                client.Initialize("tabs-test")
+                out += "title " + client.CallTool("read_document", "{\"path\":\"notes.txt\",\"openOnly\":true}").Text
+                var ask = new JsonObject()
+                ask.Set("path", secret)
+                ask.Set("openOnly", true)
+                var refused = client.CallTool("read_document", ask)
+                out += "secret " + refused.IsError + " " + refused.Text + "\n"
+                out += "circuit " + client.CallTool("describe_circuit", "{}").Text
+                out += "selection " + client.CallTool("get_selection").Text + "\n"
+                out += "set " + client.CallTool("set_circuit_value", "{\"part\":\"R1\",\"property\":\"resistance\",\"value\":\"1k\"}").Text + "\n"
+                out += "bad " + client.CallTool("set_circuit_value", "{\"part\":\"R1\",\"property\":\"resistance\",\"value\":\"much\"}").Text + "\n"
+                out += "none " + client.CallTool("set_circuit_value", "{\"part\":\"R9\",\"property\":\"resistance\",\"value\":\"1k\"}").Text + "\n"
+                out += "lines " + client.CallTool("replace_lines", "{\"path\":\"notes.txt\",\"firstLine\":1,\"lastLine\":1,\"text\":\"changed\"}").Text + "\n"
+                client.Close()
+            } catch (Exception e) { out += "error " + e.Message }
+            probe.Text = out
+            probe.Done = true
+            sync probe
+        }
+        Testing.Assert.IsTrue(F1.Until(w, func () on probe => { return Done }, 60000), "the client did not end")
+        var t = probe.Text
+        Testing.Assert.IsTrue(Fixture.Has(t, "title 1: unsaved first"), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "secret true ") || Fixture.Has(t, "secret True "), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "is not open in spark. Open are: ") && !Fixture.Has(t, "closed"), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "- Resistor R1 resistance=330; pins a->VCC, b->N1") && Fixture.Has(t, "- GND: D1.b"), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "selectedParts\":\"Resistor R1"), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "set Changed Lamp.biscuit: R1.resistance = 1k."), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "bad 'much' is no value for resistance"), t)
+        Testing.Assert.IsTrue(Fixture.Has(t, "none There is no part 'R9'. The parts: VCC, R1, D1."), t)
+        Testing.Assert.AreEqual("1k", circuit.Schematic.Schematic.Find("R1").Get("resistance"))
+        circuit.Undo()
+        Testing.Assert.AreEqual("330", circuit.Schematic.Schematic.Find("R1").Get("resistance"))
+        Testing.Assert.AreEqual("changed\n", text.Code.Text)
+        w.Mcp.Stop()
     }
 
     [Test "a second server: with a port of its own spark-mcp.json names the one started last; on a port that is taken it does not start (the status bar says why, the files stay those of the first); the setting starts it with the window; the files of a spark that ended are removed"]

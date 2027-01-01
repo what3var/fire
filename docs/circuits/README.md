@@ -777,6 +777,9 @@ print(s.ToText())                      // the schematic as the text of a .biscui
 - `s.Move(e, x1, y1, x2, y2)`, `s.Set(e, key, value)`, `s.Rename(e, name)`, `s.Remove(e)`, `s.Clear()`, `s.Find(name)`, `s.PartOf(name)`; an element tells `PinCount`,
   `PinX(i)`/`PinY(i)`, `PinVoltage(i)`, its `Part` and an `Error` when its part could not be made (an unknown model).
 
+`schematic.Netlist()` gives the circuit in words: each part with its values and the node every pin is on, the nodes with the pins that meet there, and what is wrong (a pin connected
+to nothing, no ground). `Netlist(true)` adds the voltage of each node, once the circuit has run. Values that are as usual are left out.
+
 ### The file and the generated class
 
 A `.biscuit` file is that text: JSON with the elements (`type`, `name`, `from`, `to` and the properties that differ from the defaults), optionally `class`, `namespace`,

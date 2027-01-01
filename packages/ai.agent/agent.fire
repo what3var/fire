@@ -269,11 +269,12 @@ namespace AI {
             return answer.Trim()
         }
 
-        // Starts the answer to `text` (a question of the user); Update gives it while it comes.
-        public undefined Start(string text) {
+        // Starts the answer to `text` (a question of the user); Update gives it while it comes. `context`: what the model is told with the question and the history
+        // does not show (what the program has open now) - unlike the Instructions it can change with every question without the prompt being read again.
+        public undefined Start(string text, string context = "") {
             if (this.running) { this.Cancel() }
             this.questionTurn = this.turns.Count
-            this.turns.Add("<|im_start|>user\n" + text + "<|im_end|>\n")
+            this.turns.Add("<|im_start|>user\n" + (context == "" ? "" : context + "\n\n") + text + "<|im_end|>\n")
             this.roles.Add("user")
             this.texts.Add(text)
             this.raw = ""

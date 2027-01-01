@@ -149,6 +149,37 @@ class AssistantTests {
         AssistantFixture.Done()
     }
 
+    [Test "the folder: with spark the assistant begins in spark's folder for projects, goes to the solution when one is opened, and is told with a question which tabs are open"]
+    undefined FollowsSpark() {
+        var trace = AssistantFixture.Prepare("folder")
+        var root = IO.Path.Combine(Environment.Get("FIRE_MCP_FOLDER"), "home-spark")
+        SparkApp.TemplateDialog.RootOverride = root
+        var sln = Fixture.Solution("assistant-folder")
+        var w = SparkShots.Make("assistant-folder")
+        w.Begin(new string[0])
+        var me = "" + Process.CurrentId
+        w.Assistant.SetOn(true)
+        int pid = w.Assistant.ProcessId
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "spark " + me), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "folder " + root, 30000), AssistantFixture.Trace(trace))
+        Testing.Assert.IsTrue(w.Explorer.Open(sln))
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "folder " + IO.Path.GetDirectoryName(sln), 60000), AssistantFixture.Trace(trace))
+        var away = IO.Path.Combine(Environment.Get("FIRE_MCP_FOLDER"), "Away.biscuit")
+        IO.File.WriteAllText(away, "{}")
+        Testing.Assert.IsTrue(w.OpenPath(away))
+        w.Assistant.Poke()
+        Testing.Assert.IsTrue(AssistantFixture.WaitFor(w, trace, "context ", 60000), AssistantFixture.Trace(trace))
+        var text = AssistantFixture.Trace(trace)
+        Testing.Assert.IsTrue(Fixture.Has(text, "context [You work in the folder " + IO.Path.GetDirectoryName(sln)), text)
+        Testing.Assert.IsTrue(Fixture.Has(text, "The active tab: " + away + " (a circuit: describe_circuit reads it)"), text)
+        // (closed: it stays there)
+        w.Explorer.Close()
+        w.Assistant.SetOn(false)
+        Testing.Assert.IsTrue(AssistantFixture.Ended(w, pid), "the assistant still runs")
+        SparkApp.TemplateDialog.RootOverride = undefined
+        AssistantFixture.Done()
+    }
+
     [Test "a poke right away is not lost: Ctrl+^ while the assistant has only just been started (not connected yet) waits until it has its session with this spark and then reaches it; a poke the moment it has connected reaches it too (it listens to spark's events before it registers the spark); closing right after: it hears closing"]
     undefined EarlyPoke() {
         var trace = AssistantFixture.Prepare("early")
