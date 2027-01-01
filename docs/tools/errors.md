@@ -657,6 +657,7 @@ Which mode decides (`--types`, the project setting `typeChecking`, `#lax` / `#st
 | `TC072` | '…' is an 'int' of … bits and ends at …, a length is an 'int[…]' in this program - write 'int[…] …': the counter of a `for` over an array in a program with `#arraywidth`; behind its last number `i++` throws an `OverflowException`. A warning in both modes |
 | `TC073` | 'trust …': '…' is undefined here - it was given no value, or a test says so: 'trust' of it always throws: a local variable or a parameter that was last given `undefined`, never got a value, or stands where `x == undefined` is true. Only where it is certain; `trust` of something that may be undefined stays silent. An error in both modes ([SPEC 8.10b](../spec/SPEC.md)) |
 | `TC074` | The private field '…' of '…' has the name of a private field of its base class '…': these are two fields, which is easily confused - give it another name. Each class uses its own ([classes](../language/08-classes.md)). A warning in both modes |
+| `TC075` | 'map!…': …: a mapping that cannot be made (always an error): a field of the target has more than one source, none at all, a type that does not fit, is `readonly` without a constructor that takes it; the type of the value is not known; no constructor can be used. See [Mapping objects](../language/13-ownership.md#mapping-objects-mapt) |
 
 `…` stands for a part of the message that varies (a name, a number).
 

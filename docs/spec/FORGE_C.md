@@ -147,6 +147,7 @@ Zum Suchen eines Fehlers lassen sich die Herleitungen abschalten: `FIRE_NO_DERIV
 | `units.c`, `unitv.c` | Einheiten: Definition und Rechnung |
 | `ast.h`, `ast.c`, `parser.c`, `typeref.c` | Baum und seine Textausgabe, Parser, geschriebene Typen |
 | `resolver.c` | Namen, Bezüge, statische Initialisierer (`E4073`, `E4078`, `E4079`) |
+| `mapping.c` | `map!T x`: findet die Quelle jedes Zielfelds (TC075) und schreibt je Typpaar eine fire-Methode; das Frontend läuft danach ein zweites Mal (nur in Programmen mit `map!`) |
 | `typechecker.c`, `typechecker1.c` ... `typechecker4.c` | Typprüfung: Typen, Zuweisbarkeit, Mitglieder, Überladungen (1), Ausdrücke, Aufrufe, Fluss, `take` (2 bis 4) |
 | `setterclaims.c` | die Wege durch einen Setter: ob er den Besitz eines neuen Werts auf jedem Weg nimmt (`TC018`) |
 | `driverwarn.c` | `E6004`: ein Package mit Gerätetreibern importiert, keiner angemeldet |

@@ -1,0 +1,45 @@
+// map!T x: an object of another class, field by field; [Map Name] in both directions, with { ... }, a circle (a child knows its parent)
+class Address { public string City; public int Zip; destruct() { print("~Address " + this.City) } }
+class Person {
+    public string First; public string Last; [Map Years] public int Age; public Address Home; public Person Parent; public List<Person> Kids = new List<Person>()
+    public int Marks[]; public defined Address Work = new Address(); public Address Boss; public string Extra
+    string secret = "s"
+}
+class AddressDto { public string City; public float Zip; destruct() { print("~AddressDto " + this.City) } }
+class PersonDto {
+    public string FullName = ""; public int Years; public AddressDto Home; public PersonDto Parent; public List<PersonDto> Kids; public int Marks[]
+    public defined AddressDto Work = new AddressDto(); public Address Boss; [Map First] public string Name { get; set; }
+    public string Nick = "none"
+}
+class Small { public string First; public int Age }
+{
+    List<PersonDto> keep
+    {
+        var boss = new Address(); boss.City = "Boss"
+        var p = new Person(); p.First = "Max"; p.Last = "M"; p.Age = 30; p.Home = new Address(); p.Home.City = "Bochum"; p.Home.Zip = 44; p.Marks = [1, 2]; p.Work.City = "W"; p.Boss = boss
+        var k = new Person(); k.First = "Kid"; k.Parent = p; k.Age = 3; p.Kids.Add(k)
+        var s = map!Small p
+        print(s.First + s.Age)
+        print("lit " + $"{(map!Small k with { .Age = 99 }).Age}")
+        PersonDto d = map!PersonDto p with { .FullName = p.First + " " + p.Last }
+        print(d.FullName)
+    }
+    print("end")
+}
+// both directions: the attribute stands at one of the two fields
+class Left { [Map Second] [Map "Third"] public int First; [Map Boss, Chef] public string Head }
+class Middle { public int Second; public string Chef }
+class Right { [Map Head] public string Lead; public int Third }
+{
+    var l = new Left(); l.First = 5; l.Head = "h"
+    var m = map!Middle l
+    print(m.Second + m.Chef)
+    var back = map!Left m
+    print(back.First + back.Head)
+    var r = map!Right l
+    print(r.Third + r.Lead)
+    print((map!Left r).First)
+}
+// an attribute before an auto-property belongs to the property
+class Auto { [Map First] public int Value { get; set; } = 3 }
+print((map!Auto new Left()).Value)

@@ -835,6 +835,78 @@ print(raw[2])                            // 44
 The target is a `List`, a `Dictionary` or an array (a buffer: `byte[]`, `word[]`; a width: `int[8][]`), with its type arguments. `!` and `$` touch
 `copy`/`flat` with no space: `copy !x` is the copy of the negated `x`, `copy ! x` is the error `E3178`.
 
+The elements keep their class: a `List<Dog>` becomes no `List<Cat>` this way (`TC050`). A new object of another class is a [mapping](#mapping-objects-mapt).
+
+## Mapping objects: `map!T`
+
+`copy x` keeps the class of `x`. `map!T x` makes a **new object of another class** from the fields of `x` - the data of a database row for a page, a
+model for a file:
+
+```fire
+class Address { public string City = ""; public int Zip }
+class Person {
+    public string First = ""
+    public string Last = ""
+    [Map Years] public int Age
+    public Address Home
+    public List<Person> Kids = new List<Person>()
+}
+class AddressDto { public string City; public int Zip }
+class PersonDto {
+    public string FullName = ""
+    public int Years
+    public AddressDto Home
+    public List<PersonDto> Kids
+}
+var p = new Person()
+p.First = "Ada"
+p.Last = "Lovelace"
+p.Age = 36
+p.Home = new Address()
+p.Home.City = "London"
+PersonDto d = map!PersonDto p with { .FullName = p.First + " " + p.Last }
+print(d.FullName + ", " + d.Years + ", " + d.Home.City)      // Ada Lovelace, 36, London
+```
+
+**Every public field and every settable public property of the target needs a source**, otherwise the `map!` is an error (`TC075`) - never a field that
+silently stays empty. Here `with` gives the `FullName`. The `Kids` are mapped as well, and nobody sets theirs: without the initial value `""` in `PersonDto`
+the compiler would ask where the `FullName` of a kid comes from.
+
+- **By name.** A field takes the value of the public field or readable property of the same name; inherited ones count, private ones never do. What the
+  source has beyond that is left out.
+- **`[Map Other]`** before a field or a property gives it another name for mappings. It works in both directions - at the source or at the target, and for
+  `map!Person dto` as well as for `map!PersonDto person` - and there may be several: `[Map Years, AgeInYears]`.
+- **One source.** When a field of the target could take its value from more than one field, because of the names and the `[Map ...]` of both sides, it is
+  the error `TC075`. Its own name has no priority. Take one of the names away or set the field yourself:
+- **`with { .Field = value }`** sets fields of the new object; these need no source. A field with an initial value (`public string Note = "-"`) keeps that
+  value when it has no source.
+- **The types fit as in an assignment**: an `int` goes into a `float`, a length in `m` into one in `cm`; a `string` from an `int` is an error - set it with
+  `with`. An `any` is an error as well: the types must be known. A field that is `defined` needs a source that is `defined`.
+- **Objects inside** of another class are mapped in turn, and so are the elements of a `List`, a `Dictionary` and an array; `undefined` stays `undefined`.
+  Objects of the same class are treated as in a `copy`: what belongs to the source is copied, a reference to an object of someone else stays a reference.
+- **The constructor**: the one without parameters. If there is none, or if the class has `readonly` fields, the one whose parameters all find a source by
+  their names (`name` takes `Name`). A `frozen` object is made as a whole.
+- **Circles** are fine: in a child that knows its parent, `child.Parent` of the result is the new parent. Only through objects that are made as a whole
+  (a `frozen` one, or one whose constructor takes the field) there is no way - an exception says so.
+
+A whole list needs no loop, and without a type the mapping takes it from the variable, field, parameter or return value it goes to:
+
+```fire
+class Row { public int Id; public string Title = "" }
+class Entry { public int Id; [Map Title] public string Text; public string Note = "-" }
+List<Row> rows = new List<Row>()
+rows.Add(new Row())
+rows[0].Id = 7
+rows[0].Title = "first"
+List<Entry> entries = map! rows
+print(entries[0].Id + " " + entries[0].Text + " " + entries[0].Note)      // 7 first -
+var back = map!Row entries[0]                                             // `[Map Title]` works this way, too
+print(back.Title)                                                         // first
+```
+
+The new object is a new value like the one of `new`: it belongs where it goes. A mapping costs what the same assignments written by hand would - the compiler writes
+them, nothing is looked up at run time. `map` is a word only directly before the `!`; a variable or a method may be called `map`.
+
 ## Destructors
 
 `destruct()` runs once, when the object is destroyed - before the objects it owns are destroyed. For a derived class, the destructor of the derived

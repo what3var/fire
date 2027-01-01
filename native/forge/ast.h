@@ -10,7 +10,7 @@ typedef struct FcStmt FcStmt;
 typedef struct FcBlockStmt FcBlockStmt;
 
 /* ---- enums of the tree (the dump prints the names without their prefix) ---- */
-typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP_TryDelete, UOP__NONE } FcUnaryOp;
+typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP_TryDelete, UOP_Map, UOP__NONE } FcUnaryOp;
 typedef enum FcBinaryOp { BOP_Add, BOP_Sub, BOP_Mul, BOP_Div, BOP_Mod, BOP_Eq, BOP_NotEq, BOP_Lt, BOP_LtEq, BOP_Gt, BOP_GtEq, BOP_And, BOP_Or, BOP_BitAnd, BOP_BitOr,
     BOP_BitXor, BOP_ShiftLeft, BOP_ShiftRight, BOP_Power, BOP_ShiftRightLogical, BOP_Coalesce, BOP__NONE } FcBinaryOp;
 /* the access of a member (SPEC 5.1 "Access"): a field, a property or a method without a modifier is private, a constructor without one public;
@@ -83,7 +83,8 @@ typedef struct { FcExpr h; FcList* parts; } FcInterpolatedStringExpr;
 typedef struct { FcExpr h; FcExpr* value; } FcThrowExpr;
 /* typedCopy: `copy!T x`, `flat!T x`, `copy! x` (docs/spec/TYPING.md 4.9) - copyType the T written (NULL: `copy! x`, the type checker takes it from the target and
  * puts it here); copyCut: `copy$T x` (the elements are cut like `x$T`, not checked like `x!T`) */
-typedef struct { FcExpr h; FcUnaryOp op; FcExpr* operand; bool typedCopy; bool copyCut; FcTypeRef* copyType; } FcUnaryExpr;
+/* UOP_Map: `map!T x`, `map! x` (mapping.c) - a typedCopy too; mapKey: where it stands in the program (source:line:column) */
+typedef struct { FcExpr h; FcUnaryOp op; FcExpr* operand; bool typedCopy; bool copyCut; FcTypeRef* copyType; const char* mapKey; } FcUnaryExpr;
 /* checked: the operation of `x += y`, `-=`, `*=`, `/=`, `^=` - a whole number that does not fit throws (SPEC 1.1; not in `x$ += y`, which cuts) */
 /* caseTest: the `==` (or `!=`) of a case of a switch with its value - a case of another kind never matches (it is no undefined, OP_EqCase) */
 typedef struct { FcExpr h; FcBinaryOp op; FcExpr* left; FcExpr* right; bool floatPower; bool caseTest; bool checked; } FcBinaryExpr;
@@ -111,7 +112,12 @@ static inline FcBinaryExpr* fcCompoundOf(const FcAssignExpr* a) {
     return v->kind == EK_BinaryExpr && ((FcBinaryExpr*)v)->left == a->target ? (FcBinaryExpr*)v : NULL;
 }
 typedef struct FcWithSet { int line; const char* name; FcExpr* value; } FcWithSet;
-typedef struct { FcExpr h; FcExpr* source; FcUnaryOp copy; FcList* sets; } FcWithExpr;   /* copy: UOP__NONE for null */
+typedef struct { FcExpr h; FcExpr* source; FcUnaryOp copy; FcList* sets; } FcWithExpr;   /* copy: UOP__NONE for null; UOP_Map: the new object of a `map!T x` (nothing is copied) */
+/* `map!T x`: what the first run of the front end found for the second (mapping.c) - by FcUnaryExpr.mapKey: the method to call and the names of its `with { ... }`
+ * that are arguments of it (they go to the constructor), or that it is a plain `copy x`; the generated class of a source with a line of the program for each of its own */
+typedef struct FcMapSite { bool copies, defined; const char* className; const char* method; FcList* toConstructor; struct FcMapClass* cls; struct FcMapPair* pair; } FcMapSite;
+typedef struct FcMapSource { int source; const char* text; FcList* lines; } FcMapSource;
+typedef struct FcMaps { bool again; struct FcDict* sites; FcList* classes; FcList* sources; FcList* processed; FcList* modules; int processedCount, moduleCount, diagCount, declaredCount; } FcMaps;
 typedef struct { FcExpr h; FcExpr* target; bool isIncrement; bool isPrefix; bool cut; int cutTo; } FcIncDecExpr;   /* cut: `x$++`; cutTo: the width it cuts to (the type checker; fire_stepCut: 1 byte, 2..4 int[8], int[16], int[32], 5 word, 6 char) */
 
 /* ---- statements ---- */

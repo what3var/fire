@@ -246,6 +246,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC021` | a compound assignment of an `int[64]` value cut into a narrower program `int` (`#intwidth 32`) |
 | `TC022` | a value that may be `undefined` goes where `defined` is declared |
 | `TC074` | a private field has the name of a private field of a base class: these are two fields (always a warning; see [Classes](08-classes.md)) |
+| `TC075` | `map!T x`: a field of the target has no source or more than one, or its type does not fit (an error; see [Ownership](13-ownership.md#mapping-objects-mapt)) |
 | `TC023` / `TC024` | a lambda or a `fire` block copies a local without `taking`/`handover` / `take` into such a copy (see [Lambdas](12-lambdas.md#captured-values)) |
 | `TC025` | `x??.name` where the type proves the member is never there (an error) |
 | `TC026` / `TC027` / `TC028` | a write to a field of a frozen object or an element of a frozen array / a field or an element that can change / `x with { }` on a class without `copy`/`flat` (errors) |

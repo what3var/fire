@@ -1,0 +1,17 @@
+#import "Base"
+class View { [Map Name] public string Title; public int Age; public string Note = "-" }
+var p = new Person()
+p.Name = "Max"
+p.Age = 40
+var k = new Person()
+k.Name = "Kid"
+k.Age = 4
+k.Parent = p
+p.Kids.Add(k)
+var d = People.Load(p)
+print(d.Name + d.Kids[0].Name + (d.Kids[0].Parent == d))
+print(People.Older(k, 3).Age)
+List<View> v = map! d.Kids
+print(v[0].Title + v[0].Age + v[0].Note)
+var mine = map!PersonDto k
+print(mine.Parent.Kids[0] == mine)

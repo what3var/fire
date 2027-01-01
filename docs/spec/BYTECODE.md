@@ -593,6 +593,7 @@ Die Datei trägt zwei Nummern:
 | 24 | `StaticAddresses` | `AddressOfStatic`: ein statisches Feld als `ref`-Argument (SPEC 5.4.2) |
 | 25 | `PluginResources` | `__ResourceCall` 7: `Resource.Find` im Code eines Plugins sucht zuerst in dessen Dateien |
 | 26 | `FrozenArrays` | `frozen int a[]`: das Bit `0x80` im Element von `TypeArray` (und überall, wo ein solcher Code steht), `~` vor den Klammern im Text eines Typarguments (`int~[]`, `int~![]`), `frozen int[]` in `is of` und Casts, `__EnvCall` 18 (friert ein neues Array ein) |
+| 27 | `Mappings` | `map!T x`: `__EnvCall` 19 (die Nummer eines lebenden Objekts) für Objektgraphen mit einem Kreis; nur in Programmen, die so etwas abbilden |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

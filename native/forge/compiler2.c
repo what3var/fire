@@ -1839,7 +1839,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
     FcCtx* c = CC_;
     int i;
     FcUnaryExpr* copy = FC_NEW(c, FcUnaryExpr, .h = { EK_UnaryExpr, with->h.line }, .op = with->copy == UOP__NONE ? UOP_DeepCopy : with->copy, .operand = with->source);
-    CompileExpr(cm, (FcExpr*)copy);
+    CompileExpr(cm, with->copy == UOP_Map ? with->source : (FcExpr*)copy);
     if (with->copy == UOP__NONE) { E_op(cm, OP_FrozenCheck); E_u8(cm, 1); }
     for (i = 0; i < with->sets->count; i++) {
         FcWithSet* set = (FcWithSet*)with->sets->items[i];
@@ -2408,6 +2408,11 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
     if (u->op == UOP_TryDelete) { CompileExpr(cm, u->operand); E_op(cm, OP_TryDelete); return; }
+    if (u->op == UOP_Map) {   /* (what the first run of the front end has: nobody runs it - mapping.c) */
+        if (cm->sh->c->maps && ((FcMaps*)cm->sh->c->maps)->again) fcCompNotSupported(cm, "The types of this 'map!' are not known here.");
+        CompileExpr(cm, u->operand);
+        return;
+    }
     if ((u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) && u->typedCopy) { CompileTypedCopy(cm, u); return; }
     if (u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) {
         CompileExpr(cm, u->operand);

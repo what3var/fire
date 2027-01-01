@@ -33,11 +33,11 @@ static const char* const svKeywords[] = {
 };
 static const char* const svTypeKeywords[] = { "bool", "int", "float", "char", "string", "byte", "word", "any" };
 /* The contextual words (docs/language/01-basics.md "Keywords"): names everywhere, words only where they mean something - offered only there (svFitsContext) */
-static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where", "delete", "frozen" };
+static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where", "delete", "frozen", "map" };
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
  * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
- * or method (`>` or `)`), `delete` at the start of a statement and after `try` and `catch`, `frozen` where a type or a declaration may begin. */
+ * or method (`>` or `)`), `delete` at the start of a statement and after `try` and `catch`, `frozen` where a type or a declaration may begin, `map` where a value may (`map!T x`). */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
     const char* before = NULL;
@@ -46,6 +46,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
     while (p >= 0 && svIsSpaceTab(s[p])) p--;
     if (streq0(kw, "delete") && (p < 0 || s[p] == '\n' || s[p] == '\r' || s[p] == '{' || s[p] == '}' || s[p] == ';' || s[p] == ')')) return true;
     if (streq0(kw, "frozen") && (p < 0 || strchr("\n\r{};(,<!$", s[p] < 128 ? (int)s[p] : 'a') != NULL)) return true;
+    if (streq0(kw, "map") && p >= 0 && s[p] < 128 && strchr("=(,:?[", (int)s[p]) != NULL) return true;
     if (p < 0 || s[p] == '\n' || s[p] == '\r') return false;
     if (streq0(kw, "where")) return s[p] == '>' || s[p] == ')';
     if (!svIsWord(s[p])) return streq0(kw, "is") && (s[p] == ')' || s[p] == ']' || s[p] == '"' || s[p] == '\'');
@@ -63,6 +64,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
     }
     else if (streq0(kw, "frozen")) r = streq0(before, "of") || streq0(before, "public") || streq0(before, "private") || streq0(before, "protected") || streq0(before, "static") || streq0(before, "readonly");
     else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else") || streq0(before, "catch");
+    else if (streq0(kw, "map")) r = streq0(before, "return") || streq0(before, "in");
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");
     return r;

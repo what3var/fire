@@ -943,8 +943,11 @@ static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse u
 }
 
 static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
-    const FcST* source = Infer(t, with->source);
+    const FcST* source;
     int i;
+    if (with->copy == UOP_Map) t->mapWith = with;
+    source = Infer(t, with->source);
+    t->mapWith = NULL;
     if (with->copy == UOP__NONE && source->kind == STK_Class && source->cls) {
         FcList* chain = Chain(t, source);
         if (chain->count > 0 && !((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen)
@@ -2050,7 +2053,17 @@ static const char* StaticClassRef(FcTC* t, FcExpr* target) {
         const char* full = fcFmt(TC_, "%.*s.%s", (int)(dot - t->cls->name), t->cls->name, dotted ? dotted : name);
         if (fcDictHas(t->classes, full)) return full;
     }
-    return fcDictHas(t->classes, name) ? name : NULL;
+    if (fcDictHas(t->classes, name)) return name;
+    /* (a class of an imported library by its short name, as the resolver finds it: InNamespacesFrom) */
+    if (TC_->sourceImportNamespaces && t->source >= 0 && t->source < TC_->sourceImportNamespaces->count && TC_->sourceImportNamespaces->items[t->source]) {
+        const FcList* imported = (const FcList*)TC_->sourceImportNamespaces->items[t->source];
+        int i;
+        for (i = 0; i < imported->count; i++) {
+            const char* full = fcFmt(TC_, "%s.%s", (const char*)imported->items[i], dotted ? dotted : name);
+            if (fcDictHas(t->classes, full)) return full;
+        }
+    }
+    return NULL;
 }
 /* the lambda called is written in place or in a variable that holds it since (FlowOf): what it returns was checked where it is written */
 static bool CalleeProven(FcTC* t, const FcCallExpr* c) {
@@ -3732,4 +3745,5 @@ static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line) {
     for (i = 0; i < baseArgs->count; i++) Infer(t, (FcExpr*)baseArgs->items[i]);
 }
 
+#include "mapping.c"
 #include "typechecker4.c"

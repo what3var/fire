@@ -1,0 +1,33 @@
+// map!T x: who owns what it makes; generic classes, namespaces, units, lambdas
+namespace Db { enum Kind { A, B }
+    class Row { public string Name; public Kind K; public float:m Len; public int[8] Small; public Db.Row Link; public any Free; public int lambda<int> Fn } }
+namespace Web { class Row { public string Name; public Db.Kind K; public float:cm Len; public int Small; public Db.Row Link; public any Free; public int lambda<int> Fn } }
+class Page<T> { public int No; public List<T> Items = new List<T>(); public Box<T> First }
+class Box<T> { public T V }
+class In { public string S; destruct() { print("~In " + this.S) } }
+class Out { public string S; destruct() { print("~Out " + this.S) } }
+class TakeIt { public Out Kept; construct(Out kept) { this.Kept = try take kept } }
+class Has { public In Kept }
+class Svc { Out cache; public Out Get(In i) { this.cache = map!Out i; return this.cache }
+    public static List<Out> All(List<In> l) { return map! l } }
+{
+    var r = new Db.Row(); r.Name = "r"; r.K = Db.Kind.B; r.Len = 2m; r.Small = 7; r.Link = r; r.Free = 5; r.Fn = (int x) => x + 1
+    var w = map!Web.Row r
+    print(w.Name + (w.K == Db.Kind.B) + w.Len + w.Small + (w.Link == r) + w.Free + w.Fn(1))
+    var p = new Page<In>(); p.No = 1; var i = new In(); i.S = "i"; p.Items.Add(i); p.First = new Box<In>(); p.First.V = i
+    var q = map!Page<Out> p
+    print(q.Items[0].S + q.First.V.S)
+    var h = new Has(); h.Kept = new In(); h.Kept.S = "h"
+    var t = map!TakeIt h
+    print(t.Kept.S + (t.Kept is from t))
+    var svc = new Svc()
+    print(svc.Get(i).S)
+    print(Svc.All(p.Items)[0].S)
+    print("stmt done")
+    Out lambda<In> f = (In x) => map!Out x
+    print(f(i).S)
+    any a = map!Out i
+    print(a.S)
+    foreach (o in map!List<Out> p.Items) { print("loop " + o.S) }
+}
+print("end")

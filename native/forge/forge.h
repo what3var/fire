@@ -98,6 +98,7 @@ struct FcCtx {
     /* told of every file and folder that is read or looked for, before it is (`forge serve`: a remembered analysis holds while they are as they were;
      * fcSeen); NULL: nobody asks */
     void (*fileSeen)(struct FcCtx* c, const char* path);
+    void* maps;              /* (mapping.c FcMaps) the `map!T x` of the program; NULL: none asked for */
     FcList* filesSeen;       /* (the list of `fileSeen`) */
     const void* modelRoot;   /* (model/modelconverter.c) the JSON of the model being converted: where a wrong value stands */
     void* modelResources;    /* (model/command.c) the model files of the model resources converted so far */

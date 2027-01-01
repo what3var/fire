@@ -590,6 +590,8 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     intWidth = intOverride ? intOverride : plan->settings->intWidth != FC_NULL_INT ? plan->settings->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t ? t->intWidth : 64;
     c->wideElems = intWidth < 64;
+    fcMapBegin(c, processed, sourceModules);
+mapAgain:
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`) */
     /* CheckLibraryHasNoEntryPoint */
@@ -621,6 +623,7 @@ static FcLinked* pjLink(FcCtx* c, const PjLinkIn* in, FcNatives** registry) {
         if (mode != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);
     }
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    if (fcMapAgain(c)) goto mapAgain;   /* (`map!T x`: mapping.c) */
     fcCheckLinks(c, resolved, &L->store);
     /* (a program: E6004; the sources of the command line - no project - name no file, as the warnings of the type checker) */
     if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved, plan->files == 0);

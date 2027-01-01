@@ -12,7 +12,7 @@ namespace UI.Code {
             var words = ["var", "func", "class", "construct", "destruct", "return", "if", "else", "while", "do", "for", "foreach", "in", "on", "new", "base", "this",
                 "try", "catch", "finally", "throw", "extern", "unsafe", "interface", "readonly", "override", "static", "public", "private", "protected", "namespace",
                 "enum", "with", "extends", "switch", "case", "default", "break", "continue", "fire", "taking", "handover", "operator", "sync", "flat", "copy", "take",
-                "replace", "leave", "terminate", "actor", "process", "and", "or", "is", "of", "from", "under", "alive", "temporary", "local", "where", "frozen", "get", "set", "delete", "probe", "silence",
+                "replace", "leave", "terminate", "actor", "process", "and", "or", "is", "of", "from", "under", "alive", "temporary", "local", "where", "frozen", "map", "get", "set", "delete", "probe", "silence",
                 "trust", "inline", "global", "changed", "changing", "coerce"]
             foreach (w in words) { this.keywords.Add(w) }
             var typeWords = ["bool", "int", "float", "char", "string", "byte", "word", "any", "lambda", "defined", "void"]
@@ -124,12 +124,13 @@ namespace UI.Code {
             }
             if (name == "where") { return nextIsWord && (before == 62 || before == 41) }
             if (name == "frozen") { return nextIsWord }
+            if (name == "map") { return end + 1 < line.Length && line.CharAt(end).ToInt() == 33 && line.CharAt(end + 1).ToInt() != 61 }      // (`map!T x`)
             var word = UI.Code.FireLexer.WordBefore(line, start)
             if (name == "from") { return word == "is" || word == "coerce" }
             return word == "is"
         }
 
-        static bool IsContextWord(string name) { return name == "is" || name == "of" || name == "from" || name == "under" || name == "alive" || name == "temporary" || name == "local" || name == "where" || name == "frozen" }
+        static bool IsContextWord(string name) { return name == "is" || name == "of" || name == "from" || name == "under" || name == "alive" || name == "temporary" || name == "local" || name == "where" || name == "frozen" || name == "map" }
 
         // ---- the names of classes, interfaces and enums ----
         // The lexer knows no declarations; it takes a name for one where only a type can stand: behind `class`, `frozen`, `interface`, `enum`, `new`, `is of`, in the bases

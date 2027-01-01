@@ -1,0 +1,6 @@
+class Person { public string Name; public int Age; public Person Parent; public List<Person> Kids = new List<Person>() }
+class PersonDto { public string Name; public int Age; public PersonDto Parent; public List<PersonDto> Kids }
+class People {
+    public static PersonDto Load(Person p) { return map!PersonDto p }
+    public static PersonDto Older(Person p, int by) { return map!PersonDto p with { .Age = p.Age + by } }
+}

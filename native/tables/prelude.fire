@@ -1921,6 +1921,22 @@ class __CopyFrozen : __CopyTo {
     }
 }
 
+// the objects a `map!T x` has made already, by the objects they were made from: a graph with a circle (a child knows its parent) stays one
+class __MapMemo {
+    defined Dictionary<any, any> made = new Dictionary<any, any>()
+    public any Get(any s) {
+        any at = __EnvCall(19, s)
+        if (this.made.ContainsKey(at)) {
+            any d = this.made[at]
+            if (d == undefined) { throw new Exception("A mapping goes in a circle through an object that is made as a whole (a frozen one, or one whose constructor takes its fields).") }
+            return d
+        }
+        this.made[at] = undefined
+        return undefined
+    }
+    public undefined Put(any s, any d) { this.made[__EnvCall(19, s)] = d }
+}
+
 // `Dictionary<K, V>`: a new dictionary of the converted keys and values
 class __CopyDict<K, V> : __CopyContainer<K> {
     any value

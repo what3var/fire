@@ -2484,6 +2484,7 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix);
 static const FcST* IndexKeyType(FcTC* t, const FcST* target, FcExpr* index, const char* accessor, int argc);
 static const FcST* InferCall(FcTC* t, FcCallExpr* c);
 static const FcST* InferNew(FcTC* t, FcNewExpr* n);
+static const FcST* InferMap(FcTC* t, FcUnaryExpr* u, const FcST* operand);
 static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* access);
 static const FcST* InferWith(FcTC* t, FcWithExpr* with);
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use);
@@ -3052,6 +3053,31 @@ static const char* CopyTargetProblem(FcTC* t, const FcST* s, bool cut, bool top)
     return NULL;
 }
 /* the value a typed copy copies: the same kind of container (or a value whose type is not known - the run time checks it) */
+/* an element that is an object of a class which is none of the target's: no element of the copy (the run time would refuse the first one); NULL: none */
+static const FcST* CopyForeignElement(FcTC* t, const FcST* source, const FcST* target, const FcST** want) {
+    const FcST* e = NULL;
+    const FcST* w = NULL;
+    int i;
+    if (target->kind == STK_Class && source->kind == STK_Class && streq0(target->cls, "Dictionary")) {
+        if (source->args == NULL || target->args == NULL || source->args->count != 2 || target->args->count != 2 || !streq0(source->cls, target->cls)) return NULL;
+        for (i = 0; i < 2 && e == NULL; i++) {
+            const FcST* a = (const FcST*)source->args->items[i];
+            const FcST* b = (const FcST*)target->args->items[i];
+            if (IsCopyContainer(b)) { const FcST* in = CopyForeignElement(t, a, b, want); if (in != NULL) return in; }
+            else if (a->kind == STK_Class && b->kind == STK_Class) { e = a; w = b; if (DerivesFrom(t, e->cls, w->cls) || DerivesFrom(t, w->cls, e->cls) || IsInterface(t, e->cls) || IsInterface(t, w->cls)) e = NULL; }
+        }
+        if (e != NULL) *want = w;
+        return e;
+    }
+    e = source->kind == STK_Array ? source->element : source->kind == STK_Class && source->args != NULL && source->args->count == 1 ? (const FcST*)source->args->items[0] : NULL;
+    w = target->kind == STK_Array ? target->element : target->args != NULL && target->args->count == 1 ? (const FcST*)target->args->items[0] : NULL;
+    if (e == NULL || w == NULL) return NULL;
+    if (IsCopyContainer(w)) return IsCopyContainer(e) ? CopyForeignElement(t, e, w, want) : NULL;
+    if (e->kind != STK_Class || w->kind != STK_Class || e->cls == NULL || w->cls == NULL || e->typeParam != NULL || w->typeParam != NULL) return NULL;
+    if (DerivesFrom(t, e->cls, w->cls) || DerivesFrom(t, w->cls, e->cls) || IsInterface(t, e->cls) || IsInterface(t, w->cls)) return NULL;
+    *want = w;
+    return e;
+}
 static bool CopySourceFits(FcTC* t, const FcST* source, const FcST* target) {
     if (stIsDynamic(source) || source->kind == STK_Object || source->kind == STK_Undefined) return true;
     if (target->kind == STK_Array && source->kind == STK_Class && source->cls != NULL) return streq0(source->cls, "List") || DerivesFrom(t, source->cls, "List");
@@ -3089,6 +3115,13 @@ static const FcST* InferTypedCopy(FcTC* t, FcUnaryExpr* u, const FcST* operand) 
     if (!CopySourceFits(t, operand, target))
         ReportError(t, TC_TypedCopyCode, TF(t, "A typed copy to '%s' copies %s, not a value of type '%s'", S_(t, target),
             target->kind == STK_Array ? "an array, a buffer or a List" : streq0(target->cls, "List") ? "a List" : "a Dictionary", S_(t, operand)), u->h.line);
+    else {
+        const FcST* want = NULL;
+        const FcST* element = CopyForeignElement(t, operand, target, &want);
+        if (element != NULL)
+            ReportError(t, TC_TypedCopyCode, TF(t, "A typed copy to '%s' copies its elements, and a '%s' is no '%s' - a new '%s' from the fields of each makes 'map!%s x'", S_(t, target),
+                S_(t, element), S_(t, want), S_(t, want), S_(t, target)), u->h.line);
+    }
     return target;
 }
 
@@ -3111,6 +3144,8 @@ static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     const FcST* operand;
     FcExpr* negatedBefore = t->negatedEquality;
+    FcWithExpr* mapWith = t->mapWith;
+    t->mapWith = NULL;
     if (u->op == UOP_LogicalNot && u->operand->kind == EK_BinaryExpr && ((FcBinaryExpr*)u->operand)->op == BOP_Eq) t->negatedEquality = u->operand;
     operand = Infer(t, u->operand);
     if (u->op == UOP_Negate) BigLiteralFits(t, u->operand, true);   /* (`-9223372036854775808`) */
@@ -3147,6 +3182,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             }
             if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
+        case UOP_Map: t->mapWith = mapWith; return InferMap(t, u, operand);
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
         case UOP_Trust:
             if (KnownUndefined(t, u->operand))

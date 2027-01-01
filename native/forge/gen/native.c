@@ -143,6 +143,8 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     c->wideElems = intWidth < 64;
+    fcMapBegin(c, processed, sourceModules);
+mapAgain:
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
     fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, t->arrayWidth);
@@ -152,6 +154,7 @@ static FcLinked* fgLinkNativeKind(FcCtx* c, const char* path, const char* prelud
     if ((o->mode >= 0 ? o->mode : L->executionMode) != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);   /* (the static types for the generator: not for a debug build, where the values stay as the VM has them) */
     c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    if (fcMapAgain(c)) goto mapAgain;   /* (`map!T x`: mapping.c) */
     fcCheckLinks(c, resolved, &L->store);
     fcDriverCheck(c, L, processed, program, resolved, false);
     compiled = fcCompileWith(c, program, resolved, &L->registry, false, o->globalJobs - 1);

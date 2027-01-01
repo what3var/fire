@@ -559,7 +559,32 @@ parameter or the return value they go to (`List<byte> b = copy! ints`, `F(copy! 
 container of the same kind (a List for a List - or a class derived from it -, a Dictionary for a Dictionary, an array or a buffer for an array): another
 known type is `TC050`, at run time the `ArgumentException` ("... a typed copy to 'List<int>' copies a List."); `undefined` stays `undefined`. The source is
 not changed; the new container belongs where the copy goes, as for every copy. `copy !x` (a space before the `!`) is the plain copy of the negated `x`;
-`copy ! x` is an error (3.1.1).
+`copy ! x` is an error (3.1.1). An element type that is a class which has nothing to do with the class of the source's elements (`copy!List<Cat> dogs`) is `TC050`.
+
+### 2.4.1 Mapping: `map!T x`
+
+`map!T x`, `map! x` (`T` from the target, as for `copy! x`), each with an optional `with { .Field = value, ... }` behind `x` (owner, 01.01.2027), makes a new
+value of type `T` from `x`, whose type is another one. Both types are known at compile time, otherwise - `any`, `class`, a type parameter - it is `TC075`; every error below is `TC075`, at the
+`map!`. `map` is a contextual word: it is one where a `!` touches it and a value follows on the same line (`map!T` alone is the cast of a variable `map`).
+
+- **Classes.** For every *target field* - a public, non-static field or a public, non-static property with a setter of `T`, inherited ones included - exactly one *source field* - a public, non-static field
+  or readable property of the type of `x` (a class or an interface) - is found by its names. The names of a field are its own and those of its attributes `[Map Name1, Name2]`
+  (a name or a string literal); a source field and a target field belong together when they have a name in common, whichever side the attribute stands at. More
+  than one source field: an error that names them (no name goes first). None: an error, unless the target field has an initial value (it stays) or `with` sets it.
+  Source fields that nobody takes are left out. One source field may serve several target fields.
+- **Values.** A value goes over as in an assignment (conversions, units, `defined`, the warnings of an assignment included). Of an object, array or buffer that fits
+  the type of the target field, a copy is made when it belongs to the source object (`is from`), otherwise the reference is taken. An object of another class, a `List`, a
+  `Dictionary` or an array with other elements is mapped in turn; `undefined` stays `undefined` (an error where the target is `defined` and the source is not).
+- **Making the object.** With the constructor without parameters. When `T` has none, or has `readonly` target fields: with the public constructor with the most
+  parameters of which every one has a source - a set of the `with`, the source of the target field of its name, a source field of its name; the case of the first letter does not count. What a
+  constructor took is not set again. A target field that is `readonly` and not taken by the constructor is an error. A `frozen` object is made by `new T(...) with { ... }`.
+- **The same type** (`map!T` of a `T`) is `copy x`.
+- **Circles.** Where a pair of types can reach itself, every object is mapped once per `map!`: a reference back to an object that is being mapped gives its new one. Through an object
+  that is made as a whole - a `frozen` one, the argument of a constructor - that is impossible: an `Exception`.
+- `with { ... }` sets its fields after the mapping, in the order written; those the constructor takes are evaluated first.
+
+The compiler writes a method for each pair of types (a class `__Map_...` in the module of the source file, native/forge/mapping.c) - a stack trace shows it with the
+line of the `map!`.
 
 ## 3. Units
 
@@ -2342,7 +2367,7 @@ an instance stands for something that exists once (a resource, a handle): `flat`
 `ArgumentException`, 2.4; inherited because a subclass of a resource is still that resource; `NativeHandle` is `[NoCopy]`; the copies of the threads -
 `taking`, the arguments of `fire global`, what `sync` copies back, the isolated copy of the globals for a host callback after the end of the program - refuse it the same way before anything is copied). A `[` on a new line after a declaration (`int count` + newline + `[Test]`) starts an attribute, it never continues the
 declaration as an array size. `forge test` reads `Test`, `Parameters`, `PrepareTest`, `CleanTest`, `PrepareTesting`, `CleanTesting` ([Testing: forge test](../tools/testing.md)), `#import "json"` reads `NonSerialized`
-and `JsonName` on fields ([JSON](../stdlib/json.md)); `[RawList "count"]` before the array field of a collection lets `foreach` read it by an index and `[RawAdd]` before its method that appends lets the runtime append (8.5); other names are allowed and ignored. `[Colorize 0xRRGGBB]` (or `[Colorize "#RRGGBB"]`) is read only by the
+and `JsonName` on fields ([JSON](../stdlib/json.md)); `map!T x` reads `Map` on fields and properties (2.4.1); `[RawList "count"]` before the array field of a collection lets `foreach` read it by an index and `[RawAdd]` before its method that appends lets the runtime append (8.5); other names are allowed and ignored. `[Colorize 0xRRGGBB]` (or `[Colorize "#RRGGBB"]`) is read only by the
 editor: it shows the name of the member in that color where it is declared and wherever it is used as a member (`amp.In`); the generated class of a
 schematic marks its ports so ([Circuits](../circuits/README.md)).
 

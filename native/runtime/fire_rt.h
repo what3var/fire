@@ -7580,6 +7580,8 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
         case 17: return Bool(false);          /* (a program that never names it: only the reflection comes here) */
 #endif
         case 18: arrFreeze(a, 1); return a;   /* `copy!frozen int[] x`: the new array is frozen (docs/spec/FROZEN_ARRAYS.md) */
+        case 19:   /* `map!T x`: a number of its own for every object that lives (the prelude's __MapMemo) */
+            return a.kind == K_Class || a.kind == K_Array || a.kind == K_Buffer ? IntNativeU((int64_t)FIRE_VSLOT(a), 0) : Undef();
         case 12:   /* the prelude's containers: is `a` usable - not a destroyed object (SPEC 2.3: `is of` a class would throw) */
             return Bool(a.kind != K_Class || leafAlive(a));
         case 13:   /* Handler.Alive(f) (the prelude): can a handler a class keeps be called - false for undefined and a lambda whose `on` target is

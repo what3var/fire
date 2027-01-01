@@ -171,6 +171,7 @@ typedef struct FcTC {
     bool reflectionKnown, reflectionUsed;
     FcResolveResult* rr;          /* what the check leaves for the compiler (UnitChecks, LocalGuards, FixedCoercions, OverloadHints, ...) */
     FcList* localTypes;           /* FcDict* name -> TypeRef* by scope (like scopes) */
+    FcWithExpr* mapWith;          /* the `with { ... }` behind the `map!T x` that is inferred now (mapping.c) */
     FcDict* treeTypes;            /* ExpressionTrees.Types while a tree is checked, NULL otherwise */
     FcDict* specializedClasses;   /* the classes with typed specializations (NoteReceiverTypeArgs), made on first use */
     /* the derivation of `defined` (Derive) */
@@ -293,7 +294,7 @@ static bool Strict(FcTC* t) {
 static void Report(FcTC* t, const char* code, const char* message, int line) {
     bool warningAlways;
     FcDiagnostic* d;
-    if (t->source < t->reportFrom) return;
+    if (t->source < t->reportFrom || (t->cls != NULL && fcStartsWith(t->cls->name, "__Map_"))) return;   /* (what mapping.c wrote: it has said what there is to say) */
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
@@ -4104,7 +4105,7 @@ static const char* PlainTypeArgText(FcTC* t, const FcST* type) {
 }
 
 static bool IsFreshOrWorded(FcExpr* e) {
-    if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; return op == UOP_DeepCopy || op == UOP_FlatCopy || op == UOP_Take || op == UOP_TryTake; }
+    if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; return op == UOP_DeepCopy || op == UOP_FlatCopy || op == UOP_Take || op == UOP_TryTake || op == UOP_Map; }
     return e->kind == EK_NewExpr || e->kind == EK_NewArrayExpr || e->kind == EK_NewBufferExpr || e->kind == EK_CallExpr || e->kind == EK_WithExpr
         || e->kind == EK_ArrayLiteralExpr || e->kind == EK_BinaryExpr || e->kind == EK_LambdaExpr;
 }

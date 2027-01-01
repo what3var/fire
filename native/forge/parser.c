@@ -61,6 +61,7 @@ typedef struct FcParser {
     const FcToken* stmtListStart;
     FcList* pendingStmts;
     int patternTemps;
+    int mapSource;               /* the source for the keys of `map!T x`: sourceIndex, also in a format string */
 } FcParser;
 typedef struct FcPattern { FcIsOfExpr* e; const FcToken* tok; bool done; } FcPattern;
 
@@ -235,6 +236,8 @@ _Noreturn static void AloneError(FcParser* p, const FcToken* op, const char* wri
 
 /* ---- forward declarations ---- */
 static FcStmt* ParseStatement(FcParser* p);
+static FcExpr* ParseMap(FcParser* p);
+static void ParseMapClasses(FcCtx* c, FcList* into, int source, const char* fileName);
 static FcBlockStmt* ParseBlock(FcParser* p);
 static FcExpr* ParseExpression(FcParser* p);
 static FcExpr* ParseConditional(FcParser* p);
@@ -461,7 +464,7 @@ static void FindExceptionNames(FcCtx* c, FcProcessed** sources, const FcTokens* 
 static FcParser* ForSource(FcCtx* c, FcTokens tokens, FcProcessed* src, int sourceIndex) {
     FcParser* p = fcParserNew(c, tokens);
     p->usingNamespaces = src->usings;
-    p->sourceIndex = sourceIndex;
+    p->sourceIndex = p->mapSource = sourceIndex;
     p->fileName = src->name;
     if (src->qualify != NULL) {
         const char* ns;
@@ -1328,6 +1331,7 @@ static void fcMultiParse(FcCtx* c, FcMultiState* m, int i) {
         FcList* stmts = ParseProgram(ForSource(c, m->tokenLists[i], m->sources[i], i));
         int k;
         for (k = 0; k < stmts->count; k++) if (((FcStmt*)stmts->items[k])->kind != SK_UnitDeclStmt) fcListAdd(c, m->combined, stmts->items[k]);
+        ParseMapClasses(c, m->combined, i, m->sources[i]->name);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_PARSE && m->sources[i]->name && !c->err.file) c->err.file = m->sources[i]->name;
         if ((c->err.kind == FC_ERR_PARSE || c->err.kind == FC_ERR_LEX) && c->err.source < 0) c->err.source = i;
@@ -4552,18 +4556,21 @@ static FcList* ParseClassMemberCore(FcParser* p) {
     int line = Peek(p)->line, i;
     FcList* result = ParseClassMemberAfterAttributes(p, line);
     FcList* withAttributes;
-    bool allMembers = true, anyNotField = false;
+    bool allMembers = true, anyNotField = false, autoProperty;
     if (attributes->count == 0) return result;
     for (i = 0; i < result->count; i++) {
         FcStmtKind k = ((FcStmt*)result->items[i])->kind;
         if (k != SK_MethodDecl && k != SK_FieldDecl && k != SK_PropertyDecl && k != SK_ConstructorDecl) allMembers = false;
         if (k != SK_FieldDecl) anyNotField = true;
     }
-    if (result->count == 0 || !allMembers || (result->count > 1 && anyNotField))
+    /* (an auto-property comes with its hidden field: the attributes are the property's) */
+    autoProperty = result->count == 2 && ((FcStmt*)result->items[0])->kind == SK_FieldDecl && ((FcStmt*)result->items[1])->kind == SK_PropertyDecl;
+    if (result->count == 0 || !allMembers || (result->count > 1 && anyNotField && !autoProperty))
         Error(p, "Attributes ('[Name ...]') can only stand before a method, a constructor, a field or a property", &p->tokens[p->pos - 1 > 0 ? p->pos - 1 : 0]);
     withAttributes = L(p);
     for (i = 0; i < result->count; i++) {
         FcStmt* m = (FcStmt*)result->items[i];
+        if (autoProperty && i == 0) { LA(p, withAttributes, m); continue; }
         switch (m->kind) {
             case SK_MethodDecl: {
                 FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x);
@@ -5365,6 +5372,10 @@ static FcExpr* ParseUnary(FcParser* p) {
         }
         return mkUnary(p, copyTok->line, copyOp, copied);
     }
+    if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "map") && PeekAt(p, 1)->type == TT_Bang && TokensTouch(Peek(p), PeekAt(p, 1))) {
+        FcExpr* mapped = ParseMap(p);
+        if (mapped != NULL) return mapped;
+    }
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "trust") && !PeekAt(p, 1)->newlineBefore) {
         FcTokenType t = PeekAt(p, 1)->type;
         if (t == TT_Identifier || t == TT_This || t == TT_IntLiteral || t == TT_FloatLiteral || t == TT_True || t == TT_False || t == TT_CharLiteral) {
@@ -5841,6 +5852,98 @@ static FcExpr* ParsePrimary(FcParser* p) {
     }
 }
 
+/* ---- `map!T x`, `map! x`, `map!T x with { .f = v }` (mapping.c) ---- */
+/* may the value of a `map!T` start here? (`map!T` alone is the cast of a variable `map`) */
+static bool MapValueAhead(FcParser* p) {
+    const FcToken* k = Peek(p);
+    static const char* const infix[] = { "is", "as", "to", "on", "until", "with", "from", "in", "and", "or", "step", "relabel" };
+    size_t i;
+    if (k->newlineBefore && p->bracketDepth == 0) return false;
+    if (k->type == TT_LParen) return !TokensTouch(PeekAt(p, -1), k);
+    if (k->type == TT_This || k->type == TT_New || k->type == TT_Copy || k->type == TT_Flat) return true;
+    if (k->type != TT_Identifier) return false;
+    for (i = 0; i < sizeof infix / sizeof infix[0]; i++) if (streq(k->lexeme, infix[i])) return false;
+    return true;
+}
+static FcExpr* ParseMap(FcParser* p) {
+    int start = p->pos, line = Peek(p)->line, column = Peek(p)->column, i, k;
+    FcTypeRef* type = NULL;
+    FcExpr* value;
+    FcWithExpr* with = NULL;
+    FcUnaryExpr* u;
+    FcMaps* maps = (FcMaps*)p->ctx->maps;
+    FcMapSite* site;
+    FcList* args;
+    FcExpr* made;
+    Advance(p);
+    if (TokensTouch(Peek(p), PeekAt(p, 1))) {
+        Advance(p);
+        if (!CastTargetAt(p, 0)) { p->pos = start; return NULL; }
+        type = ParseTypeRef(p, true);
+    } else Advance(p);
+    if (!MapValueAhead(p)) { p->pos = start; return NULL; }
+    value = ParseUnary(p);
+    if (value->kind == EK_WithExpr && ((FcWithExpr*)value)->copy == UOP__NONE) {
+        with = (FcWithExpr*)fcNodeDup(p->ctx, value, sizeof(FcWithExpr));
+        with->h.line = line;
+        with->copy = UOP_Map;
+        value = with->source;
+    }
+    u = (FcUnaryExpr*)mkUnary(p, line, UOP_Map, value);
+    u->typedCopy = true;
+    u->copyType = type;
+    u->mapKey = S(p, "%d:%d:%d", p->mapSource, line, column);
+    made = (FcExpr*)u;
+    if (maps != NULL && maps->again && (site = (FcMapSite*)fcDictGet(maps->sites, u->mapKey)) != NULL) {
+        if (site->copies) {
+            if (with == NULL) return mkUnary(p, line, UOP_DeepCopy, value);
+            with->source = value;
+            with->copy = UOP_DeepCopy;
+            return (FcExpr*)with;
+        }
+        args = L(p);
+        LA(p, args, value);
+        if (with != NULL) {
+            FcList* rest = L(p);
+            for (i = 0; i < site->toConstructor->count; i++)
+                for (k = 0; k < with->sets->count; k++) if (streq(((FcWithSet*)with->sets->items[k])->name, (const char*)site->toConstructor->items[i])) { LA(p, args, ((FcWithSet*)with->sets->items[k])->value); break; }
+            for (k = 0; k < with->sets->count; k++) {
+                bool taken = false;
+                for (i = 0; i < site->toConstructor->count; i++) if (streq(((FcWithSet*)with->sets->items[k])->name, (const char*)site->toConstructor->items[i])) taken = true;
+                if (!taken) LA(p, rest, with->sets->items[k]);
+            }
+            with->sets = rest;
+        }
+        made = mkCall(p, line, mkMember(p, line, mkIdent(p, line, site->className), site->method), args, NULL, NULL);
+    }
+    if (with == NULL) return made;
+    with->source = made;
+    return (FcExpr*)with;
+}
+/* the class of the methods the `map!` of a source call (the second run of the front end) */
+static void ParseMapClasses(FcCtx* c, FcList* into, int source, const char* fileName) {
+    FcMaps* maps = (FcMaps*)c->maps;
+    int i, k;
+    if (maps == NULL || !maps->again) return;
+    for (i = 0; i < maps->sources->count; i++) {
+        FcMapSource* s = (FcMapSource*)maps->sources->items[i];
+        FcTokens tokens;
+        FcParser* parser;
+        FcList* made;
+        if (s->source != source) continue;
+        tokens = fcTokenizeFc8(c, s->text);
+        for (k = 0; k < tokens.count; k++) {
+            int line = tokens.items[k].line - 1;
+            if (line >= 0 && line < s->lines->count) tokens.items[k].line = (int)(intptr_t)s->lines->items[line];
+        }
+        parser = fcParserNew(c, tokens);
+        parser->sourceIndex = source;
+        parser->fileName = fileName;
+        made = ParseProgram(parser);
+        for (k = 0; k < made->count; k++) fcListAdd(c, into, made->items[k]);
+    }
+}
+
 /* the expression of a `{...}` of a format string: lexed and parsed on its own; an error becomes one of the format string */
 typedef struct FcInterpolationJob { FcParser* outer; FcToken* tok; FcSegment* seg; FcExpr* result; FcTokens innerTokens; } FcInterpolationJob;
 
@@ -5868,6 +5971,7 @@ static void fcParseInterpolationExpr(FcInterpolationJob* job) {
     if (message) Error(p, message, job->tok);
     FC_TRY(c) {
         FcParser* innerParser = fcParserNew(c, job->innerTokens);
+        innerParser->mapSource = p->mapSource;
         job->result = ParseExpression(innerParser);
         if (!Check(innerParser, TT_Eof))
             Error(innerParser, "Unexpected further tokens after the expression in a format string interpolation (is an operator missing, or is a ':' not enclosed in parentheses by mistake?)",

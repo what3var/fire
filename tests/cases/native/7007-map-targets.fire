@@ -1,0 +1,49 @@
+// map!T x: constructors, frozen targets, lists, arrays, dictionaries, interfaces, the type from the target
+frozen Spot { public int X; public int Y; public string Note = "-" }
+class Pos { public int X; public int Y }
+class Ctor { public string Name; public readonly int Age; public int Extra = 5; construct(string name, int age) { this.Name = name; this.Age = age } }
+class Base { public int Id }
+#import "linq"
+class Src : Base { public string Name; public int Age; public Pos At; public Pos All[]; public Dictionary<string, Pos> By; public List<int> Nums = new List<int>([1, 2]); public IShape Shape }
+interface IShape { float Area { get; } }
+class Sq : IShape { public float Area { get { return 4.0 } } }
+class ShapeDto { public float Area }
+class Dst : Base { public string Name; public int Age; public Spot At; public List<Spot> All; public Dictionary<string, Spot> By; public int Nums[]; public ShapeDto Shape }
+frozen Node { public string N; public frozen Node Next[] }
+class NodeS { public string N; public List<NodeS> Next }
+{
+    var s = new Src(); s.Id = 8; s.Name = "n"; s.Age = 2; s.At = new Pos(); s.At.X = 3; s.At.Y = 4; s.Shape = new Sq()
+    Pos ps[2]; ps[1] = new Pos(); ps[1].X = 9; s.All = ps
+    s.By = new Dictionary<string, Pos>(); s.By["a"] = s.At
+    var d = map!Dst s
+    print(d.Id + d.Name + d.Age + " " + d.At.X + d.At.Y + d.At.Note + " " + d.All.Count + " " + d.All[1].X + " " + d.All[0] + " " + d.By["a"].Y + " " + d.Nums.length + d.Nums[1] + " " + d.Shape.Area)
+    var c = map!Ctor s
+    print(c.Name + c.Age + c.Extra)
+    var c2 = map!Ctor s with { .Age = 77, .Extra = 6 }
+    print(c2.Name + c2.Age + c2.Extra)
+    Src none = undefined
+    print(map!Dst none)
+    List<Src> many = new List<Src>([s, s])
+    var ds = map!List<Dst> many
+    print(ds.Count + ds[1].Name)
+    Dst arr[] = map! many
+    print(arr.length + arr[0].Name)
+    Dst one = map! s
+    print(one.Name)
+    List<Pos> pl = new List<Pos>([s.At])
+    frozen Spot fa[] = map!frozen Spot[] pl
+    print(fa.length + fa[0].X)
+    var z = many.Select((p) => map!Dst p).ToList()
+    print(z.Count + z[0].Name)
+    var same = map!Src s
+    print(same.Name + (same is from global))
+    var a = new NodeS(); a.N = "a"; a.Next = new List<NodeS>(); var b = new NodeS(); b.N = "b"; a.Next.Add(b); a.Next.Add(b)
+    var n = map!Node a
+    print(n.Next.length + n.Next[0].N + (n.Next[0] == n.Next[1]))
+    b.Next = new List<NodeS>(); b.Next.Add(a)
+    try { var n2 = map!Node a } catch (e) { print(e.Message) }
+    var map = s
+    print((map!Src).Name)
+    Src t = map!Src
+    print(t.Name)
+}

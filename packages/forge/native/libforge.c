@@ -314,6 +314,7 @@ struct FcCtx {
     /* told of every file and folder that is read or looked for, before it is (`forge serve`: a remembered analysis holds while they are as they were;
      * fcSeen); NULL: nobody asks */
     void (*fileSeen)(struct FcCtx* c, const char* path);
+    void* maps;              /* (mapping.c FcMaps) the `map!T x` of the program; NULL: none asked for */
     FcList* filesSeen;       /* (the list of `fileSeen`) */
     const void* modelRoot;   /* (model/modelconverter.c) the JSON of the model being converted: where a wrong value stands */
     void* modelResources;    /* (model/command.c) the model files of the model resources converted so far */
@@ -4750,7 +4751,7 @@ typedef struct FcStmt FcStmt;
 typedef struct FcBlockStmt FcBlockStmt;
 
 /* ---- enums of the tree (the dump prints the names without their prefix) ---- */
-typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP_TryDelete, UOP__NONE } FcUnaryOp;
+typedef enum FcUnaryOp { UOP_Negate, UOP_LogicalNot, UOP_BitNot, UOP_Dereference, UOP_AddressOf, UOP_FlatCopy, UOP_DeepCopy, UOP_Take, UOP_Trust, UOP_TryTake, UOP_TryDelete, UOP_Map, UOP__NONE } FcUnaryOp;
 typedef enum FcBinaryOp { BOP_Add, BOP_Sub, BOP_Mul, BOP_Div, BOP_Mod, BOP_Eq, BOP_NotEq, BOP_Lt, BOP_LtEq, BOP_Gt, BOP_GtEq, BOP_And, BOP_Or, BOP_BitAnd, BOP_BitOr,
     BOP_BitXor, BOP_ShiftLeft, BOP_ShiftRight, BOP_Power, BOP_ShiftRightLogical, BOP_Coalesce, BOP__NONE } FcBinaryOp;
 /* the access of a member (SPEC 5.1 "Access"): a field, a property or a method without a modifier is private, a constructor without one public;
@@ -4823,7 +4824,8 @@ typedef struct { FcExpr h; FcList* parts; } FcInterpolatedStringExpr;
 typedef struct { FcExpr h; FcExpr* value; } FcThrowExpr;
 /* typedCopy: `copy!T x`, `flat!T x`, `copy! x` (docs/spec/TYPING.md 4.9) - copyType the T written (NULL: `copy! x`, the type checker takes it from the target and
  * puts it here); copyCut: `copy$T x` (the elements are cut like `x$T`, not checked like `x!T`) */
-typedef struct { FcExpr h; FcUnaryOp op; FcExpr* operand; bool typedCopy; bool copyCut; FcTypeRef* copyType; } FcUnaryExpr;
+/* UOP_Map: `map!T x`, `map! x` (mapping.c) - a typedCopy too; mapKey: where it stands in the program (source:line:column) */
+typedef struct { FcExpr h; FcUnaryOp op; FcExpr* operand; bool typedCopy; bool copyCut; FcTypeRef* copyType; const char* mapKey; } FcUnaryExpr;
 /* checked: the operation of `x += y`, `-=`, `*=`, `/=`, `^=` - a whole number that does not fit throws (SPEC 1.1; not in `x$ += y`, which cuts) */
 /* caseTest: the `==` (or `!=`) of a case of a switch with its value - a case of another kind never matches (it is no undefined, OP_EqCase) */
 typedef struct { FcExpr h; FcBinaryOp op; FcExpr* left; FcExpr* right; bool floatPower; bool caseTest; bool checked; } FcBinaryExpr;
@@ -4851,7 +4853,12 @@ static inline FcBinaryExpr* fcCompoundOf(const FcAssignExpr* a) {
     return v->kind == EK_BinaryExpr && ((FcBinaryExpr*)v)->left == a->target ? (FcBinaryExpr*)v : NULL;
 }
 typedef struct FcWithSet { int line; const char* name; FcExpr* value; } FcWithSet;
-typedef struct { FcExpr h; FcExpr* source; FcUnaryOp copy; FcList* sets; } FcWithExpr;   /* copy: UOP__NONE for null */
+typedef struct { FcExpr h; FcExpr* source; FcUnaryOp copy; FcList* sets; } FcWithExpr;   /* copy: UOP__NONE for null; UOP_Map: the new object of a `map!T x` (nothing is copied) */
+/* `map!T x`: what the first run of the front end found for the second (mapping.c) - by FcUnaryExpr.mapKey: the method to call and the names of its `with { ... }`
+ * that are arguments of it (they go to the constructor), or that it is a plain `copy x`; the generated class of a source with a line of the program for each of its own */
+typedef struct FcMapSite { bool copies, defined; const char* className; const char* method; FcList* toConstructor; struct FcMapClass* cls; struct FcMapPair* pair; } FcMapSite;
+typedef struct FcMapSource { int source; const char* text; FcList* lines; } FcMapSource;
+typedef struct FcMaps { bool again; struct FcDict* sites; FcList* classes; FcList* sources; FcList* processed; FcList* modules; int processedCount, moduleCount, diagCount, declaredCount; } FcMaps;
 typedef struct { FcExpr h; FcExpr* target; bool isIncrement; bool isPrefix; bool cut; int cutTo; } FcIncDecExpr;   /* cut: `x$++`; cutTo: the width it cuts to (the type checker; fire_stepCut: 1 byte, 2..4 int[8], int[16], int[32], 5 word, 6 char) */
 
 /* ---- statements ---- */
@@ -4952,7 +4959,7 @@ static const char* const fcStmtKindNames[] = {
     FC_STMT_KINDS(FC_SKN)
 #undef FC_SKN
 };
-static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake", "TryDelete" };
+static const char* const fcUnaryOpNames[] = { "Negate", "LogicalNot", "BitNot", "Dereference", "AddressOf", "FlatCopy", "DeepCopy", "Take", "Trust", "TryTake", "TryDelete", "Map" };
 static const char* const fcBinaryOpNames[] = { "Add", "Sub", "Mul", "Div", "Mod", "Eq", "NotEq", "Lt", "LtEq", "Gt", "GtEq", "And", "Or", "BitAnd", "BitOr",
     "BitXor", "ShiftLeft", "ShiftRight", "Power", "ShiftRightLogical", "Coalesce" };
 static const char* const fcAccessNames[] = { "Public", "Private", "Protected" };
@@ -5652,6 +5659,7 @@ typedef struct FcParser {
     const FcToken* stmtListStart;
     FcList* pendingStmts;
     int patternTemps;
+    int mapSource;               /* the source for the keys of `map!T x`: sourceIndex, also in a format string */
 } FcParser;
 typedef struct FcPattern { FcIsOfExpr* e; const FcToken* tok; bool done; } FcPattern;
 
@@ -5826,6 +5834,8 @@ _Noreturn static void AloneError(FcParser* p, const FcToken* op, const char* wri
 
 /* ---- forward declarations ---- */
 static FcStmt* ParseStatement(FcParser* p);
+static FcExpr* ParseMap(FcParser* p);
+static void ParseMapClasses(FcCtx* c, FcList* into, int source, const char* fileName);
 static FcBlockStmt* ParseBlock(FcParser* p);
 static FcExpr* ParseExpression(FcParser* p);
 static FcExpr* ParseConditional(FcParser* p);
@@ -6052,7 +6062,7 @@ static void FindExceptionNames(FcCtx* c, FcProcessed** sources, const FcTokens* 
 static FcParser* ForSource(FcCtx* c, FcTokens tokens, FcProcessed* src, int sourceIndex) {
     FcParser* p = fcParserNew(c, tokens);
     p->usingNamespaces = src->usings;
-    p->sourceIndex = sourceIndex;
+    p->sourceIndex = p->mapSource = sourceIndex;
     p->fileName = src->name;
     if (src->qualify != NULL) {
         const char* ns;
@@ -6919,6 +6929,7 @@ static void fcMultiParse(FcCtx* c, FcMultiState* m, int i) {
         FcList* stmts = ParseProgram(ForSource(c, m->tokenLists[i], m->sources[i], i));
         int k;
         for (k = 0; k < stmts->count; k++) if (((FcStmt*)stmts->items[k])->kind != SK_UnitDeclStmt) fcListAdd(c, m->combined, stmts->items[k]);
+        ParseMapClasses(c, m->combined, i, m->sources[i]->name);
     } FC_CATCH(c) {
         if (c->err.kind == FC_ERR_PARSE && m->sources[i]->name && !c->err.file) c->err.file = m->sources[i]->name;
         if ((c->err.kind == FC_ERR_PARSE || c->err.kind == FC_ERR_LEX) && c->err.source < 0) c->err.source = i;
@@ -10143,18 +10154,21 @@ static FcList* ParseClassMemberCore(FcParser* p) {
     int line = Peek(p)->line, i;
     FcList* result = ParseClassMemberAfterAttributes(p, line);
     FcList* withAttributes;
-    bool allMembers = true, anyNotField = false;
+    bool allMembers = true, anyNotField = false, autoProperty;
     if (attributes->count == 0) return result;
     for (i = 0; i < result->count; i++) {
         FcStmtKind k = ((FcStmt*)result->items[i])->kind;
         if (k != SK_MethodDecl && k != SK_FieldDecl && k != SK_PropertyDecl && k != SK_ConstructorDecl) allMembers = false;
         if (k != SK_FieldDecl) anyNotField = true;
     }
-    if (result->count == 0 || !allMembers || (result->count > 1 && anyNotField))
+    /* (an auto-property comes with its hidden field: the attributes are the property's) */
+    autoProperty = result->count == 2 && ((FcStmt*)result->items[0])->kind == SK_FieldDecl && ((FcStmt*)result->items[1])->kind == SK_PropertyDecl;
+    if (result->count == 0 || !allMembers || (result->count > 1 && anyNotField && !autoProperty))
         Error(p, "Attributes ('[Name ...]') can only stand before a method, a constructor, a field or a property", &p->tokens[p->pos - 1 > 0 ? p->pos - 1 : 0]);
     withAttributes = L(p);
     for (i = 0; i < result->count; i++) {
         FcStmt* m = (FcStmt*)result->items[i];
+        if (autoProperty && i == 0) { LA(p, withAttributes, m); continue; }
         switch (m->kind) {
             case SK_MethodDecl: {
                 FcMethodDecl* x = (FcMethodDecl*)fcNodeDup(p->ctx, m, sizeof *x);
@@ -10956,6 +10970,10 @@ static FcExpr* ParseUnary(FcParser* p) {
         }
         return mkUnary(p, copyTok->line, copyOp, copied);
     }
+    if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "map") && PeekAt(p, 1)->type == TT_Bang && TokensTouch(Peek(p), PeekAt(p, 1))) {
+        FcExpr* mapped = ParseMap(p);
+        if (mapped != NULL) return mapped;
+    }
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "trust") && !PeekAt(p, 1)->newlineBefore) {
         FcTokenType t = PeekAt(p, 1)->type;
         if (t == TT_Identifier || t == TT_This || t == TT_IntLiteral || t == TT_FloatLiteral || t == TT_True || t == TT_False || t == TT_CharLiteral) {
@@ -11432,6 +11450,98 @@ static FcExpr* ParsePrimary(FcParser* p) {
     }
 }
 
+/* ---- `map!T x`, `map! x`, `map!T x with { .f = v }` (mapping.c) ---- */
+/* may the value of a `map!T` start here? (`map!T` alone is the cast of a variable `map`) */
+static bool MapValueAhead(FcParser* p) {
+    const FcToken* k = Peek(p);
+    static const char* const infix[] = { "is", "as", "to", "on", "until", "with", "from", "in", "and", "or", "step", "relabel" };
+    size_t i;
+    if (k->newlineBefore && p->bracketDepth == 0) return false;
+    if (k->type == TT_LParen) return !TokensTouch(PeekAt(p, -1), k);
+    if (k->type == TT_This || k->type == TT_New || k->type == TT_Copy || k->type == TT_Flat) return true;
+    if (k->type != TT_Identifier) return false;
+    for (i = 0; i < sizeof infix / sizeof infix[0]; i++) if (streq(k->lexeme, infix[i])) return false;
+    return true;
+}
+static FcExpr* ParseMap(FcParser* p) {
+    int start = p->pos, line = Peek(p)->line, column = Peek(p)->column, i, k;
+    FcTypeRef* type = NULL;
+    FcExpr* value;
+    FcWithExpr* with = NULL;
+    FcUnaryExpr* u;
+    FcMaps* maps = (FcMaps*)p->ctx->maps;
+    FcMapSite* site;
+    FcList* args;
+    FcExpr* made;
+    Advance(p);
+    if (TokensTouch(Peek(p), PeekAt(p, 1))) {
+        Advance(p);
+        if (!CastTargetAt(p, 0)) { p->pos = start; return NULL; }
+        type = ParseTypeRef(p, true);
+    } else Advance(p);
+    if (!MapValueAhead(p)) { p->pos = start; return NULL; }
+    value = ParseUnary(p);
+    if (value->kind == EK_WithExpr && ((FcWithExpr*)value)->copy == UOP__NONE) {
+        with = (FcWithExpr*)fcNodeDup(p->ctx, value, sizeof(FcWithExpr));
+        with->h.line = line;
+        with->copy = UOP_Map;
+        value = with->source;
+    }
+    u = (FcUnaryExpr*)mkUnary(p, line, UOP_Map, value);
+    u->typedCopy = true;
+    u->copyType = type;
+    u->mapKey = S(p, "%d:%d:%d", p->mapSource, line, column);
+    made = (FcExpr*)u;
+    if (maps != NULL && maps->again && (site = (FcMapSite*)fcDictGet(maps->sites, u->mapKey)) != NULL) {
+        if (site->copies) {
+            if (with == NULL) return mkUnary(p, line, UOP_DeepCopy, value);
+            with->source = value;
+            with->copy = UOP_DeepCopy;
+            return (FcExpr*)with;
+        }
+        args = L(p);
+        LA(p, args, value);
+        if (with != NULL) {
+            FcList* rest = L(p);
+            for (i = 0; i < site->toConstructor->count; i++)
+                for (k = 0; k < with->sets->count; k++) if (streq(((FcWithSet*)with->sets->items[k])->name, (const char*)site->toConstructor->items[i])) { LA(p, args, ((FcWithSet*)with->sets->items[k])->value); break; }
+            for (k = 0; k < with->sets->count; k++) {
+                bool taken = false;
+                for (i = 0; i < site->toConstructor->count; i++) if (streq(((FcWithSet*)with->sets->items[k])->name, (const char*)site->toConstructor->items[i])) taken = true;
+                if (!taken) LA(p, rest, with->sets->items[k]);
+            }
+            with->sets = rest;
+        }
+        made = mkCall(p, line, mkMember(p, line, mkIdent(p, line, site->className), site->method), args, NULL, NULL);
+    }
+    if (with == NULL) return made;
+    with->source = made;
+    return (FcExpr*)with;
+}
+/* the class of the methods the `map!` of a source call (the second run of the front end) */
+static void ParseMapClasses(FcCtx* c, FcList* into, int source, const char* fileName) {
+    FcMaps* maps = (FcMaps*)c->maps;
+    int i, k;
+    if (maps == NULL || !maps->again) return;
+    for (i = 0; i < maps->sources->count; i++) {
+        FcMapSource* s = (FcMapSource*)maps->sources->items[i];
+        FcTokens tokens;
+        FcParser* parser;
+        FcList* made;
+        if (s->source != source) continue;
+        tokens = fcTokenizeFc8(c, s->text);
+        for (k = 0; k < tokens.count; k++) {
+            int line = tokens.items[k].line - 1;
+            if (line >= 0 && line < s->lines->count) tokens.items[k].line = (int)(intptr_t)s->lines->items[line];
+        }
+        parser = fcParserNew(c, tokens);
+        parser->sourceIndex = source;
+        parser->fileName = fileName;
+        made = ParseProgram(parser);
+        for (k = 0; k < made->count; k++) fcListAdd(c, into, made->items[k]);
+    }
+}
+
 /* the expression of a `{...}` of a format string: lexed and parsed on its own; an error becomes one of the format string */
 typedef struct FcInterpolationJob { FcParser* outer; FcToken* tok; FcSegment* seg; FcExpr* result; FcTokens innerTokens; } FcInterpolationJob;
 
@@ -11459,6 +11569,7 @@ static void fcParseInterpolationExpr(FcInterpolationJob* job) {
     if (message) Error(p, message, job->tok);
     FC_TRY(c) {
         FcParser* innerParser = fcParserNew(c, job->innerTokens);
+        innerParser->mapSource = p->mapSource;
         job->result = ParseExpression(innerParser);
         if (!Check(innerParser, TT_Eof))
             Error(innerParser, "Unexpected further tokens after the expression in a format string interpolation (is an operator missing, or is a ':' not enclosed in parentheses by mistake?)",
@@ -17857,6 +17968,7 @@ typedef struct FcTC {
     bool reflectionKnown, reflectionUsed;
     FcResolveResult* rr;          /* what the check leaves for the compiler (UnitChecks, LocalGuards, FixedCoercions, OverloadHints, ...) */
     FcList* localTypes;           /* FcDict* name -> TypeRef* by scope (like scopes) */
+    FcWithExpr* mapWith;          /* the `with { ... }` behind the `map!T x` that is inferred now (mapping.c) */
     FcDict* treeTypes;            /* ExpressionTrees.Types while a tree is checked, NULL otherwise */
     FcDict* specializedClasses;   /* the classes with typed specializations (NoteReceiverTypeArgs), made on first use */
     /* the derivation of `defined` (Derive) */
@@ -17979,7 +18091,7 @@ static bool Strict(FcTC* t) {
 static void Report(FcTC* t, const char* code, const char* message, int line) {
     bool warningAlways;
     FcDiagnostic* d;
-    if (t->source < t->reportFrom) return;
+    if (t->source < t->reportFrom || (t->cls != NULL && fcStartsWith(t->cls->name, "__Map_"))) return;   /* (what mapping.c wrote: it has said what there is to say) */
     warningAlways = streq0(code, TC_UnitLossCode) || streq0(code, TC_AssignInConditionCode) || streq0(code, TC_SwitchMissingCode) || streq0(code, TC_SetterClaimCode)
         || streq0(code, TC_LateVarTypeCode) || streq0(code, TC_TakeIntoCopyCode) || streq0(code, TC_StoredTemporaryCode) || streq0(code, TC_ArrayToBufferCode)
         || streq0(code, TC_TextConversionCode) || streq0(code, TC_BlockTakeLocalCode) || streq0(code, TC_StoredLocalCode) || streq0(code, TC_NumberTextCode)
@@ -21790,7 +21902,7 @@ static const char* PlainTypeArgText(FcTC* t, const FcST* type) {
 }
 
 static bool IsFreshOrWorded(FcExpr* e) {
-    if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; return op == UOP_DeepCopy || op == UOP_FlatCopy || op == UOP_Take || op == UOP_TryTake; }
+    if (e->kind == EK_UnaryExpr) { FcUnaryOp op = ((FcUnaryExpr*)e)->op; return op == UOP_DeepCopy || op == UOP_FlatCopy || op == UOP_Take || op == UOP_TryTake || op == UOP_Map; }
     return e->kind == EK_NewExpr || e->kind == EK_NewArrayExpr || e->kind == EK_NewBufferExpr || e->kind == EK_CallExpr || e->kind == EK_WithExpr
         || e->kind == EK_ArrayLiteralExpr || e->kind == EK_BinaryExpr || e->kind == EK_LambdaExpr;
 }
@@ -24653,6 +24765,7 @@ static const FcST* InferIndex(FcTC* t, FcIndexExpr* ix);
 static const FcST* IndexKeyType(FcTC* t, const FcST* target, FcExpr* index, const char* accessor, int argc);
 static const FcST* InferCall(FcTC* t, FcCallExpr* c);
 static const FcST* InferNew(FcTC* t, FcNewExpr* n);
+static const FcST* InferMap(FcTC* t, FcUnaryExpr* u, const FcST* operand);
 static const FcST* InferConditionalAccess(FcTC* t, FcConditionalAccessExpr* access);
 static const FcST* InferWith(FcTC* t, FcWithExpr* with);
 static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse use);
@@ -25221,6 +25334,31 @@ static const char* CopyTargetProblem(FcTC* t, const FcST* s, bool cut, bool top)
     return NULL;
 }
 /* the value a typed copy copies: the same kind of container (or a value whose type is not known - the run time checks it) */
+/* an element that is an object of a class which is none of the target's: no element of the copy (the run time would refuse the first one); NULL: none */
+static const FcST* CopyForeignElement(FcTC* t, const FcST* source, const FcST* target, const FcST** want) {
+    const FcST* e = NULL;
+    const FcST* w = NULL;
+    int i;
+    if (target->kind == STK_Class && source->kind == STK_Class && streq0(target->cls, "Dictionary")) {
+        if (source->args == NULL || target->args == NULL || source->args->count != 2 || target->args->count != 2 || !streq0(source->cls, target->cls)) return NULL;
+        for (i = 0; i < 2 && e == NULL; i++) {
+            const FcST* a = (const FcST*)source->args->items[i];
+            const FcST* b = (const FcST*)target->args->items[i];
+            if (IsCopyContainer(b)) { const FcST* in = CopyForeignElement(t, a, b, want); if (in != NULL) return in; }
+            else if (a->kind == STK_Class && b->kind == STK_Class) { e = a; w = b; if (DerivesFrom(t, e->cls, w->cls) || DerivesFrom(t, w->cls, e->cls) || IsInterface(t, e->cls) || IsInterface(t, w->cls)) e = NULL; }
+        }
+        if (e != NULL) *want = w;
+        return e;
+    }
+    e = source->kind == STK_Array ? source->element : source->kind == STK_Class && source->args != NULL && source->args->count == 1 ? (const FcST*)source->args->items[0] : NULL;
+    w = target->kind == STK_Array ? target->element : target->args != NULL && target->args->count == 1 ? (const FcST*)target->args->items[0] : NULL;
+    if (e == NULL || w == NULL) return NULL;
+    if (IsCopyContainer(w)) return IsCopyContainer(e) ? CopyForeignElement(t, e, w, want) : NULL;
+    if (e->kind != STK_Class || w->kind != STK_Class || e->cls == NULL || w->cls == NULL || e->typeParam != NULL || w->typeParam != NULL) return NULL;
+    if (DerivesFrom(t, e->cls, w->cls) || DerivesFrom(t, w->cls, e->cls) || IsInterface(t, e->cls) || IsInterface(t, w->cls)) return NULL;
+    *want = w;
+    return e;
+}
 static bool CopySourceFits(FcTC* t, const FcST* source, const FcST* target) {
     if (stIsDynamic(source) || source->kind == STK_Object || source->kind == STK_Undefined) return true;
     if (target->kind == STK_Array && source->kind == STK_Class && source->cls != NULL) return streq0(source->cls, "List") || DerivesFrom(t, source->cls, "List");
@@ -25258,6 +25396,13 @@ static const FcST* InferTypedCopy(FcTC* t, FcUnaryExpr* u, const FcST* operand) 
     if (!CopySourceFits(t, operand, target))
         ReportError(t, TC_TypedCopyCode, TF(t, "A typed copy to '%s' copies %s, not a value of type '%s'", S_(t, target),
             target->kind == STK_Array ? "an array, a buffer or a List" : streq0(target->cls, "List") ? "a List" : "a Dictionary", S_(t, operand)), u->h.line);
+    else {
+        const FcST* want = NULL;
+        const FcST* element = CopyForeignElement(t, operand, target, &want);
+        if (element != NULL)
+            ReportError(t, TC_TypedCopyCode, TF(t, "A typed copy to '%s' copies its elements, and a '%s' is no '%s' - a new '%s' from the fields of each makes 'map!%s x'", S_(t, target),
+                S_(t, element), S_(t, want), S_(t, want), S_(t, target)), u->h.line);
+    }
     return target;
 }
 
@@ -25280,6 +25425,8 @@ static const FcST* LogicNull(FcTC* t, const FcST* a, const FcST* b);
 static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
     const FcST* operand;
     FcExpr* negatedBefore = t->negatedEquality;
+    FcWithExpr* mapWith = t->mapWith;
+    t->mapWith = NULL;
     if (u->op == UOP_LogicalNot && u->operand->kind == EK_BinaryExpr && ((FcBinaryExpr*)u->operand)->op == BOP_Eq) t->negatedEquality = u->operand;
     operand = Infer(t, u->operand);
     if (u->op == UOP_Negate) BigLiteralFits(t, u->operand, true);   /* (`-9223372036854775808`) */
@@ -25316,6 +25463,7 @@ static const FcST* InferUnary(FcTC* t, FcUnaryExpr* u) {
             }
             if (operand->kind == STK_Char || operand->kind == STK_Bool || operand->kind == STK_Enum) return stWithUnit(TC_, ST_INT, FC_UNITLESS, false);
             return operand->kind == STK_Word ? ST_WORD : ST_INT;
+        case UOP_Map: t->mapWith = mapWith; return InferMap(t, u, operand);
         case UOP_FlatCopy: case UOP_DeepCopy: if (u->typedCopy) return InferTypedCopy(t, u, operand); return operand;
         case UOP_Trust:
             if (KnownUndefined(t, u->operand))
@@ -27130,8 +27278,11 @@ static void CheckImplicitThisAccess(FcTC* t, FcIdentifierExpr* id, FcMemberUse u
 }
 
 static const FcST* InferWith(FcTC* t, FcWithExpr* with) {
-    const FcST* source = Infer(t, with->source);
+    const FcST* source;
     int i;
+    if (with->copy == UOP_Map) t->mapWith = with;
+    source = Infer(t, with->source);
+    t->mapWith = NULL;
     if (with->copy == UOP__NONE && source->kind == STK_Class && source->cls) {
         FcList* chain = Chain(t, source);
         if (chain->count > 0 && !((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen)
@@ -28237,7 +28388,17 @@ static const char* StaticClassRef(FcTC* t, FcExpr* target) {
         const char* full = fcFmt(TC_, "%.*s.%s", (int)(dot - t->cls->name), t->cls->name, dotted ? dotted : name);
         if (fcDictHas(t->classes, full)) return full;
     }
-    return fcDictHas(t->classes, name) ? name : NULL;
+    if (fcDictHas(t->classes, name)) return name;
+    /* (a class of an imported library by its short name, as the resolver finds it: InNamespacesFrom) */
+    if (TC_->sourceImportNamespaces && t->source >= 0 && t->source < TC_->sourceImportNamespaces->count && TC_->sourceImportNamespaces->items[t->source]) {
+        const FcList* imported = (const FcList*)TC_->sourceImportNamespaces->items[t->source];
+        int i;
+        for (i = 0; i < imported->count; i++) {
+            const char* full = fcFmt(TC_, "%s.%s", (const char*)imported->items[i], dotted ? dotted : name);
+            if (fcDictHas(t->classes, full)) return full;
+        }
+    }
+    return NULL;
 }
 /* the lambda called is written in place or in a variable that holds it since (FlowOf): what it returns was checked where it is written */
 static bool CalleeProven(FcTC* t, const FcCallExpr* c) {
@@ -29919,6 +30080,613 @@ static void CheckBaseArgs(FcTC* t, FcList* baseArgs, int line) {
     for (i = 0; i < baseArgs->count; i++) Infer(t, (FcExpr*)baseArgs->items[i]);
 }
 
+/* ---- native/forge/mapping.c ---- */
+/* native/forge/mapping.c - `map!T x` (docs/language/13-ownership.md "Mapping objects", SPEC 2.4.1): a new T from an object of another class, field by field.
+ * Part of typechecker.c.
+ *
+ * The type checker knows both types: it finds the source of each public field of the target (by the names of both, with `[Map Other]`), reports what has none
+ * or more than one (TC075), and writes for each pair of types a method in fire - a class `__Map_<hash>` with `M0(Person s)`, `M1(List<Person> s)`, ... The front
+ * end then runs once more (fcMapAgain): the parser puts the class behind the source that maps and a call of its method in the place of `map!T x` (fcMapCall).
+ * So everything behind the type checker sees ordinary methods. A program without `map!` runs the front end once, as always. */
+
+#define TC_MapCode "TC075"   /* `map!T x`: a field of the target without a source, with more than one, of a type that does not fit */
+
+static const char* fcBaseName(const char* path);
+
+/* a call in the text of a method: \x01<number>\x02 - whether the memo goes along is known when all are written */
+typedef struct FcMapPair FcMapPair;
+typedef struct FcMapClass FcMapClass;
+struct FcMapPair {
+    int number, line;
+    const char* from;      /* the text of the source type, of the target type */
+    const char* to;
+    const char* params;    /* the parameters behind the source (", string a0"), as they are passed on (", a0") */
+    const char* passes;
+    const char* body;
+    FcList* calls;         /* FcMapPair* */
+    bool building, memo, failed, cyclic;
+};
+struct FcMapClass { int source; const char* name; FcList* pairs; FcDict* byKey; };
+typedef struct FcMapField { const char* name; const FcST* type; bool isProperty, isReadonly, hasValue; FcList* names; } FcMapField;
+
+static FcMaps* MapsOf(FcCtx* c) {
+    if (c->maps == NULL) {
+        FcMaps* m = (FcMaps*)fcAlloc(c, sizeof *m);
+        m->sites = fcDictNew(c, FC_KEY_STR);
+        m->classes = fcListNew(c);
+        c->maps = m;
+    }
+    return (FcMaps*)c->maps;
+}
+static FcMapClass* MapClassOf(FcTC* t, const char* key) {
+    FcMaps* m = MapsOf(TC_);
+    FcMapClass* k;
+    const FcProcessed* p;
+    const char* text;
+    uint32_t h = 2166136261u;
+    bool taken;
+    int i, n;
+    for (i = 0; i < m->classes->count; i++) if (((FcMapClass*)m->classes->items[i])->source == t->source) return (FcMapClass*)m->classes->items[i];
+    /* (the name is the same in every program the source is part of: a library is built on its own) */
+    p = TC_->lineSources && t->source >= 0 && t->source < TC_->lineSourceTotal ? TC_->lineSources[t->source] : NULL;
+    text = TF(t, "%s|%s|%s", p && p->module ? p->module : "", p && p->name ? fcBaseName(p->name) : "", strchr(key, ':'));
+    for (i = 0; text[i]; i++) h = (h ^ (uint8_t)text[i]) * 16777619u;
+    k = (FcMapClass*)fcAlloc(TC_, sizeof *k);
+    k->source = t->source;
+    k->name = TF(t, "__Map_%08x", (unsigned)h);
+    for (n = 2; ; n++) {
+        taken = false;
+        for (i = 0; i < m->classes->count; i++) if (streq0(((FcMapClass*)m->classes->items[i])->name, k->name)) taken = true;
+        if (!taken) break;
+        k->name = TF(t, "__Map_%08x_%d", (unsigned)h, n);
+    }
+    k->pairs = fcListNew(TC_);
+    k->byKey = fcDictNew(TC_, FC_KEY_STR);
+    fcListAdd(TC_, m->classes, k);
+    return k;
+}
+
+typedef struct FcMapRun { FcTC* t; FcMapClass* cls; int line; const char* what; int temps; FcMapPair* now; bool failed; } FcMapRun;
+static void MapError(FcMapRun* r, const char* message) {
+    r->failed = true;
+    ReportError(r->t, TC_MapCode, TF(r->t, "'%s': %s", r->what, message), r->line);
+}
+
+/* ---- the fields ---- */
+/* the names of a field for a mapping: its own and those of its `[Map Other]` */
+static FcList* MapNames(FcMapRun* r, const char* name, FcList* attributes, const char* cls) {
+    FcTC* t = r->t;
+    FcList* names = fcListNew(TC_);
+    int i, k;
+    fcListAdd(TC_, names, (void*)name);
+    for (i = 0; attributes != NULL && i < attributes->count; i++) {
+        const FcAttributeDecl* a = (const FcAttributeDecl*)attributes->items[i];
+        if (!streq0(a->name, "Map")) continue;
+        if (a->args->count == 0) MapError(r, TF(t, "'[Map]' of '%s.%s' needs a name ('[Map OtherName]')", PlainName(t, cls), name));
+        for (k = 0; k < a->args->count; k++) {
+            const FcExpr* e = (const FcExpr*)a->args->items[k];
+            if (e->kind == EK_IdentifierExpr) fcListAdd(TC_, names, (void*)((const FcIdentifierExpr*)e)->name);
+            else if (e->kind == EK_LiteralExpr && ((const FcLiteralExpr*)e)->value.kind == VK_String) fcListAdd(TC_, names, (void*)((const FcLiteralExpr*)e)->value.s);
+            else MapError(r, TF(t, "'[Map %s]' of '%s.%s': the other name of a field is a name ('[Map OtherName]')", (const char*)a->argTexts->items[k], PlainName(t, cls), name));
+        }
+    }
+    return names;
+}
+static bool MapNamesMeet(const FcList* a, const FcList* b) {
+    int i, k;
+    for (i = 0; i < a->count; i++) for (k = 0; k < b->count; k++) if (streq0((const char*)a->items[i], (const char*)b->items[k])) return true;
+    return false;
+}
+static void MapAddField(FcTC* t, FcList* to, const char* name, const FcST* type, bool isProperty, bool isReadonly, bool hasValue, FcList* names) {
+    FcMapField* f;
+    int i;
+    for (i = 0; i < to->count; i++) if (streq0(((FcMapField*)to->items[i])->name, name)) return;   /* (the one of the derived class) */
+    f = (FcMapField*)fcAlloc(TC_, sizeof *f);
+    f->name = name; f->type = type; f->isProperty = isProperty; f->isReadonly = isReadonly; f->hasValue = hasValue; f->names = names;
+    fcListAdd(TC_, to, f);
+}
+/* the public fields and properties of a class or an interface: those that can be read (the source), those that can be set (the target) */
+static FcList* MapFields(FcMapRun* r, const FcST* s, bool target) {
+    FcTC* t = r->t;
+    FcList* out = fcListNew(TC_);
+    FcList* chain = Chain(t, s);
+    int i, k, j;
+    for (i = 0; i < chain->count; i++) {
+        FcChainEntry* e = (FcChainEntry*)chain->items[i];
+        FcClassDecl* decl = (FcClassDecl*)e->decl;
+        for (k = 0; k < decl->members->count; k++) {
+            FcStmt* m = (FcStmt*)decl->members->items[k];
+            if (m->kind == SK_FieldDecl) {
+                FcFieldDecl* f = (FcFieldDecl*)m;
+                if (f->isStatic || f->access != ACC_Public) continue;
+                MapAddField(t, out, f->name, target ? FieldType(t, f, e->map) : MayBeUndefined(t, FieldType(t, f, e->map)), false, f->isReadonly, f->initializer != NULL, MapNames(r, f->name, f->attributes, decl->name));
+            } else if (m->kind == SK_PropertyDecl) {
+                FcPropertyDecl* p = (FcPropertyDecl*)m;
+                bool hasValue = false;
+                const char* backing;
+                if (p->isStatic || p->access != ACC_Public || (target ? p->setter == NULL : p->getter == NULL)) continue;
+                backing = TF(t, "_Auto%s", p->name);
+                for (j = 0; j < decl->members->count; j++) {
+                    FcStmt* b = (FcStmt*)decl->members->items[j];
+                    if (b->kind == SK_FieldDecl && streq0(((FcFieldDecl*)b)->name, backing) && ((FcFieldDecl*)b)->initializer != NULL) hasValue = true;
+                }
+                MapAddField(t, out, p->name, target ? DeclaredOrDynamic(t, p->type, 0, e->map) : MayBeUndefined(t, DeclaredOrDynamic(t, p->type, 0, e->map)), true, false, hasValue, MapNames(r, p->name, p->attributes, decl->name));
+            }
+        }
+    }
+    if (chain->count == 0) {
+        FcList* ic = InterfaceChain(t, s);
+        for (i = 0; i < ic->count; i++) {
+            FcChainEntry* e = (FcChainEntry*)ic->items[i];
+            FcInterfaceDecl* iface = (FcInterfaceDecl*)e->decl;
+            for (k = 0; iface->properties != NULL && k < iface->properties->count; k++) {
+                FcInterfacePropertySig* sig = (FcInterfacePropertySig*)iface->properties->items[k];
+                if (target ? sig->hasSet : sig->hasGet)
+                    MapAddField(t, out, sig->name, MayBeUndefined(t, DeclaredOrDynamic(t, sig->type, 0, e->map)), true, false, false, MapNames(r, sig->name, NULL, iface->name));
+            }
+        }
+    }
+    return out;
+}
+
+/* ---- the types ---- */
+/* a type as it is written in a parameter or behind `new` */
+static const char* MapTypeText(FcTC* t, const FcST* s) {
+    if (s->kind == STK_Array && s->element != NULL && !s->frozen && s->element->nul == NUL_Defined && s->element->kind != STK_Array) return TF(t, "defined %s", stArgTextOf(TC_, s));
+    if (s->kind == STK_Array && s->element != NULL && s->frozen && s->element->nul == NUL_Defined && s->element->kind != STK_Array && !fcStartsWith(stArgTextOf(TC_, s), "frozen defined "))
+        return TF(t, "frozen defined %s", stArgTextOf(TC_, s) + (fcStartsWith(stArgTextOf(TC_, s), "frozen ") ? 7 : 0));
+    return stArgTextOf(TC_, s);
+}
+/* the declaration of a parameter or a variable of that type: of an array the brackets stand behind the name */
+static const char* MapDeclText(FcCtx* c, const char* type, const char* name) {
+    size_t n = strlen(type), k = n;
+    while (k >= 2 && type[k - 1] == ']' && type[k - 2] == '[') k -= 2;
+    return k == n ? fcFmt(c, "defined %s %s", type, name) : fcFmt(c, "%.*s %s%s", (int)k, type, name, type + k);
+}
+static const FcST* MapUndef(FcTC* t, const FcST* s) {   /* (the type without what is known of `undefined`: what makes two types the same pair) */
+    FcST* n;
+    if (s->kind == STK_Array) return s;
+    n = stCopy(TC_, s); n->nul = NUL_Unknown; n->da = false; n->pin = NULL;
+    return n;
+}
+static bool MapIsList(const FcST* s) { return s->kind == STK_Class && streq0(s->cls, "List") && s->args != NULL && s->args->count == 1; }
+static bool MapIsDictionary(const FcST* s) { return s->kind == STK_Class && s->cls != NULL && streq0(s->cls, "Dictionary") && s->args != NULL && s->args->count == 2; }
+static bool MapIsPlain(const FcST* s) {
+    return s->kind == STK_Int || s->kind == STK_Float || s->kind == STK_Bool || s->kind == STK_Char || s->kind == STK_String || s->kind == STK_Word || s->kind == STK_Enum || s->kind == STK_Lambda;
+}
+/* a class of the program or of a package, whose fields are mapped one by one */
+static FcClassDecl* MapClassDecl(FcTC* t, const FcST* s) {
+    FcClassDecl* d = s->kind == STK_Class && s->cls != NULL ? (FcClassDecl*)fcDictGet(t->classes, s->cls) : NULL;
+    return d != NULL && d->h.source > 0 && !d->isActor ? d : NULL;
+}
+static bool MapSourceKnown(FcTC* t, const FcST* s) { return s->kind == STK_Class && s->cls != NULL && (MapClassDecl(t, s) != NULL || IsInterface(t, s->cls)); }
+
+/* does a value of `s` go into `d` as it is (an assignment)? An error of the assignment: *why; a warning is reported here */
+static bool MapAssigns(FcMapRun* r, const FcST* s, const FcST* d, const char* where, const char** why) {
+    FcTC* t = r->t;
+    FcList* outer = t->diagnostics;
+    int from = t->reportFrom, i;
+    bool fits = true;
+    *why = NULL;
+    t->diagnostics = fcListNew(TC_);
+    t->reportFrom = 0;
+    CheckAssignable(t, s, d, r->line, "the field", TC_AssignCode, NULL);
+    for (i = 0; i < t->diagnostics->count; i++) {
+        FcDiagnostic* x = (FcDiagnostic*)t->diagnostics->items[i];
+        if (x->severity == FC_SEV_ERROR || streq0(x->code, TC_AssignCode) || streq0(x->code, TC_TextConversionCode) || streq0(x->code, TC_NumberTextCode)) { fits = false; if (*why == NULL) *why = x->message; }
+        else if (t->source >= from) { x->message = TF(t, "'%s': %s: %s", r->what, where, x->message); fcListAdd(TC_, outer, x); }
+    }
+    t->diagnostics = outer;
+    t->reportFrom = from;
+    return fits;
+}
+
+static FcMapPair* MapPairOf(FcMapRun* r, const FcST* s, const FcST* d, FcWithExpr* with, FcList* toConstructor);
+static const char* MapCall(FcMapRun* r, FcMapPair* p, const char* value, const char* more) {
+    fcListAdd(r->t->c, r->now->calls, p);
+    return TF(r->t, "%s.M%d(%s\x01%d\x02%s)", r->cls->name, p->number, value, p->number, more);
+}
+/* What gives the value of type `d` from `read` (of type `s`): statements before it go to `pre`. owner: whose it may be ("s": then it is copied - a reference
+ * to an object of someone else stays one). NULL: it cannot (reported; `where` names the field) */
+static const char* MapValue(FcMapRun* r, FcBuf* pre, const char* read, const FcST* s, const FcST* d, const char* owner, const char* where) {
+    FcTC* t = r->t;
+    const char* why;
+    const char* v;
+    FcMapPair* p;
+    bool fits;
+    if (d->typeParam != NULL || s->typeParam != NULL) {
+        MapError(r, TF(t, "%s is of the type parameter '%s' - a mapping needs to know both types", where, d->typeParam ? d->paramName : s->paramName));
+        return NULL;
+    }
+    if (d->nul == NUL_Defined && s->nul != NUL_Defined && !MapIsPlain(d) && d->kind != STK_Array) {
+        MapError(r, TF(t, "%s is 'defined', but its source may be undefined - set it in 'with { ... }' or declare the source 'defined'", where));
+        return NULL;
+    }
+    fits = MapAssigns(r, s, d, where, &why);
+    if (fits && (MapIsPlain(d) || s->kind == STK_Undefined)) return read;
+    if (fits) {
+        v = TF(t, "v%d", r->temps++);
+        fcBufFmt(pre, "        var %s = %s\n", v, read);
+        return TF(t, "((%s is from %s) ? copy %s : %s)", v, owner, v, v);
+    }
+    if (!((MapIsList(d) || d->kind == STK_Array) && !stIsDynamic(ElementOf(t, s)) && s->kind != STK_String) && !(MapIsDictionary(d) && MapIsDictionary(s))
+        && !(MapClassDecl(t, d) != NULL && MapSourceKnown(t, s))) {
+        MapError(r, TF(t, "%s is of type '%s', its source of type '%s'%s", where, S_(t, d), S_(t, s),
+            stIsDynamic(s) || s->kind == STK_Object ? " - a mapping needs to know the type" : d->nul == NUL_Defined && stEq(MapUndef(t, s), MapUndef(t, d)) ? " - which may be undefined" : ""));
+        return NULL;
+    }
+    if ((p = MapPairOf(r, s, d, NULL, NULL)) == NULL) return NULL;
+    if (s->nul == NUL_Defined && s->kind != STK_Array) return MapCall(r, p, read, "");
+    v = TF(t, "v%d", r->temps++);
+    fcBufFmt(pre, "        var %s = %s\n", v, read);
+    return TF(t, "(%s == undefined ? undefined : %s)", v, MapCall(r, p, v, ""));
+}
+
+/* ---- the methods ---- */
+static const char* MapFieldList(FcTC* t, FcList* fields) {
+    FcBuf b = {0};
+    int i;
+    fcBufStr(&b, "");
+    for (i = 0; i < fields->count; i++) fcBufFmt(&b, "%s'%s'", i == 0 ? "" : i + 1 == fields->count ? " and " : ", ", ((FcMapField*)fields->items[i])->name);
+    return fcBufDone(TC_, &b);
+}
+static bool MapSameIgnoringCap(const char* a, const char* b) { return a[0] && b[0] && tolower((unsigned char)a[0]) == tolower((unsigned char)b[0]) && streq0(a + 1, b + 1); }
+/* the source of the target field `names`; *many: the fields where there is more than one */
+static FcMapField* MapSourceOf(FcTC* t, FcList* sources, const FcList* names, FcList** many) {
+    FcMapField* found = NULL;
+    FcList* all = NULL;
+    int i;
+    for (i = 0; i < sources->count; i++) {
+        FcMapField* s = (FcMapField*)sources->items[i];
+        if (!MapNamesMeet(s->names, names)) continue;
+        if (found != NULL && all == NULL) { all = fcListNew(TC_); fcListAdd(TC_, all, found); }
+        if (all != NULL) fcListAdd(TC_, all, s);
+        if (found == NULL) found = s;
+    }
+    *many = all;
+    return found;
+}
+typedef struct FcMapParam { FcMapField* target; FcMapField* source; FcList* many; FcWithSet* set; } FcMapParam;
+/* where the parameters of a constructor get their values: the `with { ... }`, a field of the source; false: one has none */
+static bool MapParams(FcTC* t, FcConstructorDecl* ctor, FcList* sources, FcList* targets, FcWithExpr* with, FcMapParam* out, const char** missing) {
+    int i, k;
+    for (i = 0; i < ctor->params->count; i++) {
+        const FcLambdaParam* p = (const FcLambdaParam*)ctor->params->items[i];
+        memset(&out[i], 0, sizeof out[i]);
+        for (k = 0; k < targets->count; k++) if (MapSameIgnoringCap(((FcMapField*)targets->items[k])->name, p->name)) { out[i].target = (FcMapField*)targets->items[k]; break; }
+        for (k = 0; with != NULL && k < with->sets->count; k++) if (MapSameIgnoringCap(((FcWithSet*)with->sets->items[k])->name, p->name)) out[i].set = (FcWithSet*)with->sets->items[k];
+        if (out[i].set != NULL) continue;
+        if (out[i].target != NULL) out[i].source = MapSourceOf(t, sources, out[i].target->names, &out[i].many);
+        if (out[i].source == NULL) {
+            FcList* fits = fcListNew(TC_);
+            for (k = 0; k < sources->count; k++) {
+                FcMapField* s = (FcMapField*)sources->items[k];
+                int q;
+                for (q = 0; q < s->names->count; q++) if (MapSameIgnoringCap((const char*)s->names->items[q], p->name)) { fcListAdd(TC_, fits, s); break; }
+            }
+            if (fits->count > 0) out[i].source = (FcMapField*)fits->items[0];
+            if (fits->count > 1) out[i].many = fits;
+        }
+        if (out[i].source == NULL || p->byRef) { *missing = p->name; return false; }
+    }
+    return true;
+}
+static void MapObject(FcMapRun* r, FcMapPair* pair, const FcST* s, const FcST* d, FcWithExpr* with, FcList* toConstructor) {
+    FcTC* t = r->t;
+    FcClassDecl* decl = MapClassDecl(t, d);
+    FcDict* map = ((FcChainEntry*)Chain(t, d)->items[0])->map;
+    FcList* sources = MapFields(r, s, false);
+    FcList* targets = MapFields(r, d, true);
+    FcList* without = fcListNew(TC_);
+    FcConstructorDecl* ctor = NULL;
+    FcMapParam* given = NULL;
+    FcBuf pre = {0}, sets = {0}, args = {0}, params = {0}, passes = {0};
+    const char* missing = NULL;
+    const char* type = MapTypeText(t, MapUndef(t, d));
+    bool any = false, empty = false, needs = false;
+    int i, k;
+    fcBufStr(&pre, ""); fcBufStr(&sets, ""); fcBufStr(&args, ""); fcBufStr(&params, ""); fcBufStr(&passes, "");
+    for (i = 0; i < targets->count; i++) if (((FcMapField*)targets->items[i])->isReadonly) needs = true;
+    for (i = 0; i < decl->members->count; i++) {
+        FcConstructorDecl* x = (FcConstructorDecl*)decl->members->items[i];
+        if (x->h.kind != SK_ConstructorDecl) continue;
+        any = true;
+        if (x->access != ACC_Public) continue;
+        if (Fits(x->params, 0)) empty = true;
+    }
+    if (!any) empty = true;
+    for (i = 0; (!empty || needs) && i < decl->members->count; i++) {
+        FcConstructorDecl* x = (FcConstructorDecl*)decl->members->items[i];
+        FcMapParam* ps;
+        if (x->h.kind != SK_ConstructorDecl || x->access != ACC_Public || x->params->count == 0 || (ctor != NULL && ctor->params->count >= x->params->count)) continue;
+        ps = (FcMapParam*)fcAlloc(TC_, sizeof *ps * (size_t)x->params->count);
+        if (MapParams(t, x, sources, targets, with, ps, &missing)) { ctor = x; given = ps; }
+    }
+    if (ctor == NULL && !empty) {
+        MapError(r, missing ? TF(t, "'%s' has no constructor without parameters, and the parameter '%s' of its constructor has no field or property of '%s' to take its value from", S_(t, d), missing, S_(t, s))
+            : TF(t, "'%s' has no public constructor", S_(t, d)));
+        return;
+    }
+    for (i = 0; ctor != NULL && i < ctor->params->count; i++) {
+        const FcLambdaParam* p = (const FcLambdaParam*)ctor->params->items[i];
+        const FcST* want = DeclaredOrDynamic(t, p->type, p->arrayRanks->count, map);
+        const char* value;
+        if (given[i].set != NULL) {
+            const char* arg = TF(t, "a%d", toConstructor->count);
+            fcListAdd(TC_, toConstructor, (void*)given[i].set->name);
+            fcBufFmt(&params, ", %s", want->nul == NUL_Defined || want->kind == STK_Array ? MapDeclText(TC_, MapTypeText(t, MapUndef(t, want)), arg) : TF(t, "%s %s", MapTypeText(t, want), arg));
+            value = MapIsPlain(want) ? arg : TF(t, "try take %s", arg);
+            fcBufFmt(&passes, ", %s", value);
+        } else if (given[i].many != NULL) {
+            MapError(r, TF(t, "'%s' has more than one source in '%s': %s - take one of the names away or set it in 'with { .%s = ... }'", p->name, S_(t, s),
+                MapFieldList(t, given[i].many), given[i].target ? given[i].target->name : p->name));
+            continue;
+        } else {
+            value = MapValue(r, &pre, TF(t, "s.%s", given[i].source->name), given[i].source->type, want, "s", TF(t, "the parameter '%s' of the constructor of '%s'", p->name, S_(t, d)));
+            if (value == NULL) continue;
+            if (!MapIsPlain(want)) {   /* (made for the constructor: it belongs to this method - and goes along with what it returns) */
+                fcBufFmt(&pre, "        var p%d = %s\n", i, value);
+                value = TF(t, "p%d", i);
+            }
+        }
+        fcBufFmt(&args, "%s%s", i ? ", " : "", value);
+    }
+    for (i = 0; i < targets->count; i++) {
+        FcMapField* f = (FcMapField*)targets->items[i];
+        FcMapField* source;
+        FcList* many;
+        const char* value;
+        bool done = false;
+        for (k = 0; ctor != NULL && k < ctor->params->count; k++) if (given[k].target == f) done = true;
+        for (k = 0; with != NULL && k < with->sets->count; k++)
+            if (streq0(((FcWithSet*)with->sets->items[k])->name, f->name)) {
+                if (!done && f->isReadonly) MapError(r, TF(t, "'%s' of '%s' is 'readonly' - only a constructor with a parameter '%s' sets it", f->name, S_(t, d), f->name));
+                done = true;
+            }
+        if (done) continue;
+        source = MapSourceOf(t, sources, f->names, &many);
+        if (many != NULL) {
+            MapError(r, TF(t, "'%s' of '%s' has more than one source in '%s': %s - take one of the names away or set it in 'with { .%s = ... }'", f->name, S_(t, d), S_(t, s), MapFieldList(t, many), f->name));
+            continue;
+        }
+        if (source == NULL) { if (!f->hasValue) fcListAdd(TC_, without, f); continue; }
+        if (f->isReadonly) { MapError(r, TF(t, "'%s' of '%s' is 'readonly' - only a constructor with a parameter '%s' sets it", f->name, S_(t, d), f->name)); continue; }
+        value = MapValue(r, &sets, TF(t, "s.%s", source->name), source->type, f->type, "s", TF(t, "'%s' of '%s'", f->name, S_(t, d)));
+        if (value == NULL) continue;
+        fcBufFmt(&sets, decl->isFrozen ? "\x03.%s = %s\x04" : "        d.%s = %s\n", f->name, value);
+    }
+    if (without->count > 0)
+        MapError(r, TF(t, "%s of '%s' %s no value - '%s' has no public field or property of %s. Name the source with '[Map ...]', set %s in 'with { .%s = ... }' or give %s an initial value",
+            MapFieldList(t, without), S_(t, d), without->count == 1 ? "gets" : "get", S_(t, s), without->count == 1 ? "that name" : "these names", without->count == 1 ? "it" : "them",
+            ((FcMapField*)without->items[0])->name, without->count == 1 ? "it" : "them"));
+    pair->params = fcBufDone(TC_, &params);
+    pair->passes = fcBufDone(TC_, &passes);
+    if (decl->isFrozen) {
+        /* (the statements first, then the object as a whole) */
+        const char* all = fcBufDone(TC_, &sets);
+        FcBuf with2 = {0};
+        const char* q;
+        bool first = true;
+        fcBufStr(&with2, "");
+        for (q = all; *q; ) {
+            if (*q == '\x03') {
+                const char* end = strchr(q, '\x04');
+                fcBufFmt(&with2, "%s%.*s", first ? "" : ", ", (int)(end - q - 1), q + 1);
+                first = false;
+                q = end + 1;
+            } else fcBufChar(&pre, *q++);
+        }
+        pair->body = TF(t, "%s        defined %s d = new %s(%s)%s%s%s\n\x05        return d\n", fcBufDone(TC_, &pre), type, type, fcBufDone(TC_, &args), first ? "" : " with { ", fcBufDone(TC_, &with2), first ? "" : " }");
+    } else {
+        const char* start = fcBufDone(TC_, &pre);
+        pair->body = TF(t, "%s        defined %s d = new %s(%s)\n\x05%s        return d\n", start, type, type, fcBufDone(TC_, &args), fcBufDone(TC_, &sets));
+    }
+}
+static void MapContainer(FcMapRun* r, FcMapPair* pair, const FcST* s, const FcST* d) {
+    FcTC* t = r->t;
+    FcBuf b = {0};
+    const char* type = MapTypeText(t, MapUndef(t, d));
+    const char* value;
+    fcBufStr(&b, "");
+    if (MapIsDictionary(d)) {
+        const char* key;
+        fcBufFmt(&b, "        defined %s d = new %s()\n\x05        foreach (kv in s) {\n", type, type);
+        key = MapValue(r, &b, "kv.Key", (const FcST*)s->args->items[0], (const FcST*)d->args->items[0], "s", TF(t, "a key of '%s'", S_(t, d)));
+        value = MapValue(r, &b, "kv.Value", (const FcST*)s->args->items[1], (const FcST*)d->args->items[1], "s", TF(t, "a value of '%s'", S_(t, d)));
+        if (key == NULL || value == NULL) return;
+        fcBufFmt(&b, "        d.Add(%s, %s)\n        }\n        return d\n", key, value);
+    } else {
+        const FcST* e = d->kind == STK_Array ? d->element : (const FcST*)d->args->items[0];
+        FcST* listed = stCopy(TC_, e);
+        const char* list;
+        if (d->kind == STK_Array && e->nul == NUL_Defined) listed->da = true;
+        list = d->kind == STK_Array ? TF(t, "List<%s>", listed->da && listed->kind != STK_Array && !fcStartsWith(stArgTextOf(TC_, listed), "defined ") ? TF(t, "defined %s", stArgTextOf(TC_, listed)) : stArgTextOf(TC_, listed)) : type;
+        fcBufFmt(&b, "        defined %s d = new %s()\n%s        foreach (e in s) {\n", list, list, d->kind == STK_Array ? "" : "\x05");
+        value = MapValue(r, &b, "e", ElementOf(t, s), e, "s", TF(t, "an element of '%s'", S_(t, d)));
+        if (value == NULL) return;
+        fcBufFmt(&b, "        d.Add(%s)\n        }\n", value);
+        if (d->kind == STK_Array) fcBufFmt(&b, "        %s = flat!%s d\n\x06        return r\n", MapDeclText(TC_, type, "r"), type);
+        else fcBufStr(&b, "        return d\n");
+    }
+    pair->body = fcBufDone(TC_, &b);
+}
+/* the method that makes a `d` of an `s`: made when it is asked for first */
+static FcMapPair* MapPairOf(FcMapRun* r, const FcST* s, const FcST* d, FcWithExpr* with, FcList* toConstructor) {
+    FcTC* t = r->t;
+    FcBuf key = {0};
+    const char* k;
+    FcMapPair* p;
+    FcMapPair* outer = r->now;
+    int temps = r->temps, i;
+    fcBufFmt(&key, "%s>%s", MapTypeText(t, MapUndef(t, s)), MapTypeText(t, MapUndef(t, d)));
+    for (i = 0; with != NULL && i < with->sets->count; i++) fcBufFmt(&key, "|%s", ((FcWithSet*)with->sets->items[i])->name);
+    k = fcBufDone(TC_, &key);
+    if ((p = (FcMapPair*)fcDictGet(r->cls->byKey, k)) != NULL && !p->failed && toConstructor == NULL) return p;
+    if (p != NULL && p->building) return p;
+    p = (FcMapPair*)fcAlloc(TC_, sizeof *p);
+    p->number = r->cls->pairs->count;
+    p->line = r->line;
+    p->from = MapTypeText(t, MapUndef(t, s));
+    p->to = MapTypeText(t, MapUndef(t, d));
+    p->params = p->passes = "";
+    p->calls = fcListNew(TC_);
+    p->building = true;
+    fcListAdd(TC_, r->cls->pairs, p);
+    fcDictPut(r->cls->byKey, k, p);
+    r->now = p; r->temps = 0;
+    if (MapClassDecl(t, d) != NULL && MapSourceKnown(t, s)) MapObject(r, p, s, d, with, toConstructor);
+    else MapContainer(r, p, s, d);
+    r->now = outer; r->temps = temps;
+    p->building = false;
+    p->failed = p->body == NULL || r->failed;
+    return p;
+}
+
+/* ---- `map!T x` ---- */
+static const FcST* InferMap(FcTC* t, FcUnaryExpr* u, const FcST* operand) {
+    FcWithExpr* with = t->mapWith;
+    FcMapSite* site;
+    FcMapRun r;
+    FcMapPair top;
+    FcMapPair* p;
+    const FcST* target;
+    bool defined = operand->nul == NUL_Defined && operand->kind != STK_Array;
+    t->mapWith = NULL;
+    if (u->copyType) target = DeclaredOrDynamic(t, u->copyType, 0, NULL);
+    else if ((FcExpr*)u == t->declaredFor && t->declaredTarget) target = t->declaredTarget;
+    else {
+        ReportError(t, TC_MapCode, "'map! x' takes its type from the variable, field, parameter or return value it goes to - here there is none: write the type ('map!PersonDto x')", u->h.line);
+        return ST_DYNAMIC;
+    }
+    memset(&r, 0, sizeof r); memset(&top, 0, sizeof top);
+    r.t = t; r.line = u->h.line; r.what = TF(t, "map!%s", S_(t, target)); r.now = &top;
+    top.calls = fcListNew(TC_);
+    if (MapsOf(TC_)->again) return target;   /* (the first run has found no types for it: CompileUnary says so) */
+    if (operand->kind == STK_Undefined) { MapError(&r, "the value to map is undefined"); return target; }
+    if (operand->typeParam != NULL || target->typeParam != NULL) { MapError(&r, TF(t, "a mapping needs to know both types - '%s' is a type parameter", target->typeParam ? target->paramName : operand->paramName)); return target; }
+    if (stIsDynamic(operand) || operand->kind == STK_Object) { if (!operand->silent) MapError(&r, TF(t, "a mapping needs to know the type of the value - it is '%s' (cast it: 'x!Person')", S_(t, operand))); return target; }
+    site = (FcMapSite*)fcAlloc(TC_, sizeof *site);
+    site->toConstructor = fcListNew(TC_);
+    if (stEq(MapUndef(t, operand), MapUndef(t, target)) && !(operand->kind == STK_Array && target->kind == STK_Array && !TypeFits(t, operand, target)) && !MapIsPlain(target)) site->copies = true;   /* (the same type: `copy x`) */
+    else {
+        if (!((MapIsList(target) || target->kind == STK_Array) && !stIsDynamic(ElementOf(t, operand)) && operand->kind != STK_String) && !(MapIsDictionary(target) && MapIsDictionary(operand))
+            && !(MapClassDecl(t, target) != NULL && MapSourceKnown(t, operand))) {
+            MapError(&r, TF(t, "a mapping makes an object of a class, a List, a Dictionary or an array - from a value of type '%s' it does not make '%s'", S_(t, operand), S_(t, target)));
+            return target;
+        }
+        r.cls = MapClassOf(t, u->mapKey);
+        p = MapPairOf(&r, operand, target, with, with != NULL ? site->toConstructor : NULL);
+        if (r.failed) return target;
+        site->cls = r.cls; site->pair = p;
+    }
+    site->defined = defined;
+    fcDictPut(MapsOf(TC_)->sites, u->mapKey, site);
+    return target->kind == STK_Array ? target : stWithNull(TC_, target, site->defined ? NUL_Defined : NUL_Unknown);
+}
+
+/* ---- the second run of the front end ---- */
+static bool MapReaches(FcMapPair* from, FcMapPair* to, FcDict* seen) {
+    int i;
+    for (i = 0; i < from->calls->count; i++) {
+        FcMapPair* c = (FcMapPair*)from->calls->items[i];
+        if (c == to) return true;
+        if (fcSetAdd(seen, c) && MapReaches(c, to, seen)) return true;
+    }
+    return false;
+}
+typedef struct FcMapOut { FcCtx* c; FcBuf text; FcList* lines; int line; } FcMapOut;
+/* a part of the class: every line of it is the line of the program the method was asked for in */
+static void MapPut(FcMapOut* o, const char* text) {
+    const char* q;
+    for (q = text; *q; q++) if (*q == '\n') fcListAdd(o->c, o->lines, (void*)(intptr_t)o->line);
+    fcBufStr(&o->text, text);
+}
+static bool MapIsArrayText(const char* type) { size_t n = strlen(type); return n > 2 && type[n - 1] == ']' && type[n - 2] == '['; }
+static void MapPutBody(FcMapOut* o, const FcMapClass* k, const FcMapPair* p) {
+    const char* text = p->body;
+    FcBuf b = {0};
+    fcBufStr(&b, "");
+    for (; *text; text++) {
+        if (*text == '\x01') {
+            if (((FcMapPair*)k->pairs->items[atoi(text + 1)])->memo) fcBufStr(&b, ", memo");
+            text = strchr(text, '\x02');
+        } else if (*text == '\x05' || *text == '\x06') { if (p->cyclic) fcBufFmt(&b, "        memo.Put(s, %c)\n", *text == '\x05' ? 'd' : 'r'); }
+        else fcBufChar(&b, *text);
+    }
+    MapPut(o, fcBufDone(o->c, &b));
+}
+static void MapWrite(FcCtx* c, FcMaps* m, FcMapClass* k) {
+    FcMapOut o;
+    FcMapSource* out = (FcMapSource*)fcAlloc(c, sizeof *out);
+    int i, n;
+    memset(&o, 0, sizeof o);
+    o.c = c; o.lines = fcListNew(c);
+    for (i = 0; i < k->pairs->count; i++) { FcMapPair* p = (FcMapPair*)k->pairs->items[i]; p->cyclic = p->memo = MapReaches(p, p, fcDictNew(c, FC_KEY_PTR)); }
+    /* (one with a `with { ... }` is a method of its own: inside, its object is met as one of the types without it) */
+    for (i = 0; i < k->pairs->count; i++) {
+        FcMapPair* p = (FcMapPair*)k->pairs->items[i];
+        for (n = 0; n < k->pairs->count && !p->cyclic; n++) {
+            FcMapPair* o = (FcMapPair*)k->pairs->items[n];
+            if (o->cyclic && streq0(o->from, p->from) && streq0(o->to, p->to)) p->cyclic = p->memo = true;
+        }
+    }
+    for (i = 0; i < k->pairs->count; i++) {
+        FcMapPair* p = (FcMapPair*)k->pairs->items[i];
+        for (n = 0; n < k->pairs->count && !p->memo; n++) if (((FcMapPair*)k->pairs->items[n])->cyclic && MapReaches(p, (FcMapPair*)k->pairs->items[n], fcDictNew(c, FC_KEY_PTR))) p->memo = true;
+    }
+    o.line = k->pairs->count > 0 ? ((FcMapPair*)k->pairs->items[0])->line : 1;
+    MapPut(&o, fcFmt(c, "class %s {\n", k->name));
+    for (i = 0; i < k->pairs->count; i++) {
+        FcMapPair* p = (FcMapPair*)k->pairs->items[i];
+        if (p->failed || p->body == NULL) continue;
+        o.line = p->line;
+        MapPut(&o, fcFmt(c, "    public static %s%s M%d(%s%s%s) {\n", MapIsArrayText(p->to) ? "" : "defined ", p->to, p->number, MapDeclText(c, p->from, "s"), p->memo ? ", defined __MapMemo memo" : "", p->params));
+        if (p->cyclic) MapPut(&o, fcFmt(c, "        any known = memo.Get(s)\n        if (known != undefined) { return known!%s }\n", p->to));
+        MapPutBody(&o, k, p);
+        MapPut(&o, "    }\n");
+        /* (what the program calls: with a memo of its own, with a value that may be undefined) */
+        if (p->memo) MapPut(&o, fcFmt(c, "    public static %s%s D%d(%s%s) { return %s.M%d(s, new __MapMemo()%s) }\n", MapIsArrayText(p->to) ? "" : "defined ", p->to, p->number, MapDeclText(c, p->from, "s"), p->params, k->name, p->number, p->passes));
+        MapPut(&o, fcFmt(c, "    public static %s U%d(%s%s) {\n        if (s == undefined) { return undefined }\n        return %s.%c%d(s%s)\n    }\n", p->to, p->number,
+            MapIsArrayText(p->from) ? MapDeclText(c, p->from, "s") : fcFmt(c, "%s s", p->from), p->params,
+            k->name, p->memo ? 'D' : 'M', p->number, p->passes));
+    }
+    MapPut(&o, "}\n");
+    out->source = k->source;
+    out->text = fcBufDone(c, &o.text);
+    out->lines = o.lines;
+    fcListAdd(c, m->sources, out);
+}
+/* before the first run: what the second run starts from again */
+static void fcMapBegin(FcCtx* c, FcList* processed, FcList* modules) {
+    FcMaps* m = MapsOf(c);
+    m->processed = processed; m->modules = modules;
+    m->processedCount = processed->count;
+    m->moduleCount = modules ? modules->count : 0;
+    m->diagCount = c->diags ? c->diags->count : 0;
+    m->declaredCount = c->declared ? c->declared->count : 0;
+}
+/* behind the type check: does the program map, so that the front end runs once more - with the methods that do it? */
+static bool fcMapAgain(FcCtx* c) {
+    FcMaps* m = MapsOf(c);
+    int i;
+    if (m->again || fcDictCount(m->sites) == 0) return false;
+    m->sources = fcListNew(c);
+    for (i = 0; i < m->classes->count; i++) MapWrite(c, m, (FcMapClass*)m->classes->items[i]);
+    FC_DICT_EACH(m->sites, e) {
+        FcMapSite* s = (FcMapSite*)e->value;
+        if (s->pair == NULL) continue;
+        s->className = s->cls->name;
+        s->method = fcFmt(c, "%c%d", !s->defined ? 'U' : s->pair->memo ? 'D' : 'M', s->pair->number);
+    }
+    m->again = true;
+    m->processed->count = m->processedCount;
+    if (m->modules) m->modules->count = m->moduleCount;
+    if (c->diags) c->diags->count = m->diagCount;
+    if (c->declared) c->declared->count = m->declaredCount;
+    if (getenv("FIRE_MAP_TEXT")) for (i = 0; i < m->sources->count; i++) fprintf(stderr, "%s", ((FcMapSource*)m->sources->items[i])->text);
+    return true;
+}
+/* ---- (native/forge/mapping.c ends: native/forge/typechecker3.c) ---- */
 /* ---- native/forge/typechecker4.c ---- */
 /* native/forge/typechecker4.c - last part: TC031 (what a call owns that the callee keeps without taking it), the walk over the nodes of the tree;
  * TC035/TC036 (locals that own what is stored elsewhere), the claims of setters, the interfaces of a program and the entry
@@ -33106,6 +33874,7 @@ FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every t
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
+FIRE_FEATURE(Mappings, 27, "`map!T x` (01.01.2027, SPEC 2.4.1): `__EnvCall` 19 - the number of an object, for a graph with a circle; only where such a mapping is")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33120,6 +33889,7 @@ FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
+FIRE_FEATURE_CALL(__EnvCall, 19, Mappings)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33429,6 +34199,7 @@ FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every t
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
+FIRE_FEATURE(Mappings, 27, "`map!T x` (01.01.2027, SPEC 2.4.1): `__EnvCall` 19 - the number of an object, for a graph with a circle; only where such a mapping is")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33443,6 +34214,7 @@ FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
+FIRE_FEATURE_CALL(__EnvCall, 19, Mappings)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33558,6 +34330,7 @@ FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every t
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
+FIRE_FEATURE(Mappings, 27, "`map!T x` (01.01.2027, SPEC 2.4.1): `__EnvCall` 19 - the number of an object, for a graph with a circle; only where such a mapping is")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33572,6 +34345,7 @@ FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
+FIRE_FEATURE_CALL(__EnvCall, 19, Mappings)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33681,6 +34455,7 @@ FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every t
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
+FIRE_FEATURE(Mappings, 27, "`map!T x` (01.01.2027, SPEC 2.4.1): `__EnvCall` 19 - the number of an object, for a graph with a circle; only where such a mapping is")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33695,6 +34470,7 @@ FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
+FIRE_FEATURE_CALL(__EnvCall, 19, Mappings)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33809,6 +34585,7 @@ FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every t
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
+FIRE_FEATURE(Mappings, 27, "`map!T x` (01.01.2027, SPEC 2.4.1): `__EnvCall` 19 - the number of an object, for a graph with a circle; only where such a mapping is")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33823,6 +34600,7 @@ FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
+FIRE_FEATURE_CALL(__EnvCall, 19, Mappings)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -40538,7 +41316,7 @@ static void CompileWith(FcComp* cm, FcWithExpr* with) {
     FcCtx* c = CC_;
     int i;
     FcUnaryExpr* copy = FC_NEW(c, FcUnaryExpr, .h = { EK_UnaryExpr, with->h.line }, .op = with->copy == UOP__NONE ? UOP_DeepCopy : with->copy, .operand = with->source);
-    CompileExpr(cm, (FcExpr*)copy);
+    CompileExpr(cm, with->copy == UOP_Map ? with->source : (FcExpr*)copy);
     if (with->copy == UOP__NONE) { E_op(cm, OP_FrozenCheck); E_u8(cm, 1); }
     for (i = 0; i < with->sets->count; i++) {
         FcWithSet* set = (FcWithSet*)with->sets->items[i];
@@ -41107,6 +41885,11 @@ static void CompileUnary(FcComp* cm, FcUnaryExpr* u) {
     }
     if (u->op == UOP_Take || u->op == UOP_TryTake) { CompileExpr(cm, u->operand); EmitTakeToScope(cm, 0, u->op == UOP_TryTake); return; }
     if (u->op == UOP_TryDelete) { CompileExpr(cm, u->operand); E_op(cm, OP_TryDelete); return; }
+    if (u->op == UOP_Map) {   /* (what the first run of the front end has: nobody runs it - mapping.c) */
+        if (cm->sh->c->maps && ((FcMaps*)cm->sh->c->maps)->again) fcCompNotSupported(cm, "The types of this 'map!' are not known here.");
+        CompileExpr(cm, u->operand);
+        return;
+    }
     if ((u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) && u->typedCopy) { CompileTypedCopy(cm, u); return; }
     if (u->op == UOP_FlatCopy || u->op == UOP_DeepCopy) {
         CompileExpr(cm, u->operand);
@@ -43728,6 +44511,8 @@ FIRE_NATIVE(37, "__SbCall")
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
+    fcMapBegin(c, processed, NULL);
+mapAgain:
     fe->program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
@@ -43739,6 +44524,7 @@ FIRE_NATIVE(37, "__SbCall")
     fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, 0);
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    if (fcMapAgain(c)) goto mapAgain;   /* (`map!T x`: mapping.c) */
     fcCheckLinks(c, fe->resolved, &L->store);
     fcDriverCheck(c, L, processed, fe->program, fe->resolved, false);
     return fe;
@@ -72834,6 +73620,8 @@ FIRE_NATIVE(37, "__SbCall")
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     intWidth = o->intWidth ? o->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t->intWidth;
     c->wideElems = intWidth < 64;
+    fcMapBegin(c, processed, sourceModules);
+mapAgain:
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) { fcListAdd(c, sourceModules, NULL); driven = true; }   /* (`forge test`) */
     fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, t->arrayWidth);
@@ -72843,6 +73631,7 @@ FIRE_NATIVE(37, "__SbCall")
     if ((o->mode >= 0 ? o->mode : L->executionMode) != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);   /* (the static types for the generator: not for a debug build, where the values stay as the VM has them) */
     c->programWordWidth = t->wordWidth;   /* (the type checker computes `word` as the target does) */
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    if (fcMapAgain(c)) goto mapAgain;   /* (`map!T x`: mapping.c) */
     fcCheckLinks(c, resolved, &L->store);
     fcDriverCheck(c, L, processed, program, resolved, false);
     compiled = fcCompileWith(c, program, resolved, &L->registry, false, o->globalJobs - 1);
@@ -98932,6 +99721,8 @@ FIRE_NATIVE(37, "__SbCall")
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     intWidth = intOverride ? intOverride : plan->settings->intWidth != FC_NULL_INT ? plan->settings->intWidth : L->directiveIntWidth != FC_NULL_INT ? L->directiveIntWidth : t ? t->intWidth : 64;
     c->wideElems = intWidth < 64;
+    fcMapBegin(c, processed, sourceModules);
+mapAgain:
     program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver && fcTestDriverApply(c, program, processed, firstUserSource)) fcListAdd(c, sourceModules, NULL);   /* (`forge test`) */
     /* CheckLibraryHasNoEntryPoint */
@@ -98963,6 +99754,7 @@ FIRE_NATIVE(37, "__SbCall")
         if (mode != 0) resolved->typeNotes = fcDictNew(c, FC_KEY_PTR);
     }
     fcTypeCheckRun(c, program, resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    if (fcMapAgain(c)) goto mapAgain;   /* (`map!T x`: mapping.c) */
     fcCheckLinks(c, resolved, &L->store);
     /* (a program: E6004; the sources of the command line - no project - name no file, as the warnings of the type checker) */
     if (plan->project && plan->project->project->type != PJ_LIBRARY) fcDriverCheck(c, L, processed, program, resolved, plan->files == 0);
@@ -122373,11 +123165,11 @@ static const char* const svKeywords[] = {
 };
 static const char* const svTypeKeywords[] = { "bool", "int", "float", "char", "string", "byte", "word", "any" };
 /* The contextual words (docs/language/01-basics.md "Keywords"): names everywhere, words only where they mean something - offered only there (svFitsContext) */
-static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where", "delete", "frozen" };
+static const char* const svContextualKeywords[] = { "is", "of", "from", "under", "alive", "temporary", "local", "global", "where", "delete", "frozen", "map" };
 
 /* Does the contextual word `kw` mean something at `wordStart` (the start of the word being typed), as the parser reads it: `is` after an operand on the same
  * line (`x is of T`, `x is in "m"`, `where T is of A`), `of`/`under`/`alive`/`temporary`/`local`/`global` after `is`, `from` after `is` or `coerce`, `where` after the head of a generic class
- * or method (`>` or `)`), `delete` at the start of a statement and after `try` and `catch`, `frozen` where a type or a declaration may begin. */
+ * or method (`>` or `)`), `delete` at the start of a statement and after `try` and `catch`, `frozen` where a type or a declaration may begin, `map` where a value may (`map!T x`). */
 static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char* kw) {
     int p = wordStart - 1, e, b;
     const char* before = NULL;
@@ -122386,6 +123178,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
     while (p >= 0 && svIsSpaceTab(s[p])) p--;
     if (streq0(kw, "delete") && (p < 0 || s[p] == '\n' || s[p] == '\r' || s[p] == '{' || s[p] == '}' || s[p] == ';' || s[p] == ')')) return true;
     if (streq0(kw, "frozen") && (p < 0 || strchr("\n\r{};(,<!$", s[p] < 128 ? (int)s[p] : 'a') != NULL)) return true;
+    if (streq0(kw, "map") && p >= 0 && s[p] < 128 && strchr("=(,:?[", (int)s[p]) != NULL) return true;
     if (p < 0 || s[p] == '\n' || s[p] == '\r') return false;
     if (streq0(kw, "where")) return s[p] == '>' || s[p] == ')';
     if (!svIsWord(s[p])) return streq0(kw, "is") && (s[p] == ')' || s[p] == ']' || s[p] == '"' || s[p] == '\'');
@@ -122403,6 +123196,7 @@ static bool svFitsContext(FcCtx* t, const uint16_t* s, int wordStart, const char
     }
     else if (streq0(kw, "frozen")) r = streq0(before, "of") || streq0(before, "public") || streq0(before, "private") || streq0(before, "protected") || streq0(before, "static") || streq0(before, "readonly");
     else if (streq0(kw, "delete")) r = streq0(before, "try") || streq0(before, "else") || streq0(before, "catch");
+    else if (streq0(kw, "map")) r = streq0(before, "return") || streq0(before, "in");
     else if (streq0(kw, "from")) r = streq0(before, "is") || streq0(before, "coerce");
     else r = streq0(before, "is");
     return r;

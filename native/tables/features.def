@@ -75,6 +75,7 @@ FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every t
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
 FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
+FIRE_FEATURE(Mappings, 27, "`map!T x` (01.01.2027, SPEC 2.4.1): `__EnvCall` 19 - the number of an object, for a graph with a circle; only where such a mapping is")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -89,6 +90,7 @@ FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
 FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
+FIRE_FEATURE_CALL(__EnvCall, 19, Mappings)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.

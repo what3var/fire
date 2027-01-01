@@ -1,0 +1,8 @@
+title: forge serve - a mapping 'map!T x': the error of a field without a source (TC075) in the editor, 'map' offered where a value begins, the types behind 'map!'
+sh printf '%s\n' '{"id":1,"method":"initialize","params":{"debounce":20}}' '{"method":"open","params":{"path":"$OUT/a.fire","version":1,"text":"class A { public int X = 1 }\nclass B { public int X; public int Y }\nvar a = new A()\nvar b = map!B a\nvar c = map!B a with { .Y = 2 }\nvar d = ma\nvar e = map!B"}}' '{"id":2,"method":"completion","params":{"path":"$OUT/a.fire","offset":142}}' '{"id":3,"method":"completion","params":{"path":"$OUT/a.fire","offset":156}}' '{"method":"open","params":{"path":"$OUT/b.fire","version":1,"text":"class A { public int X = 1 }\nclass B { public int X; public int Y }\nvar a = new A()\nvar b = map!B a\nvar c = map!B a with { .Y = 2 }\n"}}' '{"id":4,"method":"diagnose","params":{"path":"$OUT/b.fire"}}' '{"id":7,"method":"shutdown"}' '{"method":"exit"}' > $OUT/serve.in
+sh $FORGE serve < $OUT/serve.in > $OUT/serve.out 2> $OUT/serve.err; cat $OUT/serve.out
+contains "{\"text\":\"map\",\"kind\":\"keyword\""
+contains "{\"id\":3,\"result\":{\"replaceStart\":155,\"items\":[{\"text\":\"B\",\"kind\":\"class\""
+contains "\"code\":\"TC075\",\"message\":\"'map!B': 'Y' of 'B' gets no value"
+sh test $(grep "^{\"id\":4," $OUT/serve.out | grep -o TC075 | wc -l) = 1
+sh test ! -s $OUT/serve.err

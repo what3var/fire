@@ -3672,8 +3672,14 @@ Stand: umgesetzt, zusammen mit den eingefrorenen Arrays selbst ([FROZEN_ARRAYS](
 Klassen und `int lambda<frozen int[]>` sind eigene Typen, beim Kompilieren und zur Laufzeit, in VM und nativ. Nicht gebaut: eingefrorene Puffer (`byte`, `word`), `frozen T xs[]` mit einem Typparameter, das Ablegen von Konstanten im Flash.
 
 **Besitzer, 01.01.2027** (wörtlich): **"copy kopiert nur zwischen kompatiblen typen, oder? Mir geht es um das mapping zwischen objekten, bzw darum, ob wir dafür ein extra keyword einführen sollten."**
-Stand: offen, gebaut ist nichts. `copy x` behält die Klasse, `copy!T x` wandelt nur Arrays, Listen, Dictionaries und deren Zahlen; `copy!PersonDto p` ist TC050, `copy!List<PersonDto> personen` wirft erst zur Laufzeit. Vorschlag: ein eigenes Wort
+Stand: umgesetzt, siehe den nächsten Eintrag. Beim Fragen galt: `copy x` behält die Klasse, `copy!T x` wandelt nur Arrays, Listen, Dictionaries und deren Zahlen; `copy!PersonDto p` ist TC050, `copy!List<PersonDto> personen` wirft erst zur Laufzeit. Vorschlag: ein eigenes Wort
 `map!PersonDto p`, auch mit `with { ... }` und für Listen: gleichnamige öffentliche Felder, ein Zielfeld ohne Quelle ist ein Buildfehler, überzählige Felder der Quelle entfallen.
 
 **Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Im Anschluss gehe bitte das Mapping an. Per Attribut [Map AnotherName] sollen Alternative namen fürs mapping definiert werden können. Diese werden in beide Richtungen benutzt. Wenn dadurch nicht mehr klar ist, von welchem feld das ziel seinen wert erhält, wird das zur compilezeit als fehler gemeldet."**
-Stand: in Arbeit.
+Stand: umgesetzt (SPEC 2.4.1, [Ownership](language/13-ownership.md), Fälle 7006 bis 7009, `linkage/map-in-library`, Bytecode-Stufe 27): `map!T x`, `map! x`, mit `with { ... }`; `[Map Name]` an Feldern und Properties, auf beiden Seiten und in beide
+Richtungen; mehr als eine Quelle, keine Quelle oder ein unpassender Typ ist TC075, der eigene Name hat keinen Vorrang. Objekte darin, Listen, Dictionaries und Arrays werden mit abgebildet, Kreise (Kind kennt Elternteil) bleiben Kreise. Selbst festgelegt, weil nicht
+gefragt: ein Zielfeld mit Anfangswert darf ohne Quelle bleiben; ein Konstruktor wird über seine Parameternamen versorgt; Objekte derselben Klasse verhalten sich wie bei `copy`. Dabei behoben: ein Attribut vor einer Auto-Property war ein Syntaxfehler;
+`copy!List<FremdeKlasse>` ist jetzt ein Buildfehler (TC050) statt einer Ausnahme zur Laufzeit.
+
+**Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Das Problem mit der unsichtbaren Load-Methode sollten wir vielleicht noch beheben"**
+Stand: umgesetzt (`linkage/imported-names`). Nach `#import "Base"` kannte die Typprüfung `Base.People.Load(p)`, aber nicht `People.Load(p)`: das Ergebnis wurde ohne Cast zu `any`. Statische Methoden, Felder und Properties importierter Klassen haben jetzt auch über den kurzen Namen ihren Typ.

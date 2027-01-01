@@ -601,6 +601,8 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     arr = (FcProcessed**)fcAlloc(c, sizeof(FcProcessed*) * (size_t)processed->count);
     for (i = 0; i < processed->count; i++) arr[i] = (FcProcessed*)processed->items[i];
     c->wideElems = L->directiveIntWidth != FC_NULL_INT && L->directiveIntWidth < 64;
+    fcMapBegin(c, processed, NULL);
+mapAgain:
     fe->program = fcParseMultiple(c, arr, processed->count);
     if (c->testDriver) fcTestDriverApply(c, fe->program, processed, firstUserSource);   /* (`forge test`) */
     fcMonitorStep(0, "Compiling fire: resolving names", 1, 4);
@@ -612,6 +614,7 @@ static FcFrontend* fcCompileFrontend(FcCtx* c, const char* path, const char* pre
     fcSetArrayWidth(c, intWidth, 0, L->directiveArrayWidth, 0);
     fcMonitorStep(0, "Compiling fire: checking types", 2, 4);
     fcTypeCheckRun(c, fe->program, fe->resolved, strict, firstUserSource, firstUserSource, intWidth, floatWidth, fcNativeReturnTypes(L));
+    if (fcMapAgain(c)) goto mapAgain;   /* (`map!T x`: mapping.c) */
     fcCheckLinks(c, fe->resolved, &L->store);
     fcDriverCheck(c, L, processed, fe->program, fe->resolved, false);
     return fe;
