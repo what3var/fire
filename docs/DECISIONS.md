@@ -3653,3 +3653,10 @@ eigene Plugin zuerst drankommen?
 **Antwort des Besitzers, 31.12.2026** (wörtlich): **"Kümmere dich gerne erstmal um 1 & 2"** Stand: beides umgesetzt. 1: Variable `E4051`, Feld `E4052`, Feld eines Records `TC026` (SPEC 5.4.2, Fälle 6987, 6988); im eigenen Konstruktor bleibt es
 erlaubt. Ist die Methode vor dem Aufruf nicht bekannt (Empfänger `any`), kommt nur der Wert an, und ein `ref`-Parameter wirft die `ArgumentException`. Dabei gefunden und behoben: ein `fire`-Block durfte eine globale `readonly`-Variable
 überschreiben (Fall 6989). 2: im Code eines Plugins kommen dessen Dateien zuerst, dann das Programm, dann die anderen Plugins (`linkage/plugin-resources`, Bytecode-Stufe 25).
+
+**Frage** (31.12.2026): Laut SPEC 8.6 setzt nur ein Konstruktor der Klasse selbst ihre `readonly`-Felder, der Compiler lässt es auch in abgeleiteten Klassen zu. Soll das ein Buildfehler werden?
+**Antwort des Besitzers, 01.01.2027** (wörtlich): **"Dann lass uns die Spec anpassen. Ich finde es sinnig, sie auch von erben aus setzen zu können, so lang die beschränkung "nur im konstruktor setzbar" weiter gilt."** Stand: umgesetzt
+(SPEC 8.6, Fälle 6990, 6991). Das Verhalten bleibt, die Fehlertexte nennen die abgeleiteten Klassen; `ref` im abgeleiteten Konstruktor gilt genauso.
+
+**Besitzer, 01.01.2027** (wörtlich): **"Haben wir tatsächlich schon records in der sprache? immutables standen ja eigentlich noch als todo auf der liste. wenn wir da schon einen ansatz haben, ist das ja ein guter startpunkt"** Stand: Records gibt
+es ([08-classes](language/08-classes.md#records)): flach und tief unveränderlich, gleich nach Inhalt, `r with { ... }`. Es fehlen unveränderliche Arrays und Listen; ein Record nimmt deshalb keine auf (TC027). Noch nichts entschieden.

@@ -1,0 +1,6 @@
+error E4052: 'C.Fixed' is 'readonly' and can only be assigned inside a constructor of its class or of a class derived from it (line 7)
+error E4052: 'C.Fixed' is 'readonly' and can only be assigned inside a constructor of its class or of a class derived from it (line 11)
+error E4052: 'C.Fixed' is 'readonly' and can only be assigned inside a constructor of its class or of a class derived from it (line 12)
+error E4052: 'C.Fixed' is 'readonly', so it cannot be passed to the 'ref' parameter 'x' of 'Set': the method may write it - copy the value to a variable (line 13)
+error E4052: 'C.Fixed' is 'readonly', so it cannot be passed to the 'ref' parameter 'x' of 'Set': the method may write it - copy the value to a variable (line 15)
+error E4052: 'C.Fixed' is 'readonly', so it cannot be passed to the 'ref' parameter 'x' of 'Set': the method may write it - copy the value to a variable (line 16)

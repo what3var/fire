@@ -1,0 +1,15 @@
+// SPEC 8.6: a constructor of a derived class sets the readonly fields it inherits - by this, by the bare name, through a ref parameter, over several classes
+class U { public static undefined Set(ref int x) { x = x + 10 } }
+class C<T> {
+    public readonly int Fixed = 1
+    public readonly T Value
+    public readonly int Left = 5
+}
+class D : C<string> {
+    construct() { this.Fixed = 3; Left = 6; this.Value = "text" }
+}
+class E : D {
+    construct(int n) { this.Fixed = this.Fixed + n; U.Set(this.Left) }
+}
+var e = new E(4)
+print(e.Fixed + " " + e.Left + " " + e.Value)

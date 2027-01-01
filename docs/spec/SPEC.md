@@ -3525,13 +3525,14 @@ declaration. A `readonly` variable (local or global) MUST have an
 initializer (or an array size, `readonly int arr[10]`) and can
 never be assigned again afterwards – every later `=` assignment is a
 compile error, also in a `fire` block. Neither goes to a `ref` parameter (5.4.2). A `readonly` field can only be assigned inside a constructor
-**of the declaring class itself** via `this.field = ...` (not
-in other methods of the same class, not in derived classes, not
-from outside) – this allows fields to be expressed that are set once per instance and are then
-immutable (like C#'s `readonly`).
+**of its class or of a class derived from it** (since 1.1.2027: a derived constructor may set what it
+inherits, also what the base constructor has set already; C# allows only the declaring class), as
+`this.field = ...` or by its bare name - not in other methods, not in a lambda, not for
+another object (`other.field = ...`) and not from outside. So a field is open while its object is
+constructed and immutable afterwards.
 
-**Known limit**: the check is static and only refers to the lexically recognizable case `this.field = ...`. An assignment via another
-target (`obj.field = ...`) is not detected yet, neither by the compiler nor at run time (see the roadmap of the language reference).
+The check is static (`E4052`): it needs the class of the object. Where that is not known (`any`), the write is an error only when every
+instance member of that name in the program is a `readonly` field; else nothing detects it, also not at run time.
 
 ### 8.7 `enum`
 

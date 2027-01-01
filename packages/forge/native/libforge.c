@@ -16416,7 +16416,7 @@ static void ResolveAssignTarget(FcResolver* r, FcExpr* target) {
             FcMemberExpr* me = (FcMemberExpr*)target;
             const char* staticAssignClassName;
             if (me->target->kind == EK_ThisExpr && r->currentClass != NULL && IsReadonlyField(r->currentClass, me->name) && !r->inConstructor)
-                RERR(me->h.line, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of the declaring class", r->currentClass->name, me->name);
+                RERR(me->h.line, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of its class or of a class derived from it", r->currentClass->name, me->name);
             r->colorColorHit = false;
             staticAssignClassName = ColorColorKeeps(r, me, TryResolveStaticMemberAccess(r, me), false);
             if (staticAssignClassName != NULL) {
@@ -16439,7 +16439,7 @@ static void ResolveAssignTarget(FcResolver* r, FcExpr* target) {
                 }
             }
             if (me->target->kind != EK_ThisExpr && IsReadonlyEverywhere(r, me->name))
-                RERR(me->h.line, "'%s' is 'readonly' and can only be assigned inside a constructor of its class (as 'this.%s = ...')", me->name, me->name);
+                RERR(me->h.line, "'%s' is 'readonly' and can only be assigned inside a constructor of its class or of a class derived from it (as 'this.%s = ...')", me->name, me->name);
             ResolveExpr(r, me->target);
             break;
         }
@@ -27041,7 +27041,7 @@ static void CheckRecordWrite(FcTC* t, const FcST* target, const char* name, FcEx
 }
 static void CheckReadonlyWrite(FcTC* t, const FcST* target, const char* name, FcExpr* receiver, int line) {
     const FcClassDecl* decl = ReadonlyOwner(t, target, name, receiver);
-    if (decl != NULL) ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of the declaring class", PlainName(t, decl->name), name), line);
+    if (decl != NULL) ReportError(t, TC_ReadonlyWriteCode, TF(t, "'%s.%s' is 'readonly' and can only be assigned inside a constructor of its class or of a class derived from it", PlainName(t, decl->name), name), line);
 }
 static void CheckRecordDecl(FcTC* t, FcClassDecl* decl) {
     int i;

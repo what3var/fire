@@ -350,7 +350,7 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E4049` | (no longer reported: `try Name(...)` for functions registered as "tryable" is gone, see `E3036`; the code is not used again) |
 | `E4050` | '…' is a COPY of the outer variable inside the lambda (capture) and cannot be assigned there (declare a new local variable with a different name) |
 | `E4051` | '…' is 'readonly' and cannot be assigned after its declaration; a `readonly` variable given to a `ref` parameter (copy the value to a variable) |
-| `E4052` | '….…' is 'readonly' and can only be assigned inside a constructor of the declaring class (`this.f = ...` outside a constructor; `obj.f = ...` where the class of `obj` is known - the type checker checks the member of that class, an error in lax mode too); a `readonly` field, also a static one, given to a `ref` parameter (copy the value to a variable) |
+| `E4052` | '….…' is 'readonly' and can only be assigned inside a constructor of its class or of a class derived from it (`this.f = ...` outside a constructor; `obj.f = ...` where the class of `obj` is known - the type checker checks the member of that class, an error in lax mode too); a `readonly` field, also a static one, given to a `ref` parameter (copy the value to a variable) |
 | `E4053` | '*' as an assignment target is only valid inside an 'unsafe' block |
 | `E4054` | Invalid assignment target |
 | `E4055` | '…' was already captured in this 'fire' |
