@@ -782,7 +782,12 @@ namespace Assistant {
                 if (a.Kind == "write") { result = act.Write(a.Path, a.Content) }
                 else if (a.Kind == "command") { result = act.Command(a.Content) }
                 else if (a.Kind == "git") { result = act.Git(a.Args) }
-                else if (a.Kind == "spark") { result = this.CallSpark(a.Path, Json.Parse(a.Content)!JsonObject) }
+                else if (a.Kind == "spark") {
+                    result = this.CallSpark(a.Path, Json.Parse(a.Content)!JsonObject)
+                    // (the circuit as it is now goes with the next question, the bubble only says that it was done)
+                    var now = result.IndexOf(" It is now:")
+                    if (a.Path == "change_circuit" && now > 0) { result = result.Substring(0, now) }
+                }
                 else if (a.Kind == "commit") {
                     string added = act.Git(Assistant.Actions.Words("add -A"))
                     var c = new List<string>()

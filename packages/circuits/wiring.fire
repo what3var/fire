@@ -73,6 +73,9 @@ namespace Circuits {
         // the words of a line ("..." keeps blanks together; a comma behind a word is none of it)
         static List<string> Words(string line) {
             var s = line.Replace("→", "->")
+            // (a remark in brackets behind it)
+            var remark = s.IndexOf(" (")
+            if (remark > 0 && s.EndsWith(")") && s.IndexOf("\"") < 0) { s = s.Substring(0, remark) }
             while (s.IndexOf(" ->") >= 0) { s = s.Replace(" ->", "->") }
             while (s.IndexOf("-> ") >= 0) { s = s.Replace("-> ", "->") }
             var out = new List<string>()
@@ -98,6 +101,8 @@ namespace Circuits {
 
         undefined Step(List<string> w) {
             var verb = w[0].ToLower()
+            // (the kind told before the name of a part that is there: remove Capacitor C2)
+            if (w.Count > 2 && this.PartOrNone(w[1]) == undefined && Circuits.Wiring.IsKind(w[1]) && this.PartOrNone(w[2]) != undefined && verb != "add") { w.RemoveAt(1) }
             if (verb == "add") {
                 this.Add(w)
                 return
@@ -105,7 +110,7 @@ namespace Circuits {
             if (verb == "remove" || verb == "delete") {
                 if (w.Count < 2) { throw new ArgumentException("remove needs the name of a part.") }
                 // (its values and pins may be told with it)
-                for (defined int i = 1; i < w.Count; i++) { if (w[i].IndexOf("=") < 0 && w[i].IndexOf("->") < 0) { this.Remove(this.Part(w[i])) } }
+                for (defined int i = 1; i < w.Count && w[i] != "from"; i++) { if (w[i].IndexOf("=") < 0 && w[i].IndexOf("->") < 0) { this.Remove(this.Part(w[i])) } }
                 return
             }
             if (verb == "set") {
@@ -269,7 +274,7 @@ namespace Circuits {
         public static string Check(Circuits.Element e, string key, string value) {
             var props = ";" + Circuits.Symbols.Entry(e.Type).Split("|")[2]
             defined int at = props.IndexOf(";" + key + ":")
-            if (at < 0) { return (e.Name == "" ? "It" : e.Name) + " is a " + e.Type + " and has no '" + key + "'. It has: " + ", ".Join(e.Keys) + "." + (key == "resistance" ? " A resistor for it is a part of its own: add Resistor ..." : "") }
+            if (at < 0) { return (e.Name == "" ? "It" : e.Name) + " is a " + e.Type + " and has no '" + key + "'. It has: " + ", ".Join(e.Keys) + "." }
             // (a kind that is a unit, or a plain number)
             var rest = props.Substring(at + key.Length + 2)
             var kind = rest.Substring(0, rest.IndexOf("="))
@@ -285,6 +290,11 @@ namespace Circuits {
         static string MainKey(Circuits.Element e, string value) {
             foreach (k in e.Keys) { if (Circuits.Wiring.Check(e, k, value) == "") { return k } }
             return ""
+        }
+
+        static bool IsKind(string word) {
+            foreach (line in Circuits.Symbols.Catalog()) { if (line.Split("|")[1].ToLower() == word.ToLower()) { return true } }
+            return false
         }
 
         static string TypeOf(string word) {
@@ -312,6 +322,7 @@ namespace Circuits {
                 return
             }
             var type = Circuits.Wiring.TypeOf(w[1])
+            if (type == "Led" && this.LedWithResistor(w)) { return }
             if (type == "Wire") { throw new ArgumentException("A wire is made by connect, e.g. connect R1.b C1.a") }
             if (type == "Ground") { throw new ArgumentException("Ground is there as the node GND: connect a pin to it, e.g. connect R1.b GND") }
             var s = this.schematic
@@ -355,6 +366,33 @@ namespace Circuits {
             }
             this.Place(e, slots, to, ground)
             this.Wire(e, slots, to, ground)
+        }
+
+        // "add Led D2 resistance=470 a->N4 b->GND": the LED and the resistor in series with it, as two parts; false: no resistance is told
+        bool LedWithResistor(List<string> w) {
+            defined int at = -1
+            defined int pin = -1
+            for (defined int i = 2; i < w.Count; i++) {
+                if (w[i].StartsWith("resistance=") || w[i].StartsWith("resistor=")) { at = i }
+                var end = w[i].ToLower()
+                if (end.StartsWith("a->") || end.StartsWith("1->") || end.StartsWith("anode->") || end.StartsWith("+->")) { pin = i }
+            }
+            if (at < 0) { return false }
+            if (pin < 0) { throw new ArgumentException("The resistor of an LED is at its pin a: say where that goes (a->NODE).") }
+            defined int k = 90
+            var free = false
+            while (!free) {
+                k = k + 1
+                free = true
+                foreach (n in this.nodes) { if (n.Name.ToUpper() == "N" + k) { free = false } }
+            }
+            var value = w[at].Substring(w[at].IndexOf("=") + 1)
+            var node = w[pin].Substring(w[pin].IndexOf("->") + 2)
+            this.Step(Circuits.Wiring.Words("add Resistor " + this.schematic.FreeName("Resistor") + " resistance=" + value + " a->" + node + " b->N" + k))
+            w[pin] = "a->N" + k
+            w.RemoveAt(at)
+            this.Step(w)
+            return true
         }
 
         // puts the pins of an element on their nodes, those on ground last (a ground goes where there is room then)

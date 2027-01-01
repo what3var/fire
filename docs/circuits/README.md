@@ -788,6 +788,7 @@ to nothing, no ground). `Netlist(true)` adds the voltage of each node, once the 
 | | |
 | --- | --- |
 | `add Resistor R2 resistance=1k a->VCC b->N1` | a part: its kind, its name (without one the next free), its values, its pins with the node each goes to. A value alone is the main one (`add Resistor R2 1k`) |
+| `add Led D2 color=blue resistance=470 a->N4 b->GND` | an LED and a resistor in series with it, as two parts |
 | `remove C1` | takes it out, with the wires that would lead nowhere then |
 | `connect R1.b C1.a` | joins the two nodes |
 | `connect C1 a->N2` | the pin leaves the node it was on and goes to this one |

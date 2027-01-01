@@ -442,13 +442,15 @@ namespace SparkApp {
                    "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the circuit; empty: the active one\"}," +
                    "\"part\":{\"type\":\"string\",\"description\":\"the name of the part\"},\"property\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"part\",\"property\",\"value\"]}",
                    func (JsonObject a) on this => { return this.SetCircuitValue(a) })
-            s.Tool("change_circuit", "Adds, removes, connects and disconnects parts of a circuit (.biscuit), all in one call, one change a line. " +
-                                     "The lines: add TYPE NAME key=value pin->node (e.g. add Resistor R2 resistance=1k a->VCC b->D1.a), remove NAME, connect R1.b C1.a, " +
-                                     "disconnect R1.b, set R1 resistance=470. A pin that changes its node: connect R1 a->VCC. A node is GND, a name from describe_circuit (N1, VCC), a pin (R1.a) or a new one (N99). " +
-                                     "Each part is a line of its own; an LED with its resistor is two: add Led D9 color=red a->N4 b->N98, then add Resistor R9 resistance=330 a->N98 b->GND. " +
-                                     "To put a part in between: disconnect the pin, then add the part with its two pins on both sides. " +
-                                     "Places and wires are found by themselves. Types: Resistor, Capacitor, Inductor, Led, Diode, Zener, Transistor, Mosfet, OpAmp, " +
-                                     "Timer555, Switch, PushButton, Potentiometer, Source, Rail, Lamp, Buzzer, Motor, Scope, And, Or, Not and more. " +
+            s.Tool("change_circuit", "Adds, removes and wires parts of a circuit (.biscuit). `changes` holds only the changes, one a line, without explanations:\n" +
+                                     "add Resistor R9 resistance=1k a->N4 b->GND\n" +
+                                     "add Led D9 color=red resistance=330 a->N4 b->GND (the resistor in series is added with it)\n" +
+                                     "remove C2\n" +
+                                     "connect R1 a->VCC (moves pin a of R1 to the node VCC, its other pins stay)\n" +
+                                     "disconnect R1.b\n" +
+                                     "To put a part S9 between R1.b and D1.a, two lines: disconnect D1.a, then add Switch S9 a->R1.b b->D1.a\n" +
+                                     "A node is GND, a name from describe_circuit (N1, VCC), a pin (R1.a) or a new one (N99). Kinds: Resistor, Capacitor, Inductor, Led, Diode, Zener, " +
+                                     "Transistor, Mosfet, OpAmp, Timer555, Switch, PushButton, Potentiometer, Source, Rail, Lamp, Buzzer, Motor, Scope, And, Or, Not and more. " +
                                      "All changes are made or none; the user sees them and can undo them.",
                    "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"the circuit; empty: the active one\"}," +
                    "\"changes\":{\"type\":\"string\",\"description\":\"the changes, one a line\"}},\"required\":[\"changes\"]}",

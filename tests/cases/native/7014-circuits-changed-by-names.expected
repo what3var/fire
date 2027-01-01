@@ -48,7 +48,7 @@ Nodes:
 - N1: R1.b, R2.a
 - N2: D1.a, R2.b, C1.a
 
-> - remove C1 capacitance=100n | - set R1 resistance=470
+> - remove Capacitor C1 capacitance=100n (not needed) | - set R1 resistance=470
 Parts:
 - Rail VCC waveform=dc, voltage=9; pins a->VCC
 - Resistor R1 resistance=470; pins a->VCC, b->N1
@@ -92,9 +92,26 @@ as before
 > add Resistor R1
 no: 'add Resistor R1': There is a part 'R1' already.
 as before
-> add Led D2 resistance=1k
-no: 'add Led D2 resistance=1k': D2 is a Led and has no 'resistance'. It has: color, rated. A resistor for it is a ...
+> add Resistor R1 1k
+no: 'add Resistor R1 1k': There is a part 'R1' already.
 as before
+> add Led D2 frequency=1k
+no: 'add Led D2 frequency=1k': D2 is a Led and has no 'frequency'. It has: color, rated.
+as before
+> add Led D2 blue resistance=470 a->VCC b->GND
+Parts:
+- Rail VCC waveform=dc, voltage=9; pins a->VCC
+- Resistor R1 resistance=470; pins a->VCC, b->N1
+- Led D1 color=green; pins a->N1, b->GND
+- Resistor R2 resistance=1k; pins a->N1, b->N1
+- Resistor R3 resistance=470; pins a->VCC, b->N2
+- Led D2 color=blue; pins a->N2, b->GND
+Nodes:
+- GND: D1.b, D2.b
+- VCC: VCC.a, R1.a, R3.a
+- N1: R1.b, D1.a, R2.a, R2.b
+- N2: R3.b, D2.a
+
 > please help
 no: 'please help': 'please' is no change: add, remove, connect, disconnect or set.
 as before
