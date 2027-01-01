@@ -178,6 +178,7 @@ static const char* ArrayTypeText(FcComp* cm, const FcTypeRef* t) {
     FcBuf name = {0};
     int k;
     element->arrayRank = 0;
+    if (t->frozen) { fcBufStr(&name, "frozen "); fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays); }
     if (streq0(element->baseName, "int") && element->bitWidth == 8 && element->isUnsigned) fcBufStr(&name, "byte");
     else if ((streq0(element->baseName, "int") || streq0(element->baseName, "float")) && element->bitWidth != FC_NULL_INT && element->bitWidth > 0)
         fcBufFmt(&name, "%s[%d]", element->baseName, element->bitWidth);
@@ -195,6 +196,7 @@ static const char* ParamTypeText(FcComp* cm, const FcTypeRef* tr) {
     if (tr == NULL || tr->lambdaSignature != NULL || (tr->typeArgs != NULL && !tr->ofParam)) return NULL;
     elem = fcTrCopy(CC_, tr);
     elem->arrayRank = tr->ofParam ? tr->arrayRank - tr->paramRank : 0;
+    if (elem->plainRanks) elem->plainRanks -= tr->paramRank;
     t = TypeArgText(cm, elem, cm->enclosingClass, NULL, 0);
     if (t[0] == '!' || t[0] == '?') t++;
     if (t[0] != '$' && !tr->ofParam) return NULL;
@@ -2223,6 +2225,7 @@ static const char* CopyShown(FcCtx* c, const FcTypeRef* t) {
         if (t->bitWidth != FC_NULL_INT && t->bitWidth > 0 && (streq0(t->baseName, "int") || streq0(t->baseName, "float"))) fcBufFmt(&b, "[%d]", t->bitWidth);
     }
     for (i = 0; i < t->arrayRank; i++) fcBufStr(&b, "[]");
+    if (t->frozen && t->plainRanks == 0) return fcFmt(c, "frozen %s", fcBufDone(c, &b));
     return fcBufDone(c, &b);
 }
 static FcExpr* CopyLit(FcCtx* c, int line, FcValueKind kind, int64_t n, const char* s) {
@@ -2251,12 +2254,23 @@ static FcExpr* CopyConverter(FcComp* cm, const FcTypeRef* t, int mode, bool top,
         fcListAdd(c, targs, (void*)t);
         return CopyNew(c, line, "__CopyCheck", targs, args);
     }
+    if (t->frozen && t->arrayRank > 0 && t->plainRanks == 0) {   /* (`frozen int[]`: the new array, which nobody else knows yet, is frozen - docs/spec/FROZEN_ARRAYS.md) */
+        FcTypeRef* plain = fcTrCopy(c, t);
+        if (t->arrayRank == 1) plain->frozen = 0; else plain->plainRanks = 1;
+        args = fcListNew(c);
+        fcListAdd(c, args, CopyLit(c, line, VK_String, 0, CopyShown(c, t)));
+        fcListAdd(c, args, CopyLit(c, line, VK_Int, mode, NULL));
+        fcListAdd(c, args, CopyConverter(cm, plain, mode, top, line));
+        fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
+        return CopyNew(c, line, "__CopyFrozen", NULL, args);
+    }
     if (t->arrayRank > 0) {
         FcTypeRef* elem = (FcTypeRef*)fcAlloc(c, sizeof *elem);
         int code = 0;
         if (t->arrayRank == 1 && t->nonNull) args->items[1] = CopyLit(c, line, VK_Int, mode | 4, NULL);   /* (`defined int[]`: an undefined element throws) */
         *elem = *t;
         elem->arrayRank = t->arrayRank - 1;
+        if (elem->plainRanks) elem->plainRanks--;
         fcListAdd(c, args, CopyConverter(cm, elem, mode, false, line));
         if (elem->arrayRank == 0 && elem->pointerDepth == 0) {
             if (streq0(b, "word")) code = 9;

@@ -82,6 +82,7 @@ Interface, richtig? Dann gebe ihnen Count"): an `int[]` is an `IReadOnlyList<int
 run time) and with `is of IReadOnlyList<int>`. The element type is compared as for `IEnumerable<T>` (4.8): exactly that type for numbers, the width
 ignored where the plain kind is wanted (an `int[8] a[]` is an `IReadOnlyList<int>`); an `IReadOnlyList<int[8]>` takes only an array of that
 width (23.12.2026).
+A [`frozen T[]`](FROZEN_ARRAYS.md) is a type of its own that nobody writes: neither goes where the other is declared (`copy!`), and it is covariant - a `frozen Circle[]` is a `frozen Shape[]`, a `frozen defined int[]` a `frozen int[]`.
 
 3.5 **Direct types** are not affected: `Animal a = dog` fits, `dog!Wolf` and `dog!Animal` are casts the compiler proves (no instruction),
 `animal!Wolf` is checked at run time (owner, Q1).
@@ -181,7 +182,7 @@ relation that are left, with the reason of each: [TYPE_RELATION_EXCEPTIONS](TYPE
 
 ## 7. Still open
 
-- Immutable types in general (owner, Q6) - a topic of their own; the proposal for arrays: [IMMUTABLE_ARRAYS](IMMUTABLE_ARRAYS.md).
+- Immutable types in general (owner, Q6): frozen classes and [frozen arrays](FROZEN_ARRAYS.md) exist; an unchangeable dictionary does not.
 - What is left of the conditions of type parameters: [CONSTRAINTS](CONSTRAINTS.md).
 
 ## 8. Where the rule is enforced

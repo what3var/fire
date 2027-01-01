@@ -1499,6 +1499,7 @@ static const char* OperatorText(FcTC* t, const char* name) {
 static const char* AccessText(FcAccess a) { return a == ACC_Private ? "private" : a == ACC_Protected ? "protected" : "public"; }
 static void TypeTextB(FcTC* t, FcBuf* b, const FcTypeRef* ty) {
     int i;
+    if (ty->frozen) fcBufStr(b, "frozen ");
     fcBufStr(b, ty->nonNull ? "defined " : ty->mayUndef ? "undefined " : "");
     if (ty->lambdaSignature && !ty->nonNull && !ty->mayUndef) { fcTrText(b, ty); return; }
     fcBufStr(b, ty->isUnsigned && ty->bitWidth == 8 && streq0(ty->baseName, "int") ? "byte" : PlainName(t, ty->baseName));
@@ -2722,6 +2723,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (inc->target->kind == EK_IdentifierExpr) CheckImplicitThisAccess(t, (FcIdentifierExpr*)inc->target, MU_Write);
             stepped = inc->target->kind == EK_MemberExpr ? InferMember(t, (FcMemberExpr*)inc->target, MU_Write) : Infer(t, inc->target);
             if (inc->target->kind == EK_MemberExpr) NoteResumePlace(t, inc->target, inc->target, stepped);
+            if (inc->target->kind == EK_IndexExpr) FrozenStore(t, (const FcST*)fcDictGet(&t->exprTypes, ((FcIndexExpr*)inc->target)->target), inc->h.line);
             if (inc->cut) inc->cutTo = stepped->kind == STK_Char ? 6 : stepped->kind == STK_Word ? 5 : stepped->kind != STK_Int ? 0 : stepped->raw ? 1 : stepped->bits == 8 ? 2 : stepped->bits == 16 ? 3 : stepped->bits == 32 ? 4 : 0;
             if (inc->cut && stepped->kind == STK_Enum) ReportError(t, TC_CutCode, TF(t, "Only a number, a word or a char can be cut: '%s' of the enum '%s' is the next entry", inc->isIncrement ? "x++" : "x--", S_(t, stepped)), expr->line);
             NoteVarWidth(t, inc->target, stepped, NULL, expr, inc->cut);
@@ -2992,11 +2994,14 @@ static FcTypeRef* TypeRefOfST(FcTC* t, const FcST* s) {
     FcTypeRef* r = (FcTypeRef*)fcAlloc(TC_, sizeof *r);
     int rank = 0, i;
     r->bitWidth = FC_NULL_INT;
+    if (s->kind == STK_Array && s->frozen) { r->nonNull = s->element && s->element->nul == NUL_Defined; }
     while (s->kind == STK_Array && s->element) {
         if (s->closedArray && s->elemBits) r->bitWidth = s->elemBits;
+        if (s->frozen) r->frozen = -1; else r->plainRanks++;
         rank++;
         s = s->element;
     }
+    if (!r->frozen) r->plainRanks = 0;
     r->arrayRank = rank;
     switch (s->kind) {
         case STK_Int:
@@ -3049,6 +3054,7 @@ static const char* CopyTargetProblem(FcTC* t, const FcST* s, bool cut, bool top)
 /* the value a typed copy copies: the same kind of container (or a value whose type is not known - the run time checks it) */
 static bool CopySourceFits(FcTC* t, const FcST* source, const FcST* target) {
     if (stIsDynamic(source) || source->kind == STK_Object || source->kind == STK_Undefined) return true;
+    if (target->kind == STK_Array && source->kind == STK_Class && source->cls != NULL) return streq0(source->cls, "List") || DerivesFrom(t, source->cls, "List");
     if (target->kind == STK_Array) return source->kind == STK_Array;
     if (source->kind != STK_Class || source->cls == NULL) return false;
     return streq0(source->cls, target->cls) || DerivesFrom(t, source->cls, target->cls);
@@ -3076,9 +3082,13 @@ static const FcST* InferTypedCopy(FcTC* t, FcUnaryExpr* u, const FcST* operand) 
         return ST_DYNAMIC;
     }
     if ((problem = CopyTargetProblem(t, target, u->copyCut, true)) != NULL) { ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s%s': %s", name, sign, S_(t, target), problem), u->h.line); return target; }
+    if (u->op == UOP_FlatCopy && target->kind == STK_Array && target->frozen && target->element->kind == STK_Array) {
+        ReportError(t, TC_TypedCopyCode, TF(t, "'flat' keeps the arrays inside an array, which can still change - a '%s' is made by 'copy!'", S_(t, target)), u->h.line);
+        return target;
+    }
     if (!CopySourceFits(t, operand, target))
         ReportError(t, TC_TypedCopyCode, TF(t, "A typed copy to '%s' copies %s, not a value of type '%s'", S_(t, target),
-            target->kind == STK_Array ? "an array or a buffer" : streq0(target->cls, "List") ? "a List" : "a Dictionary", S_(t, operand)), u->h.line);
+            target->kind == STK_Array ? "an array, a buffer or a List" : streq0(target->cls, "List") ? "a List" : "a Dictionary", S_(t, operand)), u->h.line);
     return target;
 }
 
@@ -3832,7 +3842,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
             CheckIndexKind(t, tt, index, ix->h.line);
             NoteReceiverTypeArgs(t, (FcExpr*)ix, tt);
             indexedTarget = tt;
-            if (tt->kind == STK_Array) { target = tt->element; indexedArray = tt; }
+            if (tt->kind == STK_Array) { target = tt->element; indexedArray = tt; FrozenStore(t, tt, ix->h.line); }
             else if (tt->kind == STK_Class && (setter = FindMethod(t, tt, "SetIndex", 2, &map)) != NULL) {
                 FcLambdaParam* p1 = (FcLambdaParam*)setter->params->items[1];
                 target = DeclaredOrDynamic(t, p1->type, p1->arrayRanks->count, map);

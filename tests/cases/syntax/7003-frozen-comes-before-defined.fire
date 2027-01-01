@@ -1,0 +1,2 @@
+// 'frozen' of an array: comes before defined
+defined frozen int x[] = []

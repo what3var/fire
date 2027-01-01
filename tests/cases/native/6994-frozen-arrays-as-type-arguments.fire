@@ -1,0 +1,87 @@
+frozen Shape { public int N
+    construct(int n) { this.N = n } }
+frozen Circle : Shape { construct(int n) : base(n) { } }
+frozen Pair<T> { public T A
+    construct(T a) { this.A = take a } }
+class Box<T> { public T V
+    construct(T v) { this.V = take v }
+    public T Get() { return this.V }
+    public T[] Many(int n) { T r[] = new T[n]
+        r[0] = this.V
+        return r } }
+class Maker {
+    public static Box<frozen Pair<T>[]> Pairs<T>(T a) { frozen Pair<T> p[] = [new Pair<T>(a)]
+        return new Box<frozen Pair<T>[]>(take p) } }
+class U {
+    public static int Sum(frozen int xs[]) { int s = 0
+        foreach (x in xs) s += x
+        return s }
+    public static string Kind(frozen int xs[]) { return "frozen" }
+    public static string Kind(int xs[]) { return "plain" }
+    public static T Same<T>(T v) { return v }
+    public static List<T> ListOf<T>(T v) { var l = new List<T>()
+        l.Add(copy v)
+        return l }
+    public static int Apply(int lambda<frozen int[]> f, frozen int xs[]) { return f(xs) }
+    public static R Map<T, R>(T v, R lambda<T> f) { return f(v) } }
+frozen int primes[] = [2, 3, 5]
+var l = new List<frozen int[]>()
+l.Add(copy primes)
+l.Add([7, 8])
+print("" + (l.Count) + " " + (l[1][1]) + " " + (U.Sum(l[0])))
+var d = new Dictionary<frozen int[], string>()
+d.Add(copy primes, "primes")
+frozen int again[] = [2, 3, 5]
+print("" + (d[again]) + " " + (again == primes) + " " + (again is from d))
+print("" + (U.Kind(primes)) + " " + (U.Kind([1])) + " " + (U.Kind(l[0])))
+print(U.Same(primes)[2])
+var lo = U.ListOf(primes)
+print(lo[0][0])
+print("" + (U.Apply(xs => xs.Length, primes)) + " " + (U.Apply((frozen int xs[]) => xs[0] + 1, primes)))
+print(U.Map(primes, x => x[1]))
+int lambda<frozen int[]> g = q => q[0]
+any ag = g
+if (ag is of lambda<frozen int[]>) print("lambda ok")
+print(ag is of lambda<int[]>)
+any al = l
+print("" + (al is of List<frozen int[]>) + " " + (al is of List<int[]>) + " " + (al is of IEnumerable<frozen int[]>) + " " + (al is of IEnumerable<IEnumerable<int>>))
+try { List<int[]> bad = al!List<int[]>
+} catch (Exception e) { print(e.Message) }
+try { al.Add([1, 2])
+    print("untyped ok") } catch (Exception e) { print(e.Message) }
+try { int w[] = [1]
+    al.Add(w) } catch (Exception e) { print(e.Message) }
+var b = new Box<frozen int[]>(copy primes)
+print(b.Get().Length)
+var many = b.Many(2)
+print("" + (many[0][1]) + " " + (many[1] == undefined))
+many[1] = [9]
+print(many[1][0])
+any am = many
+try { am[0][0] = 5 } catch (Exception e) { print(e.Message) }
+try { am[0] = am } catch (Exception e) { print(e.Message) }
+var ps = Maker.Pairs(4)
+any aps = ps
+print("" + (ps.V[0].A) + " " + (aps is of Box<frozen Pair<int>[]>) + " " + (aps is of Box<Pair<int>[]>))
+frozen Circle cs[] = [new Circle(1)]
+frozen Shape ss[] = copy cs
+any acs = cs
+print("" + (acs is of frozen Shape[]) + " " + (acs is of frozen Circle[]) + " " + (acs is of Shape[]))
+any ap = primes
+try { ap[0] = 1 } catch (Exception e) { print(e.Message) }
+try { int z[] = ap!int[] } catch (Exception e) { print(e.Message) }
+try { int z[] = [1]
+    any az = z
+    frozen int y[] = az!frozen int[] } catch (Exception e) { print(e.Message) }
+var cl = copy!List<frozen int[]> l
+print("" + (cl[1][0]) + " " + (cl.Count))
+frozen int grid[][] = copy!frozen int[][] [[1, 2], [3]]
+print("" + (grid[1][0]) + " " + (grid == copy grid))
+var lg = new List<frozen int[][]>()
+lg.Add(copy grid)
+print(lg[0][0][1])
+List<defined int> nums = new List<defined int>([1, 2])
+frozen int fromList[] = copy!frozen int[] nums
+print(fromList[1])
+//# types: strict
+//# name: List<frozen int[]>, Dictionary by content, generic methods, lambda<frozen int[]>, Box<frozen Pair<T>[]>, stores through any

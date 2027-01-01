@@ -1927,6 +1927,12 @@ FIRE_ERROR(E3216, PARSER, "Expected an expression after 'catch' on its line ('ca
 FIRE_ERROR(E3217, PARSER, "'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block)")
 FIRE_ERROR(E3218, PARSER, "'catch {*}(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace")
 FIRE_ERROR(E3220, PARSER, "'record' is called 'frozen': write 'frozen {*} { ... }'")
+FIRE_ERROR(E3221, PARSER, "'frozen' comes first: 'frozen defined int xs[]' - a frozen array whose elements are never undefined")
+FIRE_ERROR(E3222, PARSER, "'frozen' stands once in front of an array type")
+FIRE_ERROR(E3223, PARSER, "'frozen' stands in front of an array type - '{*}*' is a pointer")
+FIRE_ERROR(E3224, PARSER, "'frozen' stands in front of an array type: 'frozen {*} xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }'")
+FIRE_ERROR(E3225, PARSER, "A frozen array gets its elements when it is made, not its length: 'frozen {*} {*}[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen {*}[] x')")
+FIRE_ERROR(E3226, PARSER, "A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]')")
 FIRE_ERROR(E3219, PARSER, "A declaration cannot stand behind 'catch': write 'var x = catch F()'")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
@@ -4772,6 +4778,8 @@ typedef struct FcTypeRef {
     bool ofParam; int paramRank;  /* stands for a type parameter (`T`, `T[]`: with that many ranks) in a class that got the code from `class extends IFoo<T>` (fcTpRenameRef) */
     bool mayUndef;  /* `undefined T x`: a value that may be undefined, said explicitly - for a type parameter it takes the `defined` of the type argument away (SPEC 8.10b) */
     bool anyArgs;   /* `generic List`: an object of the generic class with whatever type arguments (DECISIONS Nachtrag 21.12.2026 (7)) - no typeArgs */
+    int frozen;     /* `frozen int xs[]`: the array never changes (docs/spec/FROZEN_ARRAYS.md) - the line of the word, 0: an ordinary array */
+    int plainRanks; /* ... an array of frozen arrays, `T[]` with a `T` = `frozen int[]`: that many outer ranks are ordinary ones (no written type has any) */
     bool byRef;     /* a parameter type of a lambda type written with `ref` (`lambda<ref int>`); its name in paramTypeNames says it too: "ref int" */
 } FcTypeRef;
 
@@ -5046,6 +5054,7 @@ static void dTypeRef(FcDumper* d, int ind, const char* label, const FcTypeRef* t
     dTypeRefList(d, ind, "TypeArgs", t->typeArgs);
     dBool(d, ind, "Unsigned", t->isUnsigned);
     dBool(d, ind, "NonNull", t->nonNull);
+    if (t->frozen) dBool(d, ind, "Frozen", true);
 }
 
 static void dParams(FcDumper* d, int ind, const char* label, const FcList* l) {
@@ -7635,6 +7644,8 @@ static int DottedNameLength(FcParser* p) {
 
 static bool DefinedAhead(FcParser* p, int offset);
 static bool UndefinedAhead(FcParser* p, int offset);
+static bool FrozenAhead(FcParser* p, int offset);
+static FcTypeRef* ParseFrozenTypeRef(FcParser* p, bool allowArray);
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray);
 /* `generic List` (DECISIONS Nachtrag 21.12.2026 (7), the owner: "x is generic List", then "Überall erlauben"): the word `generic` before the name of a
  * generic class on its line - an object of that class with whatever type arguments. `generic` is no keyword: a name `generic` (a variable, a call
@@ -7649,6 +7660,8 @@ static bool GenericAhead(FcParser* p, int offset) {
 static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray) {
     FcToken* definedTok;
     FcTypeRef* type;
+    if (FrozenAhead(p, 0)) return ParseFrozenTypeRef(p, allowArray);
+    if (WordAt(p, 0, "defined") && FrozenAhead(p, 1)) Error(p, "'frozen' comes first: 'frozen defined int xs[]' - a frozen array whose elements are never undefined", Peek(p));
     if (UndefinedAhead(p, 0)) {   /* (`undefined T x`: said explicitly that the value may be undefined) */
         definedTok = Advance(p);
         if (WordAt(p, 0, "defined") || Check(p, TT_Undefined))
@@ -7667,6 +7680,34 @@ static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray) {
     return type;
 }
 
+/* `frozen int xs[]`, `frozen int[] Load()` (docs/spec/FROZEN_ARRAYS.md): the array of the type behind the word never changes. The brackets stand behind the type or behind the
+ * name; behind `frozen int[] lambda<string>` the array is the result of the lambda. */
+static FcTypeRef* ParseFrozenTypeRef(FcParser* p, bool allowArray) {
+    FcToken* word = Advance(p);
+    FcTypeRef* type;
+    if (FrozenAhead(p, 0)) Error(p, "'frozen' stands once in front of an array type", Peek(p));
+    type = copyTypeRef(p, ParseTypeRef(p, allowArray));
+    if (type->pointerDepth > 0) Error(p, S(p, "'frozen' stands in front of an array type - '%s*' is a pointer", type->baseName), word);
+    if (type->lambdaSignature != NULL && type->arrayRank == 0 && type->lambdaSignature->returnType != NULL && type->lambdaSignature->returnType->arrayRank > 0) {
+        FcLambdaSignature* sig = (FcLambdaSignature*)fcNodeDup(p->ctx, type->lambdaSignature, sizeof *sig);
+        sig->returnType = copyTypeRef(p, sig->returnType);
+        sig->returnType->frozen = word->line;
+        type->lambdaSignature = sig;
+        return type;
+    }
+    if (type->arrayRank == 0) {
+        if (!(Check(p, TT_Identifier) && PeekAt(p, 1)->type == TT_LBracket))
+            Error(p, S(p, "'frozen' stands in front of an array type: 'frozen %s xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }'",
+                type->baseName), word);
+        if (PeekAt(p, 2)->type != TT_RBracket)
+            Error(p, S(p, "A frozen array gets its elements when it is made, not its length: 'frozen %s %s[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen %s[] x')",
+                type->baseName, Peek(p)->lexeme, type->baseName), PeekAt(p, 1));
+    }
+    if (streq(type->baseName, "any"))
+        Error(p, "A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]')", word);
+    type->frozen = word->line;
+    return type;
+}
 static bool WordAt(FcParser* p, int offset, const char* word) { return PeekAt(p, offset)->type == TT_Identifier && streq(PeekAt(p, offset)->lexeme, word); }
 /* The end of the type `Name`, `Geo.Name<...>`, `generic List`, `int[16] : m`, with its `[]`, that starts at `at` (-1: none) */
 static int TypeRefEnd(FcParser* p, int at) {
@@ -7698,6 +7739,20 @@ static bool UndefinedAhead(FcParser* p, int offset) {
     if (end < 0) return false;
     n = PeekAt(p, end);
     return !n->newlineBefore && ((n->type == TT_Identifier && !IsOperatorAt(p, end)) || n->type == TT_Operator);
+}
+/* `frozen` in front of a type: with the brackets of an array behind it or a name (`frozen Dog {` is the declaration of a class, `frozen is of X` a variable) */
+static bool FrozenAhead(FcParser* p, int offset) {
+    FcToken* n = PeekAt(p, offset + 1);
+    int end = offset + 1;
+    if (!WordAt(p, offset, "frozen") || n->newlineBefore || IsOperatorAt(p, offset + 1)) return false;
+    if (WordAt(p, end, "defined") && !PeekAt(p, end + 1)->newlineBefore && (PeekAt(p, end + 1)->type == TT_Identifier || IsTypeKeyword(PeekAt(p, end + 1)->type))) return true;
+    if (WordAt(p, end, "frozen") && FrozenAhead(p, end)) return true;
+    if (n->type == TT_Class || n->type == TT_Undefined) return false;
+    end = TypeRefEnd(p, end);
+    if (end < 0) return false;
+    if (PeekAt(p, end - 1)->type == TT_RBracket && PeekAt(p, end - 2)->type == TT_LBracket) return true;
+    n = PeekAt(p, end);
+    return !n->newlineBefore && ((n->type == TT_Identifier && !IsOperatorAt(p, end)) || n->type == TT_Operator || (n->type == TT_Star && IsTypeKeyword(PeekAt(p, offset + 1)->type)));
 }
 /* `List<defined int>`, `Box<undefined T>`: one of the two words in front of a type argument */
 static bool ArgWordAhead(FcParser* p, int offset) {
@@ -7938,6 +7993,7 @@ static const char* SigTypeName(FcParser* p, const FcTypeRef* type) {
     int k;
     if (!type->lambdaSignature && !(type->bitWidth == 8 && type->isUnsigned) && type->bitWidth != FC_NULL_INT) name = S(p, "%s[%d]", name, type->bitWidth);
     for (k = 0; k < type->arrayRank; k++) name = S(p, "%s[]", name);
+    if (type->frozen && type->arrayRank > 0) name = S(p, "frozen %s", name);
     return type->byRef ? S(p, "ref %s", name) : name;
 }
 static int TypeArgListEnd(FcParser* p, int offset) {
@@ -7985,7 +8041,7 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 break;
             default:
                 if (token->type == TT_Identifier && !expectName && streq(token->lexeme, "lambda")) break;
-                if (expectName && (GenericAhead(p, i) || ArgWordAhead(p, i) || (RefTypeAhead(p, i) && PeekAt(p, i - 1)->type != TT_Dot))) break;   /* (`List<generic List>`, `List<defined int>`) */
+                if (expectName && (GenericAhead(p, i) || ArgWordAhead(p, i) || FrozenAhead(p, i) || (RefTypeAhead(p, i) && PeekAt(p, i - 1)->type != TT_Dot))) break;   /* (`List<generic List>`, `List<defined int>`) */
                 if (!(token->type == TT_Identifier || IsTypeKeyword(token->type)) || !expectName) return -1;
                 expectName = false;
                 break;
@@ -8028,7 +8084,7 @@ static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTy
                 /* the whole type (an array, a width, type arguments, a lambda type with its own signature), and its name as before ('lambda',
                  * 'byte', 'List' of `List<int>`) - 'defined' stays no part of a signature */
                 FcToken* refWord = RefTypeAhead(p, 0) ? Advance(p) : NULL;
-                FcTypeRef* type = UnitOfInnerType(p, ParseTypeRefCore(p, true));
+                FcTypeRef* type = UnitOfInnerType(p, FrozenAhead(p, 0) ? ParseTypeRef(p, true) : ParseTypeRefCore(p, true));
                 if (refWord != NULL) {
                     if (expression) Error(p, "An expression tree has no 'ref' parameter: it is data that is translated, no function that is called with a variable", refWord);
                     type = copyTypeRef(p, type);
@@ -8107,7 +8163,7 @@ static FcList* ParseArrayRanks(FcParser* p) {
 static bool NextLooksLikeTypeThenName(FcParser* p) {
     int offset = 1;
     if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, 1)->type == TT_Dot) return false;   /* (`int.Parse(text)`) */
-    if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0) || UndefinedAhead(p, 0)) return true;
+    if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0) || UndefinedAhead(p, 0) || FrozenAhead(p, 0)) return true;
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "lambda")) return true;
     if (GenericAhead(p, 0)) {   /* (`generic List xs`, `generic List lambda<int> f`: a name after the class - `generic x` alone is no declaration) */
         offset = 2;
@@ -8138,7 +8194,8 @@ static bool NextLooksLikeTypeThenName(FcParser* p) {
 
 /* A type and then `operator` (`T operator+(T other)`): every type a method can give, with its width, its unit, its brackets, `defined`, `undefined` */
 static bool TypeThenOperatorAhead(FcParser* p) {
-    int offset = WordAt(p, 0, "defined") || Check(p, TT_Undefined) ? TypeRefEnd(p, 1) : -1;
+    int words = WordAt(p, 0, "frozen") ? (WordAt(p, 1, "defined") ? 2 : 1) : WordAt(p, 0, "defined") || Check(p, TT_Undefined) ? 1 : 0;
+    int offset = words ? TypeRefEnd(p, words) : -1;
     if (offset < 0) offset = TypeRefEnd(p, 0);
     if (offset < 0) {
         if (!IsTypeKeyword(Peek(p)->type)) return false;   /* (`undefined`, `class`) */
@@ -9269,7 +9326,7 @@ static bool IsTypeWordStart(FcParser* p, const char* word) {
     FcTokenType t2 = PeekAt(p, 2)->type;
     return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, word) && PeekAt(p, 1)->type == TT_Identifier && (t2 == TT_LBrace || t2 == TT_Colon || t2 == TT_Lt);
 }
-static bool IsFrozenStart(FcParser* p) { return IsTypeWordStart(p, "frozen"); }
+static bool IsFrozenStart(FcParser* p) { return IsTypeWordStart(p, "frozen") && !FrozenAhead(p, 0); }
 
 static FcStmt* ParseClassExtensionDecl(FcParser* p, int line);
 
@@ -10709,6 +10766,11 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
                     }
                     continue;
                 }
+                if (FrozenAhead(p, 0)) {   /* (`x is of frozen int[] a`) */
+                    t = ParseFrozenTypeRef(p, true);
+                    typeName = S(p, "frozen %s[]", t->baseName);
+                    goto haveType;
+                }
                 typeName = ParseTypeAnnotationName(p);
                 t = newTypeRef(p, typeName, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
@@ -10738,6 +10800,7 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
                     t->arrayRank = CastArrayRank(p);
                     typeName = S(p, "%s[]", typeName);
                 }
+            haveType:
                 CastLambdaSignature(p, t);
                 left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
                 /* the pattern `x is of T y`: a name on the line of the type binds the value where the test succeeds */
@@ -11071,6 +11134,10 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             if (LineContinues(p) && TokensTouch(op, Peek(p)) && ParenLambdaTypeAhead(p)) {
                 /* `x!(int lambda<string>)` (DECISIONS Nachtrag 21.12.2026 (6)): a lambda cast with its return type - the whole lambda type in parentheses */
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = ParseParenLambdaType(p));
+                continue;
+            }
+            if (LineContinues(p) && TokensTouch(op, Peek(p)) && FrozenAhead(p, 0)) {   /* (`x!frozen int[]`) */
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = ParseFrozenTypeRef(p, true));
                 continue;
             }
             if (LineContinues(p) && Check(p, TT_Identifier)) {
@@ -11572,7 +11639,7 @@ typedef struct FdxMember {
     const char* name;
     FdxMemberKind kind;
     FdxAccess access;
-    bool isStatic, isOverride, isDefined, isArray;
+    bool isStatic, isOverride, isDefined, isFrozen, isArray;
     const char* type;        /* as written (`UI.Brush`, `List<UI.TreeNode>`, `lambda`), NULL: none; the result type of a method */
     const char* unit;        /* the unit of an int or a float as written (`mm`, `m/s`, `any m`, `any`), NULL: none is said */
     FdxLambda* lambda;       /* NULL unless the member is lambda-typed */
@@ -11650,6 +11717,7 @@ typedef struct FdxScan {
     FcList* nsNames;         /* const char*: the open namespaces (full names) */
     FcList* nsEnds;          /* intptr_t: the token of the closing brace */
     const char* typeUnit;    /* the unit of the type fdxReadType read last (`float:m/s Speed`), NULL: none */
+    bool typeFrozen;         /* `frozen` stood in front of the type fdxReadType read last */
 } FdxScan;
 
 #define FDXT(s, i) (&(s)->tok[i])
@@ -11816,6 +11884,8 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
     *isDefined = false;
     *isArray = false;
     s->typeUnit = NULL;
+    s->typeFrozen = j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "frozen") && (fdxTypeKeyword(FDXTY(s, j + 1)) || FDXTY(s, j + 1) == TT_Identifier) && !FDXT(s, j + 1)->newlineBefore;
+    if (s->typeFrozen) j++;   /* (`frozen int Xs[]`; `frozen Dog {` has no name behind it: -1) */
     if (j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "defined") && (fdxTypeKeyword(FDXTY(s, j + 1)) || FDXTY(s, j + 1) == TT_Identifier) && !FDXT(s, j + 1)->newlineBefore) {
         *isDefined = true;
         j++;
@@ -12004,6 +12074,7 @@ static FdxMember* fdxMemberNew(FdxScan* s, FdxClass* k, const char* name, FdxMem
 
 static void fdxSetType(FdxScan* s, FdxMember* m, int tFrom, int tTo, bool isDefined, bool isArray) {
     m->isDefined = isDefined;
+    m->isFrozen = s->typeFrozen && isArray;
     m->isArray = isArray;
     m->lambda = fdxLambdaOf(s, tFrom, tTo);
     m->type = m->lambda ? "lambda" : fdxTypeText(s, tFrom, tTo);
@@ -12065,7 +12136,7 @@ static int fdxMember(FdxScan* s, int i, int bodyEnd, FdxClass* k, bool isStatic,
         while (after + 1 < bodyEnd && FDXTY(s, after) == TT_Comma && FDXTY(s, after + 1) == TT_Identifier) {
             int more = after + 1;
             FdxMember* n = fdxMemberNew(s, k, FDXT(s, more)->lexeme, FDX_FIELD, FDXT(s, more)->line, access, isStatic, attrs);
-            n->type = m->type; n->lambda = m->lambda; n->isDefined = m->isDefined; n->isArray = m->isArray; n->unit = m->unit;
+            n->type = m->type; n->lambda = m->lambda; n->isDefined = m->isDefined; n->isFrozen = m->isFrozen; n->isArray = m->isArray; n->unit = m->unit;
             after = more + 1;
             while (after < bodyEnd && FDXTY(s, after) == TT_LBracket && !FDXT(s, after)->newlineBefore) { int close = fdxMatchForward(s, after, TT_LBracket, TT_RBracket); after = close < 0 ? after + 1 : close + 1; }
             if (after < bodyEnd && FDXTY(s, after) == TT_Assign) after = fdxExpressionEnd(s, after + 1, bodyEnd);
@@ -12629,7 +12700,7 @@ static uint64_t fdxDeclarations(const FdxFile* f) {
             const FdxMember* m = (const FdxMember*)x->members->items[k];
             if (m->name && strcmp(m->name, "StyleKey") == 0) return f->hash;
             h = fdxMixText(fdxMixText(fdxMixText(h, m->name), m->type), m->unit);
-            h = fdxMix(h, (uint64_t)((int)m->kind * 256 + (int)m->access * 16 + (m->isStatic ? 1 : 0) + (m->isOverride ? 2 : 0) + (m->isDefined ? 4 : 0) + (m->isArray ? 8 : 0)));
+            h = fdxMix(h, (uint64_t)((int)m->kind * 256 + (int)m->access * 16 + (m->isStatic ? 1 : 0) + (m->isOverride ? 2 : 0) + (m->isDefined ? 4 : 0) + (m->isArray ? 8 : 0) + (m->isFrozen ? 256 * 256 : 0)));
             if (m->lambda) h = fdxMixTexts(fdxMixText(fdxMixText(h, m->lambda->ret), m->lambda->flavour), m->lambda->args);
             for (q = 0; m->params && q < m->params->count; q++) {
                 const FdxParam* p = (const FdxParam*)m->params->items[q];
@@ -12855,7 +12926,7 @@ static void fdxDump(FdxIndex* x, FcBuf* b, bool lines) {
                 if (m->lambda->ret) fcBufFmt(b, " -> %s", fdxQualified(x, k, m->lambda->ret));
                 if (m->lambda->flavour) fcBufFmt(b, " [%s]", m->lambda->flavour);
                 if (!m->lambda->args) fcBufStr(b, " [no <>]");
-            } else if (m->type) fcBufFmt(b, " : %s%s%s", m->isDefined ? "defined " : "", fdxQualified(x, k, m->type), m->isArray ? "[]" : "");
+            } else if (m->type) fcBufFmt(b, " : %s%s%s%s", m->isFrozen ? "frozen " : "", m->isDefined ? "defined " : "", fdxQualified(x, k, m->type), m->isArray ? "[]" : "");
             if (m->unit) fcBufFmt(b, " : %s", m->unit);
             if (lines) fcBufFmt(b, "  :%d", m->line);
             fcBufChar(b, '\n');
@@ -13103,6 +13174,7 @@ enum { AE_None = 0, AE_I8 = 1, AE_I16 = 2, AE_I32 = 3, AE_I64 = 4, AE_F8 = 5, AE
     AE_Untyped = 14 /* (`any a[]`: an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1) */,
     AE_W64 = 15 /* (`int[64] a[]` of a program whose `int` is narrower: 64 bits per element; with 64 bits it is AE_I64, the plain kind) */ };
 #define AE_DefinedFlag 0x40
+#define AE_FrozenFlag 0x80   /* (`frozen int a[]`: the array never changes - feature level 26, docs/spec/FROZEN_ARRAYS.md) */
 static int fcArrayElemOf(const FcCtx* c, const FcTypeRef* t) {
     if (t == NULL || t->pointerDepth > 0 || t->lambdaSignature != NULL || t->typeArgCount > 0) return AE_None;
     if (streq0(t->baseName, "int")) {
@@ -13119,10 +13191,24 @@ static int fcArrayElemOf(const FcCtx* c, const FcTypeRef* t) {
     return AE_None;
 }
 
+/* The marks before the brackets in the text of an array type: "int~[]" a `frozen int[]`, "int![]" a `defined int[]`, "int~![]" both; each rank has its own
+ * ("int~[][]": an array of frozen arrays). The length of the text of the elements (fireArrTextElem of the run time); is the array a frozen one? */
+static size_t fcArrTextElem(const char* t) {
+    size_t n = strlen(t) - 2;
+    if (n > 0 && t[n - 1] == '!') n--;
+    if (n > 0 && t[n - 1] == '~') n--;
+    return n;
+}
+static bool fcIsFrozenArrText(const char* t) {
+    size_t n = strlen(t);
+    return n > 3 && t[n - 1] == ']' && t[n - 2] == '[' && (t[n - 3] == '~' || (t[n - 3] == '!' && t[n - 4] == '~'));
+}
 /* the text of an array type whose elements `defined` can say something of: one rank ("int[]", "List<int>[]"), no buffer, no elements of `any`, no lambdas */
 static bool fcIsDefinableArrayText(const char* t) {
-    size_t n = strlen(t);
-    if (n < 3 || t[n - 1] != ']' || t[n - 2] != '[' || (t[n - 3] == ']' && t[n - 4] == '[') || t[n - 3] == '!') return false;
+    size_t n = strlen(t), e;
+    if (n < 3 || t[n - 1] != ']' || t[n - 2] != '[' || t[n - 3] == '!') return false;
+    e = fcArrTextElem(t);
+    if (e > 2 && t[e - 1] == ']' && t[e - 2] == '[') return false;
     return !(n == 6 && (!strncmp(t, "byte", 4) || !strncmp(t, "word", 4))) && !(n == 5 && !strncmp(t, "any", 3)) && !(n == 7 && !strncmp(t, "class", 5)) && strncmp(t, "lambda/", 7);
 }
 #define FC_WORD_WIDTH_CODE 0x400
@@ -13140,10 +13226,10 @@ static int fcTrWidthCode(const FcTypeRef* t) {
 /* TypeRef.ArrayWidthCode */
 static int fcTrArrayWidthCode(const FcCtx* c, const FcTypeRef* t, int rank) {
     int elem;
-    if (!(rank > 0 && rank < 256 && t->pointerDepth == 0 && t->arrayRank == 0)) return 0;
+    if (!(rank > 0 && rank < 256 && t->pointerDepth == 0 && t->arrayRank == 0) || (t->frozen && t->plainRanks)) return 0;   /* (an array of frozen ones: ClassArrayCode) */
     elem = fcArrayElemOf(c, t);
     if (elem == 0) return 0;
-    return 0x10000 | (rank << 8) | elem | (t->nonNull && elem != AE_U8 && elem != AE_Word ? AE_DefinedFlag : 0);
+    return 0x10000 | (rank << 8) | elem | (t->nonNull && elem != AE_U8 && elem != AE_Word ? AE_DefinedFlag : 0) | (t->frozen ? AE_FrozenFlag : 0);
 }
 
 /* the declared kind of a type: 0 when the declaration is no number, bool, defined word or defined char */
@@ -13196,6 +13282,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
                   * a lambda type with its types, `class`, a number with its width and its unit; DECISIONS Nachtrag 22.12.2026 (5), point 4) */
     if (t == NULL || fcTrIsInferred(t) || t->pointerDepth > 0 || depth > 16) { fcBufStr(b, "any"); for (i = 0; i < ranks; i++) fcBufStr(b, "[]"); return; }
     total = ranks + t->arrayRank;
+    if (t->frozen && total > 0) fcBufStr(b, t->plainRanks ? "(frozen " : "frozen ");
     elem = rt && top && total > 0;
     (void)elem;
     if (t->lambdaSignature) {
@@ -13242,7 +13329,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
             fcBufChar(b, '>');
         }
     }
-    for (i = 0; i < total; i++) fcBufStr(b, "[]");
+    for (i = 0; i < total; i++) { if (t->frozen && t->plainRanks && i == total - t->plainRanks) fcBufChar(b, ')'); fcBufStr(b, "[]"); }
 }
 /* the signature text of a parameter (`rt`: as the run time tells it apart) */
 static const char* fcSigOfParam(const FcSigCtx* x, const FcLambdaParam* p, bool rt) {
@@ -13652,6 +13739,7 @@ static const char* fcTypeRefSigName(FcCtx* c, const FcTypeRef* t) {
     int k;
     if (!t->lambdaSignature && !(t->bitWidth == 8 && t->isUnsigned) && t->bitWidth != FC_NULL_INT) name = fcFmt(c, "%s[%d]", name, t->bitWidth);
     for (k = 0; k < t->arrayRank; k++) name = fcFmt(c, "%s[]", name);
+    if (t->frozen && t->arrayRank > 0 && t->plainRanks == 0) name = fcFmt(c, "frozen %s", name);
     return t->byRef ? fcFmt(c, "ref %s", name) : name;
 }
 static int fcTpIndex(const FcTpRename* k, const char* name) {
@@ -13689,6 +13777,7 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
         FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
         if (t->arrayRank > 0 && !(t->nonNull && by->arrayRank == 0)) by->nonNull = false;   /* (`T[]` of a `defined int` is a plain array, of a `defined int[]` one of plain arrays) */
         by->arrayRank += t->arrayRank;
+        if (by->frozen) by->plainRanks += t->arrayRank;
         by->ofParam = true;
         by->paramRank = t->arrayRank;
         by->pointerDepth += t->pointerDepth;
@@ -14725,6 +14814,7 @@ static const char* PtcResolvedName(FcResolver* r, const FcTypeRef* t) {
 }
 static void PtcArgText(FcResolver* r, FcBuf* b, const FcTypeRef* t) {
     int i;
+    if (t->frozen) fcBufStr(b, "frozen ");
     if (t->nonNull) fcBufStr(b, "defined ");
     fcBufStr(b, fcIsValueTypeName(t->baseName) ? t->baseName : PtcResolvedName(r, t));
     if (t->unit) { fcBufChar(b, ':'); fcBufStr(b, t->unit); }
@@ -14737,6 +14827,7 @@ static void PtcArgText(FcResolver* r, FcBuf* b, const FcTypeRef* t) {
 }
 static void PtcPlain(FcBuf* b, const FcTypeRef* t) {
     int i;
+    if (t->frozen) fcBufStr(b, "frozen ");
     if (t->nonNull) fcBufStr(b, "defined ");
     if (t->lambdaSignature) fcTrText(b, t); else fcBufStr(b, t->baseName);
     if (t->typeArgs && t->typeArgs->count > 0) {
@@ -17359,6 +17450,7 @@ struct FcST {
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
     bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
+    bool frozen;     /* an array `frozen int xs[]` (docs/spec/FROZEN_ARRAYS.md): its elements never change; the arrays inside it are frozen too */
     bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, NULL, false, false, 0, NUL_Unknown, 0, false }
@@ -17447,6 +17539,7 @@ static bool stEq(const FcST* a, const FcST* b) {
     if (a == b) return true;
     if (!a || !b) return false;
     if (a->kind != b->kind || !streq0(a->cls, b->cls) || !stEq(a->element, b->element) || a->paramCount != b->paramCount || a->refs != b->refs || !stEq(a->ret, b->ret)) return false;
+    if (a->frozen != b->frozen) return false;
     if (!stListEq(a->params, b->params) || !stListEq(a->args, b->args)) return false;
     if (a->unit == NULL || b->unit == NULL) { if (a->unit != b->unit) return false; }
     else if (!fcUEquals(a->unit, b->unit)) return false;
@@ -17475,8 +17568,18 @@ static const FcST* stElementArg(FcCtx* c, const FcST* a) {
     if (!r->bits) r->bits = bits;
     return r;
 }
+/* a frozen array as the plain one, with the arrays inside it (a text says `frozen` once) */
+static const FcST* stThawed(FcCtx* c, const FcST* t) {
+    FcST* r;
+    if (t->kind != STK_Array || !t->frozen) return t;
+    r = stCopy(c, t);
+    r->frozen = false;
+    if (r->element) r->element = stThawed(c, r->element);
+    return r;
+}
 /* a type argument: a number with its width */
 static void stArgText(FcCtx* c, FcBuf* b, const FcST* t) {
+    if (t->kind == STK_Array && t->frozen && t->da) { fcBufStr(b, "frozen "); t = stThawed(c, t); }
     if (t->da) fcBufStr(b, "defined ");
     if (t->paramName) { fcBufStr(b, t->paramName); return; }
     if (!stArgWidth(c, t)) stText(c, b, t); else fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
@@ -17500,6 +17603,8 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
         case STK_Enum: fcBufStr(b, t->cls); return;
         case STK_Dynamic: fcBufStr(b, "any"); return;
         case STK_Array:
+            if (t->frozen) { fcBufStr(b, "frozen "); stText(c, b, stThawed(c, t)); return; }
+            if (t->element->kind == STK_Array && t->element->frozen) { fcBufChar(b, '('); stText(c, b, t->element); fcBufStr(b, ")[]"); return; }
             if (t->argBits && t->argBits != ST_PlainBits) { FcST* e = stCopy(c, t->element); e->bits = t->argBits; stArgText(c, b, e); }
             else if (t->element->anyUnit && stIsNumber(t->element)) stArgText(c, b, t->element);   /* ("int : any[]" is no "int[]") */
             else if (t->element->paramName) fcBufStr(b, t->element->paramName);
@@ -17674,6 +17779,7 @@ typedef struct FcChainEntry { void* decl; FcDict* map; FcList* args; } FcChainEn
 typedef struct FcTcName { const char* written; const FcList* namespaces; int count; const char* name; } FcTcName;
 #define TC_NAMES 4096   /* (a power of two) */
 typedef struct FcTC {
+    FcDict frozenSeen;    /* (FcTypeRef*: the frozen array types already reported) */
     FcCtx* c;
     FcDict* classes;              /* name -> ClassDecl* (ResolveResult.Classes) */
     FcDict interfaces;            /* name -> InterfaceDecl* */
@@ -18195,6 +18301,7 @@ static const char* ReaderHint(FcTC* t, const FcST* v, const FcST* w) {
     const char* names[2] = { "IReadOnlyList", "IEnumerable" };
     const char* found[2] = { NULL, NULL };
     int i, n = 0;
+    if (v->kind == STK_Array && w->kind == STK_Array && v->frozen != w->frozen) return "";   /* (FrozenDiffersText says it) */
     if (w->kind == STK_Array) {   /* (an array is an IReadOnlyList<T> and an IEnumerable<T> of its element type: 3.4) */
         for (i = 0; i < 2; i++) {
             FcList* args = fcListNew(TC_);
@@ -18267,6 +18374,7 @@ static bool SameTypeArg(FcTC* t, const FcST* a, const FcST* b, int depth, const 
             }
         return true;
     }
+    if (a->kind == STK_Array && b->kind == STK_Array && a->frozen != b->frozen) return RelNo(why, TF(t, "'%s' is no '%s'", S_(t, a), S_(t, b)));
     if (a->kind == STK_Array && b->kind == STK_Array) {
         const char* inner = NULL;
         /* (a written `float[]` has numbers without a unit; one inferred from a value may have any: ArrayUnitOpen) */
@@ -18305,6 +18413,7 @@ static bool LambdaResultUnitDiffers(const FcST* a, const FcST* b) {
     return x->anyUnit != y->anyUnit && !(UnitOpen(x) && !a->plainResult) && !(UnitOpen(y) && !b->plainResult);
 }
 /* the element of an array where an array is declared: invariant - nothing converts inside, value types neither (ValueFits) */
+static const char* FrozenDiffersText(FcTC* t, const FcST* v, const FcST* w);
 static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth, const char** why) {
     /* (`any` is the same element type only as `any`: an `int[]` is no `any[]`, nor the other way - as a `List<int>` is no `List<any>`; DECISIONS Nachtrag
      * 22.12.2026 (2), rule 1) */
@@ -18312,10 +18421,22 @@ static bool ArrayElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth,
     if (depth <= 32 && RelDeclaredAny(ve) != RelDeclaredAny(we) && !RelOpen(RelDeclaredAny(ve) ? we : ve))
         return RelNo(why, "'any' is an element type of its own: an array of 'any' is one without an element type, and takes only such an array");
     if (RelOpen(ve) || RelOpen(we)) return true;
+    if (ve->kind == STK_Array && we->kind == STK_Array && ve->frozen != we->frozen) return RelNo(why, FrozenDiffersText(t, ve, we));
     if (ve->kind == STK_Array && we->kind == STK_Array) return ArrayElementFits(t, ve->element, we->element, depth + 1, why);
     if (AnyUnitDiffers(ve, we) && !UnitOpen(ve)) return RelNo(why, NULL);   /* (an `int a[]` takes no 5cm: it is no `int a[] : any`, nor the other way) */
     if (IsValueOrText(ve) && IsValueOrText(we)) return ValueFits(t, ve, we, REL_ELEMENT) ? true : RelNo(why, NULL);
     return SameTypeArg(t, ve, we, depth + 1, why);
+}
+/* the elements of a frozen array: nobody stores into it, so a `frozen Circle[]` is a `frozen Shape[]` of frozen classes (docs/spec/FROZEN_ARRAYS.md 5) */
+static bool FrozenElementFits(FcTC* t, const FcST* ve, const FcST* we, int depth, const char** why) {
+    if (ve->kind == STK_Array && we->kind == STK_Array && ve->element && we->element) return FrozenElementFits(t, ve->element, we->element, depth + 1, why);
+    if (depth <= 32 && ve->kind == STK_Class && we->kind == STK_Class) return TypeFitsAt(t, ve, we, REL_ELEMENT, depth + 1, why);
+    return ArrayElementFits(t, ve, we, depth, why);
+}
+static const char* FrozenDiffersText(FcTC* t, const FcST* v, const FcST* w) {
+    const char* n = t->relValueName ? t->relValueName : "x";
+    return w->frozen ? TF(t, "the array can still change, a frozen one never does - write 'copy!%s %s' (a new array that is frozen)", S_(t, w), n)
+        : TF(t, "a frozen array never changes, an '%s' can be written - write 'copy!%s %s' (a new array), or take an 'IReadOnlyList<...>' where it is only read", S_(t, w), S_(t, w), n);
 }
 /* A lambda's parameter of type `have` where its target passes `want` (lambda types are `<in P..., out R>`, TYPING 3.3): `want` fits `have`. A target that
  * passes `any` passes every value: only a parameter without a type, `any` or a type parameter takes it - a typed one (`int`, a class, `string`, `class`)
@@ -18360,8 +18481,10 @@ static bool TypeFitsAt(FcTC* t, const FcST* v, const FcST* w, int pos, int depth
             : TF(t, "a value of type '%s'", S_(t, v))));
     }
     if (v->kind == STK_Object) return RelNo(why, TF(t, "'class' is no '%s'", S_(t, w)));
+    if (v->kind == STK_Array && w->kind == STK_Array && v->frozen != w->frozen) return RelNo(why, FrozenDiffersText(t, v, w));
     if (v->kind == STK_Array && w->kind == STK_Array) {
         const char* inner = NULL;
+        if (v->frozen && v->element && w->element && FrozenElementFits(t, v->element, w->element, depth, NULL)) return pos != REL_ARG || SameArrayWidth(t, v, w) ? true : RelNo(why, NULL);
         if (pos == REL_ARG && v->element && w->element && !SameArrayWidth(t, v, w)) return RelNo(why, NULL);
         if (v->element == NULL || w->element == NULL || ArrayElementFits(t, v->element, w->element, depth, &inner)) return true;
         if ((IsValueOrText(v->element) || v->element->kind == STK_Word) && (IsValueOrText(w->element) || w->element->kind == STK_Word) && v->element->kind != STK_String && w->element->kind != STK_String
@@ -18483,8 +18606,12 @@ static FcTypeRef* StTypeRef(FcTC* t, const FcST* s, int depth) {
     FcTypeRef* r;
     int rank = 0;
     if (s == NULL || depth > 8) return NULL;
-    while (s->kind == STK_Array && s->element) { rank++; s = s->element; }
     r = (FcTypeRef*)fcAlloc(TC_, sizeof *r);
+    while (s->kind == STK_Array && s->element) {
+        if (s->frozen) r->frozen = -1; else r->plainRanks++;
+        rank++; s = s->element;
+    }
+    if (!r->frozen) r->plainRanks = 0;
     r->bitWidth = FC_NULL_INT;
     r->namespaces = fcListNew(TC_);
     r->arrayRank = rank;
@@ -18610,7 +18737,7 @@ static bool CheckArrayKeepsType(FcTC* t, const FcST* value, const FcST* target, 
     const FcST* we;
     int hb, wb;
     bool same;
-    if (value->kind != STK_Array || target->kind != STK_Array) return false;
+    if (value->kind != STK_Array || target->kind != STK_Array || value->frozen != target->frozen) return false;
     while (have->element && have->element->kind == STK_Array && want->element && want->element->kind == STK_Array) { have = have->element; want = want->element; }
     if (!have->closedArray || have->element == NULL || want->element == NULL) return false;
     he = have->element; we = want->element;
@@ -18660,6 +18787,7 @@ static bool CastWanted(FcTC* t, const FcST* target) {
 }
 static const char* CastText(FcTC* t, const FcST* target) {
     if (target->paramName != NULL) return target->paramName;
+    if (target->kind == STK_Array && target->frozen) return TF(t, "frozen %s", CastText(t, stThawed(TC_, target)));
     if (target->kind == STK_Array) return TF(t, "%s[]", CastText(t, target->element));
     if (target->kind == STK_Class || target->kind == STK_Enum) return PlainName(t, target->cls);
     if (target->kind == STK_Int && target->raw) return "byte";
@@ -19369,14 +19497,15 @@ static void CheckDefinedArray(FcTC* t, const FcST* value, const FcST* target, in
     const char* name;
     if (valueExpr == NULL || valueExpr->kind == EK_ArrayLiteralExpr || value->kind != STK_Array || target->kind != STK_Array) return;
     if (value->element == NULL || target->element == NULL || RelOpen(target->element) || target->element->kind == STK_Array || RelOpen(value->element)) return;
-    if (value->element->kind != target->element->kind) return;
+    if (value->element->kind != target->element->kind || value->frozen != target->frozen) return;
     state = ArrayDefinedState(value);
+    if (target->frozen && state != 0) return;   /* (a frozen array is never copied for its declaration: the elements stay defined) */
     name = valueExpr->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)valueExpr)->name : valueExpr->kind == EK_MemberExpr ? ((FcMemberExpr*)valueExpr)->name : NULL;
     if (target->element->nul == NUL_Defined) {
         const char* message;
         if (state == 1 || !(valueExpr->kind == EK_IdentifierExpr || valueExpr->kind == EK_MemberExpr || valueExpr->kind == EK_IndexExpr)) return;
-        message = TF(t, "%s is a plain array ('%s'), but %s is a defined array ('defined %s'): the array would have to change for everyone who holds it - write 'copy %s' (a copy that becomes the defined array), or declare the array 'defined' where it is made",
-            name ? TF(t, "'%s'", name) : "The value", S_(t, stWithNull(TC_, value, NUL_Unknown)), what, S_(t, target), name ? name : "x");
+        message = TF(t, "%s is a plain array ('%s'), but %s is a defined array ('defined %s'): the array would have to change for everyone who holds it - write 'copy%s %s' (a copy that becomes the defined array), or declare the array 'defined' where it is made",
+            name ? TF(t, "'%s'", name) : "The value", S_(t, stWithNull(TC_, value, NUL_Unknown)), what, S_(t, target), target->frozen ? TF(t, "!frozen defined %s", S_(t, stThawed(TC_, target))) : "", name ? name : "x");
         if (state == 2) PinSite(t, value->element->pin, true, true, TC_PlainToDefinedCode, message, line);
         else ReportError(t, TC_PlainToDefinedCode, message, line);
         return;
@@ -20111,6 +20240,7 @@ static const FcST* FromName(FcTC* t, const char* name, FcDict* map) {
 }
 static const FcST* SignatureName(FcTC* t, const char* name, const FcLambdaSignature* signature, FcDict* map);
 static const FcST* SignatureParam(FcTC* t, const FcTypeRef* ref, FcDict* map);
+static void CheckFrozenElement(FcTC* t, const FcTypeRef* type, const FcST* e);
 static const FcST* DeclaredLambda(FcTC* t, const FcLambdaSignature* signature, FcDict* map) {
     unsigned refs = 0;
     FcList* ps;
@@ -20180,10 +20310,12 @@ static const FcST* SignatureParam(FcTC* t, const FcTypeRef* ref, FcDict* map) {
     if (ref->arrayRank > 0) { FcTypeRef* e = (FcTypeRef*)fcAlloc(TC_, sizeof *e); *e = *ref; e->arrayRank = 0; element = e; }   /* (kept: FcST.lambdaRef) */
     if ((result = Declared(t, element, 0, map)) == NULL) return ST_DYNAMIC;
     if (stIsNumber(result) && !result->raw && ref->unit == NULL && !(map && fcDictHas(map, ref->baseName))) result = stWithUnit(TC_, result, NULL, false);
+    if (ref->frozen && ref->arrayRank > 0) CheckFrozenElement(t, ref, result);
     for (k = 0; k < ref->arrayRank; k++) {   /* (not closed: a lambda type says only the element type) */
         bool number = k == 0 && stIsNumber(result) && !result->raw && !(map && fcDictHas(map, ref->baseName));
         int width = number ? stArrayBits(TC_, result, result->bits) : 0;
         result = stArrayOf(TC_, result);
+        if (ref->frozen && k < ref->arrayRank - ref->plainRanks) ((FcST*)result)->frozen = true;
         if (width) { FcST* r = stCopy(TC_, result); r->argBits = width; result = r; }   /* (written `int[]`: numbers without a unit, as stOpenArray says it) */
     }
     return result;
@@ -20211,6 +20343,22 @@ static const char* WrittenTypeName(FcTC* t, const FcTypeRef* type, FcDict* map) 
 static bool HoldsUndefinedAsObject(const FcST* type) { return type->kind == STK_Class || type->kind == STK_Object || type->kind == STK_String || type->kind == STK_Enum; }
 static bool ClosedElementKind(const FcST* element) {
     return (element->kind == STK_Int || element->kind == STK_Float || element->kind == STK_Bool || element->kind == STK_Char) && !element->raw;
+}
+/* What a frozen array holds does not change either (docs/spec/FROZEN_ARRAYS.md 3) - said once for a written type */
+static void CheckFrozenElement(FcTC* t, const FcTypeRef* type, const FcST* e) {
+    const char* why = NULL;
+    if (type->frozen <= 0) return;
+    if (e->typeParam != NULL) why = TF(t, "'%s' may be a class whose objects change - a frozen array names its element type", type->baseName);
+    else if (IsRawType(type)) why = TF(t, "a '%s' array is a buffer of raw memory, which can always be written", streq0(type->baseName, "word") ? "word" : "byte");
+    else if (e->kind == STK_Object) why = "a 'class' may be any object, also one that changes";
+    else if (e->kind == STK_Class && e->cls != NULL) {
+        FcList* chain = fcDictHas(t->classes, e->cls) || fcDictHas(&t->interfaces, e->cls) ? Chain(t, e) : NULL;
+        if (fcDictHas(&t->interfaces, e->cls) && !fcDictHas(t->classes, e->cls)) why = TF(t, "'%s' is an interface, its objects may change", S_(t, e));
+        else if (chain && chain->count > 0 && !((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen)
+            why = TF(t, "the objects of '%s' change: make it a frozen class ('frozen %s { ... }'), or take an 'IReadOnlyList<%s>'", S_(t, e), PlainName(t, e->cls), S_(t, e));
+    }
+    if (why == NULL || !fcSetAdd(&t->frozenSeen, (void*)type)) return;
+    ReportError(t, TC_FrozenFieldCode, TF(t, "A frozen array holds only what does not change - numbers, texts, enums, frozen objects, lambdas, frozen arrays: %s", why), type->frozen);
 }
 static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDict* map) {
     const FcST* result;
@@ -20242,8 +20390,10 @@ static const FcST* Declared(FcTC* t, const FcTypeRef* type, int arrayRanks, FcDi
     } else if (result->da && (ranks > 0 || type->mayUndef)) { FcST* r = stCopy(TC_, result); r->da = false; r->nul = NUL_Unknown; result = r; }
     if (type->mayUndef && ranks == 0 && (stIsValueKind(result) || HoldsUndefinedAsObject(result) || result->typeParam != NULL)) result = stWithNull(TC_, result, NUL_MayBeUndefined);
     if (type->nonNull && (ranks == 0 || stIsValueKind(result))) result = stWithNull(TC_, result, NUL_Defined);
+    if (type->frozen && ranks > 0) CheckFrozenElement(t, type, result);
     for (i = 0; i < ranks; i++) {
         result = stArrayOf(TC_, result);
+        if (type->frozen && i < ((type->ofParam || type->plainRanks) ? type->arrayRank - type->plainRanks : ranks)) ((FcST*)result)->frozen = true;
         if (i == 0 && ClosedElementKind(result->element) && !substituted && !type->isUnsigned) {
             FcST* r = stCopy(TC_, result);
             r->closedArray = true;
@@ -21529,7 +21679,11 @@ static FcTypeRef* TypeArgRefOf(FcTC* t, const FcST* type, int depth) {
             if (type->argBits && type->argBits != ST_PlainBits && !e->bits) { FcST* w = stCopy(TC_, e); w->bits = type->argBits; e = w; }
             if (UnitOpen(e) && type->argBits) e = stWithUnit(TC_, e, FC_UNITLESS, false);   /* (written `int[]`, opened: stOpenArray) */
             r = TypeArgRefOf(t, e, depth + 1);
-            if (r != NULL) { r->arrayRank++; r->nonNull = type->da; }
+            if (r != NULL) {
+                if (r->frozen && !type->frozen) r->plainRanks++;
+                if (type->frozen) r->frozen = -1;
+                r->arrayRank++; r->nonNull = type->da;
+            }
             return r;
         }
         case STK_Lambda: {
@@ -21579,7 +21733,7 @@ static const char* OpenArrayText(FcTC* t, const FcST* type) {
     text = TypeArgTextOfType(t, e);
     t->unitPath = path;
     if (!*text || text[0] == '\x01') return "";
-    text = strchr(text, '$') ? TF(t, "[%s", text) : TF(t, "%s[]", text);
+    text = strchr(text, '$') ? TF(t, type->frozen ? "~[%s" : "[%s", text) : TF(t, type->frozen ? "%s~[]" : "%s[]", text);
     return type->da ? TF(t, "!%s", text) : text;
 }
 static const char* TypeArgTextOfType(FcTC* t, const FcST* type) {
@@ -21761,9 +21915,17 @@ static FcClassDecl* ReadonlyFieldOf(FcTC* t, FcExpr* ae, bool* frozen, bool* eve
     if ((d = FrozenOf(t, target, name, receiver)) != NULL) { *frozen = true; return d; }
     return ReadonlyOwner(t, target, name, receiver);
 }
+/* an element of a frozen array written, stepped, or given to a `ref` parameter */
+static bool FrozenStore(FcTC* t, const FcST* array, int line) {
+    if (array == NULL || array->kind != STK_Array || !array->frozen) return false;
+    ReportError(t, TC_FrozenWriteCode, TF(t, "The elements of a '%s' never change: fill an array without 'frozen' and copy it ('copy!%s x'), or make a copy that can be written ('copy!%s xs')",
+        S_(t, array), S_(t, array), S_(t, stThawed(TC_, array))), line);
+    return true;
+}
 static void CheckRefArgument(FcTC* t, const FcST* given, const FcST* declared, FcExpr* ae, const char* parameter, const char* what, const char* who) {
     const char* why;
     bool wantsDefined = declared != NULL && (declared->nul == NUL_Defined || ArrayDefinedState(declared) == 1);
+    if (ae->kind == EK_IndexExpr && FrozenStore(t, (const FcST*)fcDictGet(&t->exprTypes, ((FcIndexExpr*)ae)->target), ae->line)) return;
     if (IsRefVariable(ae)) {
         const char* owner = ae->kind == EK_IndexExpr ? NULL : ReceiverClass(t, ae);
         const char* name = ae->kind == EK_MemberExpr ? ((FcMemberExpr*)ae)->name : ae->kind == EK_IdentifierExpr ? ((FcIdentifierExpr*)ae)->name : NULL;
@@ -23506,6 +23668,7 @@ static const char* OperatorText(FcTC* t, const char* name) {
 static const char* AccessText(FcAccess a) { return a == ACC_Private ? "private" : a == ACC_Protected ? "protected" : "public"; }
 static void TypeTextB(FcTC* t, FcBuf* b, const FcTypeRef* ty) {
     int i;
+    if (ty->frozen) fcBufStr(b, "frozen ");
     fcBufStr(b, ty->nonNull ? "defined " : ty->mayUndef ? "undefined " : "");
     if (ty->lambdaSignature && !ty->nonNull && !ty->mayUndef) { fcTrText(b, ty); return; }
     fcBufStr(b, ty->isUnsigned && ty->bitWidth == 8 && streq0(ty->baseName, "int") ? "byte" : PlainName(t, ty->baseName));
@@ -24729,6 +24892,7 @@ static const FcST* InferCore(FcTC* t, FcExpr* expr) {
             if (inc->target->kind == EK_IdentifierExpr) CheckImplicitThisAccess(t, (FcIdentifierExpr*)inc->target, MU_Write);
             stepped = inc->target->kind == EK_MemberExpr ? InferMember(t, (FcMemberExpr*)inc->target, MU_Write) : Infer(t, inc->target);
             if (inc->target->kind == EK_MemberExpr) NoteResumePlace(t, inc->target, inc->target, stepped);
+            if (inc->target->kind == EK_IndexExpr) FrozenStore(t, (const FcST*)fcDictGet(&t->exprTypes, ((FcIndexExpr*)inc->target)->target), inc->h.line);
             if (inc->cut) inc->cutTo = stepped->kind == STK_Char ? 6 : stepped->kind == STK_Word ? 5 : stepped->kind != STK_Int ? 0 : stepped->raw ? 1 : stepped->bits == 8 ? 2 : stepped->bits == 16 ? 3 : stepped->bits == 32 ? 4 : 0;
             if (inc->cut && stepped->kind == STK_Enum) ReportError(t, TC_CutCode, TF(t, "Only a number, a word or a char can be cut: '%s' of the enum '%s' is the next entry", inc->isIncrement ? "x++" : "x--", S_(t, stepped)), expr->line);
             NoteVarWidth(t, inc->target, stepped, NULL, expr, inc->cut);
@@ -24999,11 +25163,14 @@ static FcTypeRef* TypeRefOfST(FcTC* t, const FcST* s) {
     FcTypeRef* r = (FcTypeRef*)fcAlloc(TC_, sizeof *r);
     int rank = 0, i;
     r->bitWidth = FC_NULL_INT;
+    if (s->kind == STK_Array && s->frozen) { r->nonNull = s->element && s->element->nul == NUL_Defined; }
     while (s->kind == STK_Array && s->element) {
         if (s->closedArray && s->elemBits) r->bitWidth = s->elemBits;
+        if (s->frozen) r->frozen = -1; else r->plainRanks++;
         rank++;
         s = s->element;
     }
+    if (!r->frozen) r->plainRanks = 0;
     r->arrayRank = rank;
     switch (s->kind) {
         case STK_Int:
@@ -25056,6 +25223,7 @@ static const char* CopyTargetProblem(FcTC* t, const FcST* s, bool cut, bool top)
 /* the value a typed copy copies: the same kind of container (or a value whose type is not known - the run time checks it) */
 static bool CopySourceFits(FcTC* t, const FcST* source, const FcST* target) {
     if (stIsDynamic(source) || source->kind == STK_Object || source->kind == STK_Undefined) return true;
+    if (target->kind == STK_Array && source->kind == STK_Class && source->cls != NULL) return streq0(source->cls, "List") || DerivesFrom(t, source->cls, "List");
     if (target->kind == STK_Array) return source->kind == STK_Array;
     if (source->kind != STK_Class || source->cls == NULL) return false;
     return streq0(source->cls, target->cls) || DerivesFrom(t, source->cls, target->cls);
@@ -25083,9 +25251,13 @@ static const FcST* InferTypedCopy(FcTC* t, FcUnaryExpr* u, const FcST* operand) 
         return ST_DYNAMIC;
     }
     if ((problem = CopyTargetProblem(t, target, u->copyCut, true)) != NULL) { ReportError(t, TC_TypedCopyCode, TF(t, "'%s%s%s': %s", name, sign, S_(t, target), problem), u->h.line); return target; }
+    if (u->op == UOP_FlatCopy && target->kind == STK_Array && target->frozen && target->element->kind == STK_Array) {
+        ReportError(t, TC_TypedCopyCode, TF(t, "'flat' keeps the arrays inside an array, which can still change - a '%s' is made by 'copy!'", S_(t, target)), u->h.line);
+        return target;
+    }
     if (!CopySourceFits(t, operand, target))
         ReportError(t, TC_TypedCopyCode, TF(t, "A typed copy to '%s' copies %s, not a value of type '%s'", S_(t, target),
-            target->kind == STK_Array ? "an array or a buffer" : streq0(target->cls, "List") ? "a List" : "a Dictionary", S_(t, operand)), u->h.line);
+            target->kind == STK_Array ? "an array, a buffer or a List" : streq0(target->cls, "List") ? "a List" : "a Dictionary", S_(t, operand)), u->h.line);
     return target;
 }
 
@@ -25839,7 +26011,7 @@ static const FcST* InferAssign(FcTC* t, FcAssignExpr* a) {
             CheckIndexKind(t, tt, index, ix->h.line);
             NoteReceiverTypeArgs(t, (FcExpr*)ix, tt);
             indexedTarget = tt;
-            if (tt->kind == STK_Array) { target = tt->element; indexedArray = tt; }
+            if (tt->kind == STK_Array) { target = tt->element; indexedArray = tt; FrozenStore(t, tt, ix->h.line); }
             else if (tt->kind == STK_Class && (setter = FindMethod(t, tt, "SetIndex", 2, &map)) != NULL) {
                 FcLambdaParam* p1 = (FcLambdaParam*)setter->params->items[1];
                 target = DeclaredOrDynamic(t, p1->type, p1->arrayRanks->count, map);
@@ -26096,7 +26268,7 @@ static bool SameParamType(const FcST* a, const FcST* b) {
     if (a == NULL || b == NULL || a->kind != b->kind) return false;
     if (a->kind == STK_Dynamic) return a->typeParam == NULL && b->typeParam == NULL;
     if ((a->kind == STK_Class || a->kind == STK_Enum) && !streq0(a->cls, b->cls)) return false;
-    if (a->kind == STK_Array) return SameParamType(a->element, b->element);
+    if (a->kind == STK_Array) return a->frozen == b->frozen && SameParamType(a->element, b->element);
     if (a->kind == STK_Lambda) {
         int i;
         if (a->paramCount != b->paramCount || a->refs != b->refs) return false;
@@ -26117,7 +26289,7 @@ static const char* MethodRefTypeKey(FcTC* t, const FcST* s) {
         case STK_Word: return "word";
         case STK_Lambda: return "lambda";
         case STK_Object: return "class";
-        case STK_Array: return TF(t, "%s[]", MethodRefTypeKey(t, s->element));
+        case STK_Array: return TF(t, "%s%s[]", s->frozen ? "frozen " : "", MethodRefTypeKey(t, s->element));
         case STK_Class: case STK_Enum: return s->cls ? s->cls : "";
         default: return "";
     }
@@ -26700,7 +26872,7 @@ static bool IsOwnershipName(const char* name) { return IsUniversalMember(name) |
 /* the class of the base-type extensions of the kind (`$string`, ...), NULL when the program has none */
 static FcClassDecl* ValueExtension(FcTC* t, const FcST* target) {
     const char* name = target->kind == STK_String ? "string" : target->kind == STK_Char ? "char" : target->kind == STK_Int || target->kind == STK_Enum ? "int"
-        : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Array ? "array" : NULL;
+        : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Array && !target->frozen ? "array" : NULL;   /* (a `class extends T[]` may write: none for a frozen array) */
     return name == NULL ? NULL : (FcClassDecl*)fcDictGet(t->classes, fcFmt(TC_, "$%s", name));
 }
 /* a built-in method of the kind: true with the numbers of arguments it takes (`Fill` takes 1 or 3: `*gap` is the one between them it does not take) */
@@ -27066,9 +27238,12 @@ static void CheckFrozenDecl(FcTC* t, FcClassDecl* decl) {
                 ok = chain && chain->count > 0 && ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen;
                 break;
             }
+            case STK_Array: ok = type->frozen; break;   /* (its elements: CheckFrozenElement) */
             default: ok = false; break;
         }
-        if (!ok) ReportError(t, TC_FrozenFieldCode, TF(t, "The field '%s' of the frozen class '%s' is a '%s': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas", f->name, decl->name, S_(t, type)), f->h.line);
+        if (!ok && type->kind == STK_Array) ReportError(t, TC_FrozenFieldCode, TF(t, "The field '%s' of the frozen class '%s' is a '%s', whose elements can change: a frozen object holds a frozen array - 'frozen %s %s[]'", f->name, decl->name, S_(t, type),
+            type->element ? S_(t, type->element) : "int", f->name), f->h.line);
+        else if (!ok) ReportError(t, TC_FrozenFieldCode, TF(t, "The field '%s' of the frozen class '%s' is a '%s': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas, frozen arrays", f->name, decl->name, S_(t, type)), f->h.line);
     }
 }
 static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int line) {
@@ -27184,6 +27359,7 @@ static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line
         switch (operand->kind) {
             case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_String: case STK_Lambda: case STK_Enum: case STK_Word: case STK_Object: never = true; break;
             case STK_Array:
+                if (have->element && have->frozen != want->frozen && !stIsDynamic(have->element)) { never = true; break; }
                 while (have->kind == STK_Array && want->kind == STK_Array && have->element && want->element) { have = have->element; want = want->element; }
                 if (stIsDynamic(have) || stIsDynamic(want) || have->typeParam || want->typeParam) break;
                 if (have->kind == STK_Array || want->kind == STK_Array) never = have->kind != want->kind;
@@ -27387,12 +27563,14 @@ static bool UnitOpenInside(const FcST* type, int depth) {
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
     FcTypeRef* r;
     const char* name;
-    int ranks = 0;
+    int ranks = 0, plainRanks = 0;
+    bool frozen = false;
     bool inferred = true;   /* (its unit may be one that is not known here) */
     if (type == NULL) return NULL;
     while (type->kind == STK_Array) {
         if (type->element == NULL) return NULL;
         inferred = !type->closedArray && !type->argBits;
+        if (type->frozen) frozen = true; else if (!frozen) plainRanks++;
         type = type->element;
         ranks++;
     }
@@ -27412,6 +27590,7 @@ static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
     if (name == NULL) return NULL;
     r = fcTcTypeRef(t, name, FC_NULL_INT);
     r->arrayRank = ranks;
+    if (frozen) { r->frozen = -1; r->plainRanks = plainRanks; }
     if (type->kind == STK_Lambda) {
         FcLambdaSignature* signature = (FcLambdaSignature*)fcAlloc(TC_, sizeof *signature);
         int i;
@@ -28928,6 +29107,7 @@ static bool WhereIsOf(FcTC* t, const FcST* arg, const FcTypeConstraint* tc, FcDi
 }
 static void WhereRefText(FcBuf* b, const FcTypeRef* r) {   /* a type as it is written, with its arrays and units (fcTrString leaves them out) */
     int i;
+    if (r->frozen) fcBufStr(b, "frozen ");
     if (r->nonNull) fcBufStr(b, "defined ");
     if (r->mayUndef) fcBufStr(b, "undefined ");
     if (r->lambdaSignature) { fcTrText(b, r); return; }
@@ -29098,6 +29278,7 @@ static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name,
         r = fcTrCopy(TC_, by);
         r->byRef = type->byRef;
         r->arrayRank += type->arrayRank;
+        if (r->frozen) r->plainRanks += type->arrayRank;
         *used = true;
         return r;
     }
@@ -29336,6 +29517,9 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             }
         } else if (!staticCall && target->kind == STK_Array) {
             candidates = ArrayExtensionCandidates(t, target, m->name, c->args->count);
+            if (candidates->count > 0 && target->frozen && !((FcCand*)candidates->items[0])->method->ofInterface)   /* (linq and every other extension of an interface an array is only reads) */
+                ReportError(t, TC_FrozenWriteCode, TF(t, "'%s' comes from 'class extends T[]', whose methods may write the array - a '%s' never changes: extend 'IEnumerable<T>' where the method only reads, or call it on a copy that can be written ('copy!%s xs')",
+                    m->name, S_(t, target), S_(t, stThawed(TC_, target))), c->h.line);
             if (candidates->count > 0) virtualCall = false; else candidates = NULL;
             /* (the receiver is the method's `T this[]`: typed like a parameter of that type, see arrayReceivers - an array of arrays by its innermost
              * element, with its rank) */
@@ -31186,6 +31370,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->baseClasses, FC_KEY_STR);
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
     fcDictInit(c, &t->elementWidths, FC_KEY_PTR);
+    fcDictInit(c, &t->frozenSeen, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
     fcDictInit(c, &t->bigLiterals, FC_KEY_PTR);
@@ -32920,6 +33105,7 @@ FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves t
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
+FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -32933,6 +33119,7 @@ FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
+FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33241,6 +33428,7 @@ FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves t
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
+FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33254,6 +33442,7 @@ FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
+FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33368,6 +33557,7 @@ FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves t
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
+FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33381,6 +33571,7 @@ FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
+FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33489,6 +33680,7 @@ FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves t
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
+FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33502,6 +33694,7 @@ FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
+FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -33615,6 +33808,7 @@ FIRE_FEATURE(ResumeSkips, 22, "after an error of the runtime a `resume` leaves t
 FIRE_FEATURE(PointedTypes, 23, "a write through a pointer is checked for every type (31.12.2026, SPEC 8.3): the mark \\x10 of GuardTopType with `0` - `*p = v` is the assignment to the field -, with `[code,rank,text` - a variable that is an array - `=` and the text of a declared type, or `T` and a type made of the type arguments where the address is taken")
 FIRE_FEATURE(StaticAddresses, 24, "a static field goes to a `ref` parameter (31.12.2026, SPEC 5.4.2): AddressOfStatic - the class, the field")
 FIRE_FEATURE(PluginResources, 25, "`Resource.Find` in the code of a plugin looks into its own files first (31.12.2026, docs/stdlib/resources.md): `__ResourceCall` 7")
+FIRE_FEATURE(FrozenArrays, 26, "a frozen array, `frozen int a[]` (01.01.2027, docs/spec/FROZEN_ARRAYS.md): bit 0x80 of an ArrayElem code, \"frozen int[]\" in a cast and a test, `__EnvCall` 18")
 
 /* ---- the flag bits of the program file ---- */
 FIRE_FEATURE_FLAG(0, LineTables, Base)      /* the line tables of the chunks */
@@ -33628,6 +33822,7 @@ FIRE_FEATURE_CALL(__SbCall, 6, WideArrays)
 FIRE_FEATURE_CALL(__ResourceCall, 5, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 6, ResourceStreams)
 FIRE_FEATURE_CALL(__ResourceCall, 7, PluginResources)
+FIRE_FEATURE_CALL(__EnvCall, 18, FrozenArrays)
 
 /* ---- runtime call ids and natives after level 1 (`__EnvCall` 16 - is a value an object - came on 21.12.2026 before any release and is Base,
  * DECISIONS Nachtrag 21.12.2026), e.g.
@@ -34101,6 +34296,14 @@ static const char* fcTArgArray(FcCtx* c, const char* t) {
     if (of) t = of;
     return strchr(t, '$') ? fcFmt(c, "[%s", t) : fcFmt(c, "%s[]", t);
 }
+/* `frozen T[]` of the array type `t`: "int~[]" of "int[]" */
+static const char* fcTArgFrozen(FcCtx* c, const char* t) {
+    size_t n = strlen(t), e;
+    if (t[0] == '[') return fcFmt(c, "~%s", t);
+    if (!(n > 2 && t[n - 1] == ']' && t[n - 2] == '[') || fcIsFrozenArrText(t)) return t;
+    e = fcArrTextElem(t);
+    return fcFmt(c, "%.*s~%s", (int)e, t, t + e);
+}
 /* the head in the text of an array of rank > 1 of a type parameter, `T a[][]`: its one type argument is the type of its elements, `T[]` (ClassArrayCode) */
 #define FC_ArraysOfParam "."
 static const char* fcTArgBare(FcCtx* c, const char* t) { const char* of = fcTArgDefinedOf(c, t); return of ? of : t; }
@@ -34108,11 +34311,12 @@ static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
 static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
     FcBuf b = {0};
     const char* p = *s;
+    if (*p == '~' && p[1] == '[') { (*s)++; return fcTArgFrozen(c, fcTypeTextSubstAt(c, s, args, nested)); }   /* (`frozen Pair<T>[]`) */
     if (*p == '[') {   /* (`T[]`) */
         (*s)++;
         return fcTArgArray(c, fcTypeTextSubstAt(c, s, args, nested));
     }
-    if ((*p == '!' || *p == '?') && (p[1] == '$' || p[1] == '[')) {   /* (`defined T`, `undefined T`, `defined T[]`) */
+    if ((*p == '!' || *p == '?') && (p[1] == '$' || p[1] == '[' || p[1] == '~')) {   /* (`defined T`, `undefined T`, `defined T[]`) */
         const char* t;
         (*s)++;
         t = fcTypeTextSubstAt(c, s, args, nested);
@@ -35114,6 +35318,19 @@ static const char* ParamArrayText(FcComp* cm, const FcTypeRef* type, FcRtClass* 
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
     if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(CC_, type, rank) != 0) return 0;
+    if (type->frozen && type->plainRanks > 0 && type->plainRanks < rank) {   /* (an array of frozen arrays, `T[]` with a `T` = `frozen int[]`: the key of the element arrays, each with the mark) */
+        FcTypeRef* inner = fcTrCopy(CC_, type);
+        const char* of = NULL;
+        int code, k;
+        inner->plainRanks = 0;
+        if ((code = ClassArrayCode(cm, inner, 1, owner, &of)) == 0) { code = fcTrArrayWidthCode(CC_, inner, 1); of = fcArrayUnitDemandOf(CC_, inner); }
+        if (code == 0 || (of != NULL && strchr(of, '$'))) return 0;
+        of = fcFmt(CC_, "[%d]%s", code & 0xBF, of ? of : "");
+        for (k = rank - type->plainRanks; k > 1; k--) of = fcFmt(CC_, "[%d]%s", AE_Class | AE_FrozenFlag, of);
+        *text = of;
+        fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
+        return 0x10000 | (type->plainRanks << 8) | AE_Class;
+    }
     if (rank > 1 && TypeNamesParam(cm, type, owner)) {
         /* (`T a[][]`, `List<T> l[][]`: an array of the type argument `T[]` - the head FC_ArraysOfParam and that type argument, vmArrTextResolved) */
         FcTypeRef* inner = fcTrCopy(CC_, type);
@@ -35122,10 +35339,10 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
         inner->nonNull = inner->mayUndef = false;
         inner->arrayRank = rank - 1;
         t = MapTypeRef(cm, TypeArgText(cm, inner, owner, NULL, 0));
-        if (t[0] != '[') return 0;
+        if (t[0] != '[' && t[0] != '~') return 0;
         fcListAdd(CC_, args, (void*)t);
         *text = fcDtWithTypeArgs(CC_, fcDtOfName(CC_, FC_ArraysOfParam), args);
-        return 0x10000 | (1 << 8) | AE_Class;
+        return 0x10000 | (1 << 8) | AE_Class | (type->frozen ? AE_FrozenFlag : 0);
     }
     if (type->lambdaSignature) {
         const FcLambdaSignature* sig = type->lambdaSignature;
@@ -35176,7 +35393,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     if (*text == NULL && rank == 1 && streq0(type->baseName, "any") && type->unit == NULL && type->lambdaSignature == NULL && (type->typeArgs == NULL || type->typeArgs->count == 0))
         return 0x10000 | (rank << 8) | AE_Untyped;
     if (*text == NULL) return 0;
-    return 0x10000 | (rank << 8) | AE_Class | (type->nonNull ? AE_DefinedFlag : 0);
+    return 0x10000 | (rank << 8) | AE_Class | (type->nonNull ? AE_DefinedFlag : 0) | (type->frozen ? AE_FrozenFlag : 0);
 }
 
 typedef struct FcResolveCtx { FcComp* cm; const FcTypeRef* type; FcRtClass* owner; } FcResolveCtx;
@@ -35248,7 +35465,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     const char* text = BareTypeArgText(cm, tr, owner, target, index);
     bool undef = tr->mayUndef && text[0] == '$';
     if (!text[0] || (!tr->nonNull && !undef)) return text;
-    if (tr->arrayRank > 0 && text[0] != '[') return DefinedArrayText(cm, text);
+    if (tr->arrayRank > 0 && text[0] != '[' && text[0] != '~') return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
     return fcFmt(CC_, "%c%s", undef ? '?' : '!', text);
 }
@@ -35268,6 +35485,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         int i, code;
         elem->arrayRank = 0;
         elem->nonNull = elem->mayUndef = false;
+        elem->frozen = elem->plainRanks = 0;
         code = elem->lambdaSignature == NULL ? fcArrayElemOf(CC_, elem) : 0;
         if (elem->unit != NULL && code != AE_U8 && code != AE_Word) {   /* ("float:m[]": the unit as the arrays carry it, the demand of a TypeArray) */
             const char* demand = fcArrayUnitDemandOf(CC_, elem);
@@ -35283,13 +35501,15 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         }
         if (!e[0] || !strcmp(e, "any")) return "";
         if (strchr(e, '$')) {   /* (`T[]`, `List<T>[]`: "[" before the type of the elements, one per rank - the array type is made where `T` is known, feature level 12) */
-            for (i = 0; i < tr->arrayRank; i++) fcBufChar(&b, '[');
+            for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, tr->frozen && i >= tr->plainRanks ? "~[" : "[");
+            if (tr->frozen) fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
             fcBufStr(&b, e);
             fcChunkUseFeature(CH_, FC_LEVEL_ParamArrays);
             return fcBufDone(CC_, &b);
         }
         fcBufStr(&b, e);
-        for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, "[]");
+        for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, tr->frozen && i < tr->arrayRank - tr->plainRanks ? "~[]" : "[]");
+        if (tr->frozen) fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
         fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM does not know an array type as a type argument) */
         return fcBufDone(CC_, &b);
     }
@@ -35355,7 +35575,7 @@ static const char* fcCastTypeText(FcComp* cm, const FcTypeRef* tr) {
 }
 static const char* MapTypeRef(FcComp* cm, const char* text) {
     int i;
-    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?' || text[0] == '[')) {
+    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?' || text[0] == '[' || text[0] == '~')) {
         /* (a nested text, `List<$0@Box>`: each type parameter in it as the lambda knows it) */
         FcBuf b = {0};
         const char* s = text;
@@ -35400,6 +35620,7 @@ static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
         fcBufStr(&b, MapTypeRef(cm, text));
         if (strstr(text, "$=")) fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);
         if (strchr(text, '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+        if (strchr(text, '~')) fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
         if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, strstr(text, "int[64]") != NULL ? FC_LEVEL_WideElements : FC_LEVEL_TypeArgWidths);
     }
     return fcBufDone(CC_, &b);
@@ -35770,6 +35991,14 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
 /* (a type argument, a field `T v`: `defined int` is "!int", `undefined T` "?$0" - as TypeArgText writes them) */
 static const char* JsonTypeArgText(FcComp* cm, const FcTypeRef* type, FcClassDecl* owner) {
     const char* text = JsonTypeText(cm, type, 0, owner);
+    if (type->frozen && type->arrayRank > 0 && text[0]) {   /* (each frozen rank has its mark: "int~[]") */
+        FcBuf b = {0};
+        int i;
+        fcBufPut(&b, text, strlen(text) - 2 * (size_t)type->arrayRank);
+        for (i = 0; i < type->arrayRank; i++) fcBufStr(&b, i < type->arrayRank - type->plainRanks ? "~[]" : "[]");
+        fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
+        text = fcBufDone(CC_, &b);
+    }
     if (!text[0] || (!type->nonNull && !(type->mayUndef && text[0] == '$'))) return text;
     if (type->arrayRank > 0) return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
@@ -36872,6 +37101,7 @@ static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
         int rank = (widthCode >> 8) & 0xFF, mode = (widthCode >> 20) & 0x7;
         E_op(target, OP_TypeArray);
         if ((widthCode & 0x3F) == AE_W64) fcChunkUseFeature(target->chunk, FC_LEVEL_WideElements);
+        if (widthCode & AE_FrozenFlag) fcChunkUseFeature(target->chunk, FC_LEVEL_FrozenArrays);
         if (rank > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
         /* (a defined array and a plain declaration: a copy, nothing in place - an older VM would convert the array of the caller; the mode of the
          * site in the bits above the rank: TA_Param, TA_Keep, TA_Literal - docs/spec/DEFINED_LITERALS.md, BYTECODE.md level 5) */
@@ -38647,6 +38877,7 @@ static const char* ArrayTypeText(FcComp* cm, const FcTypeRef* t) {
     FcBuf name = {0};
     int k;
     element->arrayRank = 0;
+    if (t->frozen) { fcBufStr(&name, "frozen "); fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays); }
     if (streq0(element->baseName, "int") && element->bitWidth == 8 && element->isUnsigned) fcBufStr(&name, "byte");
     else if ((streq0(element->baseName, "int") || streq0(element->baseName, "float")) && element->bitWidth != FC_NULL_INT && element->bitWidth > 0)
         fcBufFmt(&name, "%s[%d]", element->baseName, element->bitWidth);
@@ -38664,6 +38895,7 @@ static const char* ParamTypeText(FcComp* cm, const FcTypeRef* tr) {
     if (tr == NULL || tr->lambdaSignature != NULL || (tr->typeArgs != NULL && !tr->ofParam)) return NULL;
     elem = fcTrCopy(CC_, tr);
     elem->arrayRank = tr->ofParam ? tr->arrayRank - tr->paramRank : 0;
+    if (elem->plainRanks) elem->plainRanks -= tr->paramRank;
     t = TypeArgText(cm, elem, cm->enclosingClass, NULL, 0);
     if (t[0] == '!' || t[0] == '?') t++;
     if (t[0] != '$' && !tr->ofParam) return NULL;
@@ -40692,6 +40924,7 @@ static const char* CopyShown(FcCtx* c, const FcTypeRef* t) {
         if (t->bitWidth != FC_NULL_INT && t->bitWidth > 0 && (streq0(t->baseName, "int") || streq0(t->baseName, "float"))) fcBufFmt(&b, "[%d]", t->bitWidth);
     }
     for (i = 0; i < t->arrayRank; i++) fcBufStr(&b, "[]");
+    if (t->frozen && t->plainRanks == 0) return fcFmt(c, "frozen %s", fcBufDone(c, &b));
     return fcBufDone(c, &b);
 }
 static FcExpr* CopyLit(FcCtx* c, int line, FcValueKind kind, int64_t n, const char* s) {
@@ -40720,12 +40953,23 @@ static FcExpr* CopyConverter(FcComp* cm, const FcTypeRef* t, int mode, bool top,
         fcListAdd(c, targs, (void*)t);
         return CopyNew(c, line, "__CopyCheck", targs, args);
     }
+    if (t->frozen && t->arrayRank > 0 && t->plainRanks == 0) {   /* (`frozen int[]`: the new array, which nobody else knows yet, is frozen - docs/spec/FROZEN_ARRAYS.md) */
+        FcTypeRef* plain = fcTrCopy(c, t);
+        if (t->arrayRank == 1) plain->frozen = 0; else plain->plainRanks = 1;
+        args = fcListNew(c);
+        fcListAdd(c, args, CopyLit(c, line, VK_String, 0, CopyShown(c, t)));
+        fcListAdd(c, args, CopyLit(c, line, VK_Int, mode, NULL));
+        fcListAdd(c, args, CopyConverter(cm, plain, mode, top, line));
+        fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
+        return CopyNew(c, line, "__CopyFrozen", NULL, args);
+    }
     if (t->arrayRank > 0) {
         FcTypeRef* elem = (FcTypeRef*)fcAlloc(c, sizeof *elem);
         int code = 0;
         if (t->arrayRank == 1 && t->nonNull) args->items[1] = CopyLit(c, line, VK_Int, mode | 4, NULL);   /* (`defined int[]`: an undefined element throws) */
         *elem = *t;
         elem->arrayRank = t->arrayRank - 1;
+        if (elem->plainRanks) elem->plainRanks--;
         fcListAdd(c, args, CopyConverter(cm, elem, mode, false, line));
         if (elem->arrayRank == 0 && elem->pointerDepth == 0) {
             if (streq0(b, "word")) code = 9;
@@ -41781,6 +42025,7 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
         FcFieldInfo* f = (FcFieldInfo*)e->value;
         pfStr(w, (const char*)e->key);
         if ((f->requiredArray & 0x3F) == AE_W64 && w->level < FC_LEVEL_WideElements) w->level = FC_LEVEL_WideElements;
+        if ((f->requiredArray & AE_FrozenFlag) && w->level < FC_LEVEL_FrozenArrays) w->level = FC_LEVEL_FrozenArrays;
         pfStr(w, f->requiredUnit); pfU8(w, f->requiredKind); pfStr(w, f->requiredType); pfUInt(w, (uint64_t)(uint16_t)f->requiredArray); pfStr(w, f->requiredArrayType); pfStr(w, f->arrayOfParam);
         pfU8(w, (f->derivedDefined ? 1 : 0) | (f->isStatic ? 2 : 0));
         pfU8(w, f->access);
@@ -41829,7 +42074,7 @@ static void pfType(FcPfWriter* w, const FcTypeRef* t) {
     pfInt(w, t->typeArgCount);
     if (!t->typeArgs) pfUInt(w, 0);
     else { pfCount(w, t->typeArgs->count + 1); for (i = 0; i < t->typeArgs->count; i++) pfType(w, (const FcTypeRef*)t->typeArgs->items[i]); }
-    pfU8(w, (t->isUnsigned ? 1 : 0) | (t->nonNull ? 2 : 0) | (t->mayUndef ? 4 : 0));
+    pfU8(w, (t->isUnsigned ? 1 : 0) | (t->nonNull ? 2 : 0) | (t->mayUndef ? 4 : 0) | (t->frozen ? 8 : 0));
 }
 static void pfExtern(FcPfWriter* w, const FcExternSig* sig) {
     int i;
@@ -42466,7 +42711,7 @@ static FcTypeRef* prType(FcPfReader* r) {
         for (n = args - 1; n > 0; n--) { FcTypeRef* a = prType(r); if (!a) PR_FAIL(r, "The program file is damaged (a type argument is missing)."); fcListAdd(c, t->typeArgs, a); }
     }
     n = prU8(r);
-    t->isUnsigned = (n & 1) != 0; t->nonNull = (n & 2) != 0; t->mayUndef = (n & 4) != 0;
+    t->isUnsigned = (n & 1) != 0; t->nonNull = (n & 2) != 0; t->mayUndef = (n & 4) != 0; t->frozen = (n & 8) ? -1 : 0;
     return t;
 }
 static FcExternSig* prExtern(FcPfReader* r) {
@@ -45583,6 +45828,7 @@ static FcList* fgReflectedInterfaces(FcCtx* c, const FcRtClass* rc, bool declare
 /* ---- ArrayElem ---- */
 static int fgAeTypeOf(int code) { return code & 0x3F; }
 static bool fgAeIsDefined(int code) { return (code & 0x40) != 0; }
+static int fgAeFlags(int code) { return (code & 0x40 ? 8 : 0) | (code & 0x80 ? 32 : 0); }   /* TU_DEFINED, TU_FROZEN */
 /* (the key of an entry of g_arrClasses for arrays of arrays: `[<ArrayElem code>]<text>`, see TypeArrayOuter) */
 static bool fgArrKeyIsArray(const char* text) { return text && text[0] == '['; }
 static int fgArrKeyCode(const char* text) { return atoi(text + 1); }
@@ -46386,6 +46632,7 @@ static bool fgIsLengthName(const char* name) { return streq0(name, "Length") || 
 /* the `is of` function of an array cast's element (`x!Circle[]`, `x is of Circle[]`): NULL for int, float, bool, char, string, a width (int[8]) and the
  * buffers (byte, word) - arrCastFits knows those itself */
 static const char* ArrayElemIsOfFn(FgGen* g, const char* elem) {
+    if (fcStartsWith(elem, "frozen ")) elem += 7;
     if (streq0(elem, "int") || streq0(elem, "float") || streq0(elem, "bool") || streq0(elem, "char") || streq0(elem, "string") || streq0(elem, "byte") || streq0(elem, "word")
         || fcStartsWith(elem, "int[") || fcStartsWith(elem, "float[")) return "NULL";
     fcSetAdd(g->isOfTypes, elem);
@@ -48127,7 +48374,7 @@ static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
             const char* elemText;
             if ((requiredArray >> 8) != 1 || fgFieldArrayHasUnit(cls->rc, name) || fgAeTypeOf(requiredArray) == AE_Untyped) return TypeUnknown;
             if (fgAeTypeOf(requiredArray) != AE_Class) arrType = TypeOf(KindArr, requiredArray & 0xFF) | NullableBit;
-            else if ((elemText = fgFieldRequiredArrayType(cls->rc, name)) != NULL && (arrType = ClassArrType(g, elemText)) != -1) {}
+            else if (!(requiredArray & 0x80) && (elemText = fgFieldRequiredArrayType(cls->rc, name)) != NULL && (arrType = ClassArrType(g, elemText)) != -1) {}
             else return TypeUnknown;
             if (result != INT32_MIN && result != arrType) return TypeUnknown;
             result = arrType;
@@ -48214,6 +48461,7 @@ static FgTArgC TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, void* 
         if (token[0] == '!' && !g->composesDefined) { g->composesDefined = true; g->version++; }
         return TArgC(fcFmt(g->c, token[0] == '!' ? "fireTArgDefined(%s)" : "targUndefined(%s)", TArgText(TokenCExpr(g, token + 1, dollar, ctx))));
     }
+    if (token[0] == '~') return TArgC(fcFmt(g->c, "fireTArgFrozen(%s)", TArgText(TokenCExpr(g, token + 1, dollar, ctx))));   /* (`frozen Pair<T>[]`) */
     if (token[0] == '[') {   /* (`T[]`, `List<T>[]`) */
         bool open = dollar == DollarAround && ((const FgDollarAround*)ctx)->open;
         if (!g->composesArrays) { g->composesArrays = true; g->version++; }
@@ -48442,9 +48690,9 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
          * element type becomes one when every element fits - vmHoldsArrayText of the VM) */
         int elem;
         const char* et;
-        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, c->name, strlen(c->name) - 2), &elem, &et)) return fcFmt(g->c, "(%s.kind == K_Array || %s.kind == K_Buffer)", value, value);
+        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, c->name, fcArrTextElem(c->name)), &elem, &et)) return fcFmt(g->c, "(%s.kind == K_Array || %s.kind == K_Buffer)", value, value);
         if (elem == AE_U8 || elem == AE_Word) return fcFmt(g->c, "arrBufFits(%s, %s)", value, elem == AE_Word ? "true" : "false");
-        return fcFmt(g->c, "(%s.kind == K_Array && arrOfFits(%s, %d, %s))", value, value, elem, TypeArrayUnitArgsOf(g, et, elem));
+        return fcFmt(g->c, "(%s.kind == K_Array && arrOfFits(%s, %d, %s))", value, value, elem, TypeArrayUnitArgsOf(g, et, elem | (fcIsFrozenArrText(c->name) ? AE_FrozenFlag : 0)));
     }
     fcSetAdd(g->isOfTypes, c->name);
     enumerable = fgIsEnumView(g, c->name) ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", value, value, value) : "";
@@ -48461,7 +48709,8 @@ static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char*
     if (fgIsArrayText(typeArg)) {   /* (an array of arrays: the entry `[<code>]<text>` of the arrays that are its elements) */
         int inner;
         const char* innerText;
-        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, typeArg, strlen(typeArg) - 2), &inner, &innerText)) return false;
+        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, typeArg, fcArrTextElem(typeArg)), &inner, &innerText)) return false;
+        if (fcIsFrozenArrText(typeArg)) inner |= AE_FrozenFlag;
         *elem = AE_Class;
         *text = fcFmt(g->c, "[%d]%s", inner, innerText ? innerText : "");
         return true;
@@ -48532,7 +48781,7 @@ static const char* TArgRef(FgGen* g, const char* text) {
             TArgRef(g, head);
             for (k = 0; k < parts->count; k++) { const char* p = (const char*)parts->items[k]; if (!streq0(p, "any")) TArgRef(g, p); TArgOfExpr(g, head, k, OwnerObj("o")); }
         }
-        else if (fgIsArrayText(text)) TArgRef(g, fcStrN(g->c, text, strlen(text) - 2));   /* (its element type: an array type as an IEnumerable<T>, targFitsAt) */
+        else if (fgIsArrayText(text)) TArgRef(g, fcStrN(g->c, text, fcArrTextElem(text)));   /* (its element type: an array type as an IEnumerable<T>, targFitsAt) */
         id = fcDictCount(g->targIds);
         fgNewEntry(g, FGT_TypeArguments, text);
         fcDictPut(g->targIds, fcStr(g->c, text), FC_IVAL(id + 1));
@@ -48676,8 +48925,16 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     FcBuf b = {0};
     int k;
     const char* definedOf = fcTArgDefinedOf(g->c, text);
+    if (fgIsArrayText(text) && fcIsFrozenArrText(text)) {   /* (`frozen defined int[]`; the arrays in it are frozen too, the text says it once) */
+        const char* in = fgDisplayNested(g, fcStrN(g->c, text, fcArrTextElem(text)));
+        return fcStartsWith(in, "frozen ") ? fcFmt(g->c, "%s[]", in) : fcFmt(g->c, "frozen %s%s[]", definedOf ? "defined " : "", in);
+    }
     if (definedOf) return fcFmt(g->c, "defined %s", fgDisplayNested(g, definedOf));
-    if (fgIsArrayText(text) && (strchr(text, '<') || fcStartsWith(text, "lambda/"))) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2)));
+    if (fgIsArrayText(text) && strchr(text, '~')) {
+        const char* in = fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2));
+        return fcFmt(g->c, fcStartsWith(in, "frozen ") ? "(%s)[]" : "%s[]", in);
+    }
+    if (fgIsArrayText(text) && (strchr(text, '<') || fcStartsWith(text, "lambda/"))) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, fcArrTextElem(text))));
     if (fgLambdaParamsOf(text) >= 0) {   /* (a lambda type: as a program writes it, where the text carries its types - lamTypesDisplay of the run time) */
         const char* types = fcLambdaTArgTypes(g->c, text);
         if (types && strchr(types, '\x08')) fgLamUnit(g, strchr(strchr(types, '\x08'), '\x07'));
@@ -48832,7 +49089,7 @@ static const char* ArrKeyTArgText(FgGen* g, const char* text) {
         const char* in = code == AE_U8 ? "byte" : code == AE_Word ? "word" : code == AE_Class ? (rest ? ArrKeyTArgText(g, rest) : NULL)
             : code == AE_Bool ? "bool" : code == AE_Char ? "char" : ArrNumberTArg(code);
         if (in && rest && ((code >= AE_I8 && code <= AE_F64) || code == AE_W64)) in = fcFmt(g->c, "%s:%s", in, fgTrimStart(rest, '#'));   /* ("float:m[]") */
-        return in ? fcFmt(g->c, "%s[]", in) : NULL;
+        return in ? fcFmt(g->c, fgArrKeyCode(text) & 0x80 ? "%s~[]" : "%s[]", in) : NULL;
     }
     if (ArrClassTArgText(g, text)) return ArrClassTArgText(g, text);
     return fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, text)));
@@ -48966,7 +49223,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             for (i = 0; i < arrays->count; i++) {
                 const char* text = (const char*)arrays->items[i];
                 const char* self = TArgRef(g, text);
-                const char* elem = streq0(text, "string") ? "char" : fcStrN(g->c, text, strlen(text) - 2);
+                const char* elem = streq0(text, "string") ? "char" : fcStrN(g->c, text, fcArrTextElem(text));
                 fcSetAdd(stepDone, text);
                 changed = true;
                 if (streq0(elem, "any")) continue;
@@ -49078,7 +49335,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             for (k = 0; k < parts->count; k++) fcListAdd(g->c, refs, (void*)TArgRef(g, streq0((const char*)parts->items[k], "any") ? "" : (const char*)parts->items[k]));
             fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, fgJoin(g->c, refs, ", "));
         }
-        else if (fgIsArrayText(text)) fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, TArgRef(g, fcStrN(g->c, text, strlen(text) - 2)));
+        else if (fgIsArrayText(text)) fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, TArgRef(g, fcStrN(g->c, text, fcArrTextElem(text))));
         nestedFields = fcFmt(g->c, ", %s, %s, %d, %s, %s, %s", head ? CString(g, head) : "NULL", parts || fgIsArrayText(text) ? fcFmt(g->c, "%sta_%d_a", Px, id) : "NULL", parts ? parts->count : 0,
             parts && head && fcDictHas(objArgArity, head) ? fcFmt(g->c, "%stao_%s", Px, Mangle(g, head)) : "NULL",
             head && fcDictHas(asArgDone, head) ? fcFmt(g->c, "%stav_%s", Px, Mangle(g, head)) : "NULL",
@@ -49648,7 +49905,7 @@ static int ArrClassId(FgGen* g, const char* text);
 static const char* ArrClassDisplay(FgGen* g, const char* text);
 /* The unit arguments of typeArray/newTypedArray for a unit demand (NULL: none) - and TU_DEFINED for the code of a defined array. */
 static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCode) {
-    int defined = fgAeIsDefined(elemCode) ? 8 : 0;
+    int defined = fgAeFlags(elemCode);
     const char* unit;
     bool dimensionOnly;
     if (fgAeTypeOf(elemCode) == AE_Class && demand) {
@@ -49685,6 +49942,10 @@ static const char* ArrClassDisplay(FgGen* g, const char* text) {
         int code = fgArrKeyCode(text) & 0x3F;
         const char* rest = fgArrKeyRest(text);
         const char* unit;
+        if (fgArrKeyCode(text) & 0x80) {   /* (`frozen int xs[][]`: the rows are frozen too, the text says it once) */
+            const char* plain = ArrClassDisplay(g, fcFmt(g->c, "[%d]%s", code, rest ? rest : ""));
+            return fcStartsWith(plain, "frozen ") ? plain : fcFmt(g->c, "frozen %s", plain);
+        }
         if (code == AE_Class) return fcFmt(g->c, "%s[]", rest ? ArrClassDisplay(g, rest) : "any");
         if (code == AE_U8) return "byte[]";
         if (code == AE_Word) return "word[]";
@@ -49701,7 +49962,7 @@ static const char* ArrClassDisplay(FgGen* g, const char* text) {
         int i;
         fcBufStr(&b, spec->display);
         fcBufChar(&b, '<');
-        for (i = 0; i < spec->typeArgs->count; i++) { const char* a = (const char*)spec->typeArgs->items[i]; if (i) fcBufStr(&b, ", "); fcBufStr(&b, a && *a ? (strchr(a, '!') ? fgDisplayNested(g, a) : fgDisplayOf(g->c, a)) : "any"); }
+        for (i = 0; i < spec->typeArgs->count; i++) { const char* a = (const char*)spec->typeArgs->items[i]; if (i) fcBufStr(&b, ", "); fcBufStr(&b, a && *a ? (strpbrk(a, "!~") ? fgDisplayNested(g, a) : fgDisplayOf(g->c, a)) : "any"); }
         fcBufChar(&b, '>');
         return fcBufDone(g->c, &b);
     }
@@ -49735,7 +49996,7 @@ static const char* TypeArrayOfParamText(FgGen* g, const char* v, const char* tex
     if (fcStartsWith(head, "lambda/")) {   /* (`undefined lambda<T> l[]`; not known: an array of lambdas with so many parameters) */
         around.open = false;
         for (i = 0; i < spec->typeArgs->count; i++) fcBufFmt(&args, "%c%s", i ? ',' : '<', (const char*)spec->typeArgs->items[i]);
-        return fcFmt(g->c, "typeArrayOfTArgAt(%s, %s, NULL, 0, %d, %s)", v, TArgText(TokenCExpr(g, fcFmt(g->c, "%s%s>", head, fcBufDone(g->c, &args)), DollarAround, &around)), fgAeIsDefined(elemCode) ? 8 : 0, rest);
+        return fcFmt(g->c, "typeArrayOfTArgAt(%s, %s, NULL, 0, %d, %s)", v, TArgText(TokenCExpr(g, fcFmt(g->c, "%s%s>", head, fcBufDone(g->c, &args)), DollarAround, &around)), fgAeFlags(elemCode), rest);
     }
     for (i = 0; i < spec->typeArgs->count; i++) {
         const char* t = (const char*)spec->typeArgs->items[i];
@@ -49745,7 +50006,7 @@ static const char* TypeArrayOfParamText(FgGen* g, const char* v, const char* tex
         fcBufFmt(&args, ", %s", !*t ? "&g_targOpen" : TArgText(TokenCExpr(g, t, DollarAround, &around)));
     }
     return fcFmt(g->c, "typeArrayOfTArgAt(%s, fireTArgCompose(%s, %d%s), %s, %s, %d, %s)", v, TArgRef(g, fcFmt(g->c, "%s<%s>", head, fcBufDone(g->c, &anyText))), spec->typeArgs->count,
-        fcBufDone(g->c, &args), open ? TArgOfExpr(g, "$array", 0, OwnerIn(g, v)) : "NULL", ArrClassC(g, ArrClassId(g, fcDtOfName(g->c, head))), fgAeIsDefined(elemCode) ? 8 : 0, rest);
+        fcBufDone(g->c, &args), open ? TArgOfExpr(g, "$array", 0, OwnerIn(g, v)) : "NULL", ArrClassC(g, ArrClassId(g, fcDtOfName(g->c, head))), fgAeFlags(elemCode), rest);
 }
 /* `&& typeArray(...)` for each level above the innermost arrays of a TypeArray of rank > 1: from the inside out, each an array of the arrays below it */
 static const char* TypeArrayOuter(FgGen* g, const char* v, int elemCode, int rank, const char* demand) {
@@ -49754,11 +50015,11 @@ static const char* TypeArrayOuter(FgGen* g, const char* v, int elemCode, int ran
     int level;
     fcBufStr(&b, "");
     if (rank < 2 || rank > 15) return "";
-    key = fcFmt(g->c, "[%d]%s", elemCode & 0x3F, demand ? demand : "");
+    key = fcFmt(g->c, "[%d]%s", elemCode & 0xBF, demand ? demand : "");
     for (level = rank - 1; level >= 1; level--) {
         int id = ArrClassId(g, key);
-        fcBufFmt(&b, " && typeArray(%s, %d, %d, %s, 16, %s, 1)", v, AE_Class, level, ArrClassC(g, id), Constant(g, fcMakeString(g->c, ArrClassDisplay(g, key))));
-        key = fcFmt(g->c, "[%d]%s", AE_Class, key);
+        fcBufFmt(&b, " && typeArray(%s, %d, %d, %s, %d, %s, 1)", v, AE_Class, level, ArrClassC(g, id), 16 | fgAeFlags(elemCode & 0x80), Constant(g, fcMakeString(g->c, ArrClassDisplay(g, key))));
+        key = fcFmt(g->c, "[%d]%s", AE_Class | (elemCode & 0x80), key);
     }
     return fcBufDone(g->c, &b);
 }
@@ -49788,7 +50049,7 @@ static int ArrClassId(FgGen* g, const char* text) {
     if (fgArrKeyIsArray(text)) {
         /* (the entries of its element arrays first: they are in the table before it) */
         int code = fgArrKeyCode(text);
-        if ((code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word) TypeArrayUnitArgsOf(g, fgArrKeyRest(text), code & 0x3F);
+        if ((code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word) TypeArrayUnitArgsOf(g, fgArrKeyRest(text), code & 0xBF);
         id = fcDictCount(g->arrClasses) + 1;
         fcDictPut(g->arrClasses, fcStr(g->c, text), FC_IVAL(id));
         Constant(g, fcMakeUndefined(g->c));
@@ -49887,9 +50148,9 @@ static const char* ArrClassTable(FgGen* g) {
         FcBuf fits = {0};
         int id = FC_VALI(e->value);
         if (fgArrKeyIsArray((const char*)e->key)) {
-            int code = fgArrKeyCode((const char*)e->key) & 0x3F;
+            int full = fgArrKeyCode((const char*)e->key), code = full & 0x3F;
             if (code == AE_U8 || code == AE_Word) fcBufFmt(&sb, "static bool %sacf_%d(Value v) { return arrBufFits(v, %s); }\n", Px, id, code == AE_Word ? "true" : "false");
-            else fcBufFmt(&sb, "static bool %sacf_%d(Value v) { return arrOfFits(v, %d, %s); }\n", Px, id, code, TypeArrayUnitArgsOf(g, fgArrKeyRest((const char*)e->key), code));
+            else fcBufFmt(&sb, "static bool %sacf_%d(Value v) { return arrOfFits(v, %d, %s); }\n", Px, id, code, TypeArrayUnitArgsOf(g, fgArrKeyRest((const char*)e->key), full & 0xBF));
             fcBufFmt(&sb, "static Value %sacz_%d(void) { return %s; }\n", Px, id, Constant(g, fcMakeUndefined(g->c)));
             continue;
         }
@@ -55598,6 +55859,11 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
             const char* elem;
             while (n >= 2 && type[n - 1] == ']' && type[n - 2] == '[') { n -= 2; rank++; }
             elem = fcStrN(g->c, type, n);
+            if (fcStartsWith(elem, "frozen ") && strchr(elem, ':') && !strchr(elem, '<')) {
+                const char* colon = strchr(elem, ':');
+                return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScoreU(%s, %s, %s, %d, NULL, %s))", v, FGOV_UndefinedScore, v, CString(g, fcStrN(g->c, elem, (size_t)(colon - elem))),
+                    CString(g, rank > 1 ? fcStrN(g->c, type, strlen(type) - 2) : fcStrN(g->c, elem, (size_t)(colon - elem))), rank, UnitC(g, UnitId(g, DemandUnit(g, colon + 1))));
+            }
             if ((fcStartsWith(elem, "int") || fcStartsWith(elem, "float")) && strchr(elem, ':') && !strchr(elem, '<')) {   /* (an array of numbers with a unit: the unit apart, as the VM's vmOvArray) */
                 const char* colon = strchr(elem, ':');
                 const char* kind = fcStrN(g->c, elem, (size_t)(colon - elem));
@@ -56223,7 +56489,8 @@ static bool fgAttrNamed(const FcList* attrs, const char* name) { int i; for (i =
 static const char* fgJsonSuffixAt(FgGen* g, const char** s) {
     FcBuf b = {0};
     if (**s == '[') { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcFmt(g->c, "%s[]", e); }
-    if (**s == '!' && (*s)[1] == '[') { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcTArgDefined(g->c, e); }
+    if (**s == '~' && (*s)[1] == '[') { (*s)++; return fcTArgFrozen(g->c, fgJsonSuffixAt(g, s)); }
+    if (**s == '!' && ((*s)[1] == '[' || (*s)[1] == '~')) { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcTArgDefined(g->c, e); }
     fcBufStr(&b, "");
     while (**s && !strchr("<,>", **s)) fcBufChar(&b, *(*s)++);
     if (**s == '<') {
@@ -56251,11 +56518,14 @@ static const char* fgJsonSubstAt(FgGen* g, const char** s, FcList* args, bool ne
         }
         t = fcBufDone(g->c, &b);
     }
-    while (*p == '[' || (*p == '!' && p[1] == '[')) {
-        bool defined = *p == '!';
+    while (*p == '[' || (*p == '!' && p[1] == '[') || *p == '~') {
+        bool frozen = *p == '~', defined;
+        p += frozen;
+        defined = *p == '!';
         p += defined ? 3 : 2;
         if (!*t || streq0(t, "any")) continue;
         t = fcFmt(g->c, "%s[]", fcTArgBare(g->c, t));
+        if (frozen) t = fcTArgFrozen(g->c, t);
         if (defined) t = fcTArgDefined(g->c, t);
     }
     *s = p;
@@ -56402,7 +56672,7 @@ static void JsonParts(FgGen* g, const char* type) {
     if (type[0] == '!' || type[0] == '?') { JsonParts(g, type + 1); return; }
     if (end > 2 && type[end - 1] == ']' && type[end - 2] == '[') {
         if (!g->composesArrays) { g->composesArrays = true; g->version++; }
-        JsonParts(g, fcStrN(g->c, type, (size_t)(end - (end > 3 && type[end - 3] == '!' ? 3 : 2))));
+        JsonParts(g, fcStrN(g->c, type, fcArrTextElem(type)));
         return;
     }
     if (!*type || streq0(type, "any") || type[0] == '$') return;
@@ -63341,7 +63611,7 @@ static const char* xLamTypesText(FgSC* x, const char* text, const char** fill, i
 static FgTArgC ParamTArg(FgGen* gg, FgFunc* fn, const char* text, int* rank) {
     FgDollarAround around;
     size_t n = strlen(text);
-    for (*rank = 0; n >= 2 && text[n - 1] == ']' && text[n - 2] == '[' && !(n > 2 && text[n - 3] == '!'); n -= 2) ++*rank;   /* ("=int![]": the type argument `defined int[]`) */
+    for (*rank = 0; n >= 2 && text[n - 1] == ']' && text[n - 2] == '[' && !(n > 2 && (text[n - 3] == '!' || text[n - 3] == '~')); n -= 2) ++*rank;   /* ("=int![]": the type argument `defined int[]`) */
     around.open = false; around.callTArgs = fn->hasCallTArgs ? "ctargs" : NULL;
     around.owner = SelfObj(fn);
     text = fcStrN(gg->c, text, n);
@@ -66554,7 +66824,7 @@ static FgStep xTypeArray(FgSC* x) {
         int classArr = -1;
         Need(1);
         known = ins->a[1] == 1 && ins->a[2] == 0xFFFF;
-        if (ins->a[1] == 1 && ins->a[2] != 0xFFFF && fgAeTypeOf(ins->a[0]) == AE_Class) classArr = ClassArrType(g, fgConstStr(x->chunk, ins->a[2]));
+        if (ins->a[1] == 1 && ins->a[2] != 0xFFFF && fgAeTypeOf(ins->a[0]) == AE_Class && !(ins->a[0] & 0x80)) classArr = ClassArrType(g, fgConstStr(x->chunk, ins->a[2]));
         if (known && BK(d - 1) == KindArr && U(d - 1) == ins->a[0] && (Ty(d - 1) & TypeNone) == 0) { g->kindsKept = true; return Next(); }
         if (classArr != -1 && !fgAeIsDefined(ins->a[0]) && (Ty(d - 1) | NullableBit) == classArr) { g->kindsKept = true; return Next(); }
         {
@@ -66736,7 +67006,7 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
     const char* away = ArrayAwayTest(g);
     int at = f->indexOf[ins->addr];
     scalarCode = ArrSlot(d - 3);
-    if (!(scalarCode != 0 && SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 2) && U(d - 2) == 0 && xScalarElemFits(x, fgAeTypeOf(scalarCode), d - 1) && g->program->optimize == 0)) return false;
+    if (!(scalarCode != 0 && !(scalarCode & 0x80) && SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 2) && U(d - 2) == 0 && xScalarElemFits(x, fgAeTypeOf(scalarCode), d - 1) && g->program->optimize == 0)) return false;
     se = fgAeTypeOf(scalarCode);
     /* (`a[i] = x` as a value is the converted one, 64 bits: only where nobody asks for it the scalar is enough) */
     if (ArrElemWide(g, se) && !(at + 1 < f->decoded.n && f->decoded.p[at + 1].op == OP_Pop)) return false;
@@ -66787,7 +67057,7 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     const char* put;
     const char* away = ArrayAwayTest(g);
     setCode = ArrSlot(d - 3);
-    if (!(setCode != 0 && ((ek = ArrElemKind(fgAeTypeOf(setCode))) == KindInt || ek == KindBool || ek == KindFloat) && BK(d - 1) == ek && U(d - 1) == 0 && g->program->optimize == 0)) return false;
+    if (!(setCode != 0 && !(setCode & 0x80) && ((ek = ArrElemKind(fgAeTypeOf(setCode))) == KindInt || ek == KindBool || ek == KindFloat) && BK(d - 1) == ek && U(d - 1) == 0 && g->program->optimize == 0)) return false;
     Need(3);
     setElem = fgAeTypeOf(setCode);
     if (setElem == AE_I64 && g->program->intWidth < 64 && !NarrowInt(d - 1)) return false;   /* (a wider number: the check is in the runtime) */
@@ -107869,6 +108139,12 @@ FIRE_ERROR(E3216, PARSER, "Expected an expression after 'catch' on its line ('ca
 FIRE_ERROR(E3217, PARSER, "'catch (e) { ... }' handles a block and has none here: it stands behind 'try { ... }' or inside a block whose rest it handles ('catch' in front of an expression has no block)")
 FIRE_ERROR(E3218, PARSER, "'catch {*}(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace")
 FIRE_ERROR(E3220, PARSER, "'record' is called 'frozen': write 'frozen {*} { ... }'")
+FIRE_ERROR(E3221, PARSER, "'frozen' comes first: 'frozen defined int xs[]' - a frozen array whose elements are never undefined")
+FIRE_ERROR(E3222, PARSER, "'frozen' stands once in front of an array type")
+FIRE_ERROR(E3223, PARSER, "'frozen' stands in front of an array type - '{*}*' is a pointer")
+FIRE_ERROR(E3224, PARSER, "'frozen' stands in front of an array type: 'frozen {*} xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }'")
+FIRE_ERROR(E3225, PARSER, "A frozen array gets its elements when it is made, not its length: 'frozen {*} {*}[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen {*}[] x')")
+FIRE_ERROR(E3226, PARSER, "A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]')")
 FIRE_ERROR(E3219, PARSER, "A declaration cannot stand behind 'catch': write 'var x = catch F()'")
 FIRE_ERROR(E4001, RESOLVER, "'{*}' is already declared as extern")
 FIRE_ERROR(E4002, RESOLVER, "'{*}' is already declared as an enum")
@@ -118426,7 +118702,7 @@ static void ftScan(FcCtx* c, FtText* t) {
 /* the words that are a name elsewhere and that an expression may follow: whether one is meant decides the blank the author wrote */
 static bool ftContextWord(const FtPiece* p) {
     static const char* const words[] = { "of", "on", "is", "from", "under", "where", "trust", "await", "select", "when", "using", "delete", "inline", "not",
-        "by", "orderby", "let", "join", "equals", "into", "group", "yield", "warn", "assert", "to", "out", "ref", "defined", "generic", "coerce", "get", "set",
+        "by", "orderby", "let", "join", "equals", "into", "group", "yield", "warn", "assert", "to", "out", "ref", "defined", "frozen", "generic", "coerce", "get", "set",
         "try", "sizeof", "typeof", "nameof", "spawn", "send", "ask", "every", "after", "until", "as", "changed", "changing", NULL };
     int i;
     if (!p || p->kind != FT_TOKEN || p->type != TT_Identifier) return false;
@@ -120311,6 +120587,7 @@ static int svReadTypeThenName(SvIndex* x, int i, int end, const char** typeName,
     *isArray = false;
     if (j + 2 < end && SVTY(x, j) == TT_Undefined && !SVT(x, j + 1)->newlineBefore && !(SVTY(x, j + 1) == TT_Identifier && svLex(x, j + 1, "lambda")))
         return svReadTypeThenName(x, j + 1, end, typeName, isArray);   /* (`undefined T TryReceive()`; `undefined Name(...)` has no type: -1) */
+    if (j + 1 < end && SVTY(x, j) == TT_Identifier && svLex(x, j, "frozen") && (svIsTypeKeyword(SVTY(x, j + 1)) || SVTY(x, j + 1) == TT_Identifier) && !SVT(x, j + 1)->newlineBefore) j++;   /* (`frozen int xs[]`; `frozen Dog {` has no name behind it: -1) */
     if (j + 1 < end && SVTY(x, j) == TT_Identifier && svLex(x, j, "defined") && (svIsTypeKeyword(SVTY(x, j + 1)) || SVTY(x, j + 1) == TT_Identifier) && !SVT(x, j + 1)->newlineBefore) j++;
     if (j >= end) return -1;
     if (svIsTypeKeyword(SVTY(x, j))) {

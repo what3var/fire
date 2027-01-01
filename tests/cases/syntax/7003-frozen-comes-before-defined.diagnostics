@@ -1,0 +1,1 @@
+7003-frozen-comes-before-defined.fire(2): error E3221: 'frozen' comes first: 'frozen defined int xs[]' - a frozen array whose elements are never undefined

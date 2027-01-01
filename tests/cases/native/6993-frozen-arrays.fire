@@ -1,0 +1,39 @@
+frozen Shape { public int N
+    construct(int n) { this.N = n } }
+frozen Circle : Shape { construct(int n) : base(n) { } }
+class Dog { public int A = 1 }
+frozen Poly { public string Name
+    public frozen float Xs[]
+    construct(string name, frozen float xs[]) { this.Name = name; this.Xs = take xs } }
+frozen int primes[] = [2, 3, 5, 7]
+print(primes[1])
+print(primes.Length)
+foreach (p in primes) print(p)
+int a[] = [1, 2]
+frozen int fa[] = copy!frozen int[] a
+frozen int fb[] = copy! a
+int back[] = copy!int[] fa
+back[0] = 9
+frozen Circle cs[] = [new Circle(1)]
+frozen Shape ss[] = copy cs
+class U { public static frozen int[] Load() { return [1, 2, 3] }
+    public static int Sum(IReadOnlyList<int> r) { int s = 0
+        foreach (x in r) s += x
+        return s } }
+print(U.Sum(U.Load()))
+frozen int grid[][] = [[1, 2], [3]]
+print(grid[0][1])
+frozen defined int d[] = [1]
+frozen int d2[] = take d
+any o = primes
+if (o is of frozen int[] q) print(q.Length)
+frozen int r[] = o!frozen int[]
+var frozen = 3
+print(frozen)
+frozen = 4
+List<int> l = new List<int>([4, 5])
+frozen int fl[] = copy!frozen int[] l
+Poly pp = new Poly("x", [1.5, 2])
+print(pp.Xs[0])
+//# types: strict
+//# name: frozen int xs[]: literals, the typed copy in both directions, covariance, rows, a frozen class with a frozen array

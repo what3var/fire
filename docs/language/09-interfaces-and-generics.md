@@ -512,6 +512,17 @@ print(row[0])                         // 3
 
 This works for one pair of brackets; `List<defined int[][]>` is an error.
 
+A [frozen array](07-arrays-and-lists.md#frozen-arrays) is a type argument too, a type of its own: what is no `frozen int[]` does not get in, and a dictionary finds it by its content.
+
+```fire
+var names = new Dictionary<frozen int[], string>()
+names.Add([1, 2], "pair")             // a new array becomes a frozen one
+frozen int key[] = [1, 2]
+print(names[key])                     // pair
+any o = names
+print(o is of Dictionary<int[], string>)   // False
+```
+
 `undefined` in front of a `T` says the opposite: the value may be undefined, whatever `T` is - for a method that has nothing to give:
 
 ```fire

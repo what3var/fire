@@ -55,6 +55,7 @@ struct FcST {
     const FcTypeRef* lambdaRef;   /* a lambda type of a declaration (lambdaShape): the type as written, for the run-time check of a store into it (lambdaStores) */
     struct FcVarPin* pin;         /* the type of a `var` (and of the elements of a `var` given an array literal): typed once, at its statement - FcVarPin, typechecker1.c */
     bool da;         /* a type argument written `defined` (`List<defined int>`): a type argument of its own - a value of it is never undefined (`nul` says so too) */
+    bool frozen;     /* an array `frozen int xs[]` (docs/spec/FROZEN_ARRAYS.md): its elements never change; the arrays inside it are frozen too */
     bool computed;   /* (a type parameter: what a sum of its values gives - not certainly a value of it, typechecker3.c ComputedType) */
 };
 #define ST_INIT(k) { (k), NULL, NULL, -1, NULL, NULL, 0, NULL, NULL, false, NULL, NULL, false, false, 0, NUL_Unknown, 0, false }
@@ -143,6 +144,7 @@ static bool stEq(const FcST* a, const FcST* b) {
     if (a == b) return true;
     if (!a || !b) return false;
     if (a->kind != b->kind || !streq0(a->cls, b->cls) || !stEq(a->element, b->element) || a->paramCount != b->paramCount || a->refs != b->refs || !stEq(a->ret, b->ret)) return false;
+    if (a->frozen != b->frozen) return false;
     if (!stListEq(a->params, b->params) || !stListEq(a->args, b->args)) return false;
     if (a->unit == NULL || b->unit == NULL) { if (a->unit != b->unit) return false; }
     else if (!fcUEquals(a->unit, b->unit)) return false;
@@ -171,8 +173,18 @@ static const FcST* stElementArg(FcCtx* c, const FcST* a) {
     if (!r->bits) r->bits = bits;
     return r;
 }
+/* a frozen array as the plain one, with the arrays inside it (a text says `frozen` once) */
+static const FcST* stThawed(FcCtx* c, const FcST* t) {
+    FcST* r;
+    if (t->kind != STK_Array || !t->frozen) return t;
+    r = stCopy(c, t);
+    r->frozen = false;
+    if (r->element) r->element = stThawed(c, r->element);
+    return r;
+}
 /* a type argument: a number with its width */
 static void stArgText(FcCtx* c, FcBuf* b, const FcST* t) {
+    if (t->kind == STK_Array && t->frozen && t->da) { fcBufStr(b, "frozen "); t = stThawed(c, t); }
     if (t->da) fcBufStr(b, "defined ");
     if (t->paramName) { fcBufStr(b, t->paramName); return; }
     if (!stArgWidth(c, t)) stText(c, b, t); else fcBufFmt(b, "%s[%d]", fcSKindLower[t->kind], t->bits);
@@ -196,6 +208,8 @@ static void stText(FcCtx* c, FcBuf* b, const FcST* t) {
         case STK_Enum: fcBufStr(b, t->cls); return;
         case STK_Dynamic: fcBufStr(b, "any"); return;
         case STK_Array:
+            if (t->frozen) { fcBufStr(b, "frozen "); stText(c, b, stThawed(c, t)); return; }
+            if (t->element->kind == STK_Array && t->element->frozen) { fcBufChar(b, '('); stText(c, b, t->element); fcBufStr(b, ")[]"); return; }
             if (t->argBits && t->argBits != ST_PlainBits) { FcST* e = stCopy(c, t->element); e->bits = t->argBits; stArgText(c, b, e); }
             else if (t->element->anyUnit && stIsNumber(t->element)) stArgText(c, b, t->element);   /* ("int : any[]" is no "int[]") */
             else if (t->element->paramName) fcBufStr(b, t->element->paramName);

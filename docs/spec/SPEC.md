@@ -1976,6 +1976,7 @@ statements of every constructor or declares it `undefined T v` (`E4000` where th
 (and as a type argument inside a generic class, `List<undefined T>`) says that the value may be undefined whatever `T` is: `public undefined T TryReceive()`.
 In front of an array it speaks of the elements, as in a return type: **`List<defined int[]>`** holds arrays whose elements are never undefined; what goes in follows the rules
 of a `defined int p[]` parameter (8.4.2: `TC057` for a plain array that someone holds). Only for one rank: `defined int[][]` as a type argument is `E3000`.
+A `frozen int[]` ([FROZEN_ARRAYS](FROZEN_ARRAYS.md)) is a type argument of any rank and a type of its own; `T[]` with `T` = `frozen int[]` is a writable array of frozen rows.
 
 **Type arguments in declarations.** The type checker ([Gradual typing](TYPES.md)) then replaces the type parameters
 by them: `xs.Add("x")` is a conflict, `xs[0]` is an `int`, `foreach (x in xs)` gives `int`s - also over every class that implements `IEnumerable<T>` (otherwise over what
@@ -3215,6 +3216,10 @@ assignment. Generic code does the same by the type argument: `T items[]`, `new T
 strings for a `Bag<string>`, of the enum for a `Bag<Color>` (so `List<Dog>`, `Dictionary<string, Dog>`, `List<Color>` hold typed arrays; with an
 enum as the type argument a `T item` takes only a value of that enum or `undefined`). A class whose name is a type parameter of some other generic class or method
 (`class A` next to `class Pair<A, B>`) is typed like any class outside of that class or method: only where the type parameter is in scope does the name mean it.
+
+**Frozen arrays** (`frozen int xs[]`, since 01.01.2027, [FROZEN_ARRAYS](FROZEN_ARRAYS.md)): the elements are given when the array is made - by a literal or by the typed copy `copy!frozen int[] a` of an array or a `List` - and never
+change: a store is `TC026`, through `any` the `AccessDeniedException`. They are numbers, strings, chars, bools, enums, frozen objects, lambdas without captures, `undefined` or frozen arrays (`TC027` otherwise, also for `byte` and `word`).
+`==` and the hash compare length and elements. A `frozen T[]` is no `T[]` and the other way round (`TC001`; `copy!`); it is an `IReadOnlyList<T>` and covariant. A `class extends T[]` does not apply to it.
 
 **A lambda into a lambda declaration** (since 21.12.2026, DECISIONS Nachtrag (5), [TYPING](TYPING.md) phase 4): wherever a lambda goes into a
 `lambda<...>` declaration - a variable, a parameter, a field, a property, a static field, an element of an array or a `List`, an assignment, a `with`, a

@@ -1,0 +1,47 @@
+#import "json"
+frozen P { public int X
+    construct(int x) { this.X = x } }
+class Doc { public string Name
+    public frozen int Nums[] = []
+    public List<frozen int[]> Rows = new List<frozen int[]>()
+    public Dictionary<string, frozen float[]> Map = new Dictionary<string, frozen float[]>() }
+var d = new Doc()
+d.Name = "a"
+d.Nums = [1, 2, 3]
+d.Rows.Add([4, 5])
+d.Map.Add("x", [1.5, 2])
+string text = Json.Serialize(d)
+print(text)
+Doc r = Json.Deserialize<Doc>(text)
+print(r.Nums[2])
+print(r.Rows[0][1])
+print(r.Map["x"][0])
+any ar = r
+try { ar.Rows[0][0] = 9 } catch (Exception e) { print(e.Message) }
+try { ar.Nums[0] = 9 } catch (Exception e) { print(e.Message) }
+print(r.Rows[0] == d.Rows[0])
+class Doc2 { public List<frozen defined int[]> D = new List<frozen defined int[]>()
+    public List<frozen int[][]> G = new List<frozen int[][]>()
+    public List<frozen string[]> S = new List<frozen string[]>()
+    public List<frozen P[]> Ps = new List<frozen P[]>() }
+var e = new Doc2()
+e.D.Add([1, 2])
+e.G.Add([[1], [2, 3]])
+e.S.Add(["a", "b"])
+e.Ps.Add([new P(7)])
+text = Json.Serialize(e)
+print(text)
+Doc2 f = Json.Deserialize<Doc2>(text)
+frozen defined int fd[] = f.D[0]
+print(fd[1])
+any af = f
+try { af.G[0][1][0] = 3 } catch (Exception x) { print(x.Message) }
+try { af.S[0][1] = "x" } catch (Exception x) { print(x.Message) }
+try { af.Ps[0][0] = undefined } catch (Exception x) { print(x.Message) }
+print(f.G[0][1][1])
+print(f.Ps[0][0].X)
+try { Json.Deserialize<Doc2>("{\"D\":[[1,null]]}") } catch (Exception x) { print(x.Message) }
+try { Json.Deserialize<Doc2>("{\"S\":[[1,null]]}")
+    print("ok") } catch (Exception x) { print(x.Message) }
+//# types: strict
+//# name: JSON writes and reads frozen arrays as fields and as type arguments; what it reads is frozen

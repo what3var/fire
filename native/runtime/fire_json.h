@@ -191,17 +191,37 @@ static const char* jsShown(JsCtx* J, const char* type) {
         }
         type = jsCat5(J, jsDup(J, type, from), "defined ", jsDup(J, type + from, n - from), at + 1, "");
     }
+    while ((at = strchr(type, '~')) != NULL) {   /* ("int~[]": `frozen int[]`, "int~[][]": `(frozen int[])[]`) */
+        size_t n = (size_t)(at - type), from = n;
+        int depth = 0;
+        bool open = at[3] == '[';
+        for (; from > 0 && (depth > 0 || (type[from - 1] != '<' && type[from - 1] != ',' && !(type[from - 1] == ' ' && from > 1 && type[from - 2] == ','))); from--) depth += type[from - 1] == '>' ? 1 : type[from - 1] == '<' ? -1 : 0;
+        type = jsCat5(J, jsDup(J, type, from), open ? "(" : "", fireIsFrozenShown(type + from) ? "" : "frozen ", jsDup(J, type + from, n - from), jsCat3(J, "[]", open ? ")" : "", at + 3));
+    }
     return type;
 }
 static const char* jsMarked(JsCtx* J, const char* type) {
     const char* at = type;
+    while ((at = strstr(at, "frozen ")) != NULL) {   /* (the way back of jsShown) */
+        size_t n = (size_t)(at - type), len, e;
+        int depth = 0;
+        bool paren = n > 0 && type[n - 1] == '(';
+        const char* marks = "";
+        if (n > 0 && !strchr("<, (", type[n - 1])) { at += 7; continue; }
+        at += 7;
+        for (len = 0; at[len] && (depth > 0 || (at[len] != ',' && at[len] != '>' && at[len] != ')')); len++) depth += at[len] == '<' ? 1 : at[len] == '>' ? -1 : 0;
+        for (e = len; fireIsArrText(at, e); e -= 2) marks = jsCat(J, "~[]", marks);
+        type = jsCat5(J, jsDup(J, type, n - paren), jsDup(J, at, e), marks, at + len + (paren && at[len] == ')'), "");
+        at = type + (n - paren);
+    }
+    at = type;
     while ((at = strstr(at, "defined ")) != NULL) {
         size_t n = (size_t)(at - type), len;
         int depth = 0;
         if (n > 0 && type[n - 1] != '<' && type[n - 1] != ',' && type[n - 1] != ' ') { at += 8; continue; }
         at += 8;
         for (len = 0; at[len] && (depth > 0 || (at[len] != ',' && at[len] != '>')); len++) depth += at[len] == '<' ? 1 : at[len] == '>' ? -1 : 0;
-        if (fireIsArrText(at, len)) type = jsCat5(J, jsDup(J, type, n), jsDup(J, at, len - 2), "!", at + len - 2, "");
+        if (fireIsArrText(at, len)) type = jsCat5(J, jsDup(J, type, n), jsDup(J, at, len - 2), "!", at + len - 2, "");   /* ("int~[]": "int~![]") */
         else type = jsCat3(J, jsDup(J, type, n), "!", at);
         at = type + n;
     }
@@ -231,7 +251,7 @@ static const char* jsPlainName(JsCtx* J, const char* name) {
 static const char* jsPlain(JsCtx* J, const char* type) { return jsPlainName(J, jsSplitGeneric(J, type, NULL)); }
 static const char* jsElementType(JsCtx* J, const char* type) {
     JsStrs args = {NULL, 0, 0};
-    if (jsEndsWith(type, "[]")) return jsDup(J, type, strlen(type) - (fireIsDefinedArrText(type, strlen(type)) ? 3 : 2));
+    if (jsEndsWith(type, "[]")) return jsDup(J, type, fireArrTextElem(type, strlen(type)));
     if (jsEq(jsSplitGeneric(J, type, &args), "List") && args.n == 1) return args.p[0];
     return "";
 }
@@ -292,13 +312,13 @@ static size_t jsSubstAt(const char** s, const char* const* args, uint32_t nargs,
             pos = jsSubstPut(out, pos, cap, ">", 1);
         }
     }
-    while (*p == '[' || (*p == '!' && p[1] == '[')) {   /* (`T items[]`: the elements of a plain array; an array of what is not known is not known) */
-        bool defined = *p == '!', known = pos > start && !(pos - start == 3 && !memcmp(out + start, "any", 3));
-        p += defined ? 3 : 2;
+    while (*p == '[' || *p == '~' || (*p == '!' && p[1] == '[')) {   /* (`T items[]`: the elements of a plain array; an array of what is not known is not known) */
+        bool frozen = *p == '~', defined = p[frozen] == '!', known = pos > start && !(pos - start == 3 && !memcmp(out + start, "any", 3));
+        p += (defined ? 3 : 2) + frozen;
         if (!known) continue;
         if (out[start] == '!') { memmove(out + start, out + start + 1, pos - start - 1); pos--; }
         if (fireIsDefinedArrText(out + start, pos - start)) { memcpy(out + pos - 3, "[]", 2); pos--; }
-        pos = jsSubstPut(out, pos, cap, "[]", 2);
+        pos = jsSubstPut(out, pos, cap, frozen ? "~[]" : "[]", frozen ? 3 : 2);
         if (defined && fireCanDefineArrText(out + start, pos - start)) pos = jsSubstPut(out, pos - 2, cap, "![]", 3);
     }
     if (mark == '!' && pos > start && out[start] != '!' && !fireIsDefinedArrText(out + start, pos - start) && !(pos - start == 3 && !memcmp(out + start, "any", 3)) && pos + 2 < cap) {
@@ -1274,7 +1294,8 @@ static const TArg* jsTArgOf(JsCtx* J, const char* text) {
     if (text[0] == '!') return fireTArgDefined(jsTArgOf(J, text + 1));
     if (fireIsArrText(text, n)) {
         bool defined = fireIsDefinedArrText(text, n);
-        t = fireTArgArray(jsTArgOf(J, jsDup(J, text, n - (defined ? 3 : 2))), false);
+        t = fireTArgArray(jsTArgOf(J, jsDup(J, text, fireArrTextElem(text, n))), false);
+        if (fireIsFrozenArrText(text, n)) t = fireTArgFrozen(t);
         return t && defined ? fireTArgDefined(t) : t;
     }
     if (text[n - 1] == '>') {
@@ -1334,11 +1355,15 @@ static Value jsBuildList(JsReader* r, JsNode* a, const char* type, OwnList* owne
     return list;
 }
 
+/* Is `v` a value of the type argument `t` (its text `type`) - an array without an element type becomes one of it when its elements fit */
+#ifndef FIRE_JSON_HOLDS
+#define FIRE_JSON_HOLDS(v, t, type) (!(t) || targHolds(v, t))
+#endif
 static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* owner, const char* path, bool hasId, int64_t id) {
     JsCtx* J = r->J;
     if (jsEndsWith(type, "[]") || type[0] == 0 || jsEq(type, "any") || jsEq(type, "class")) {
-        const char* element = fireIsDefinedArrText(type, strlen(type)) ? jsCat(J, "!", jsDup(J, type, strlen(type) - 3))   /* (`defined int[]`: a null is none of its elements) */
-            : jsEndsWith(type, "[]") ? jsDup(J, type, strlen(type) - 2) : "";
+        const char* element = fireIsDefinedArrText(type, strlen(type)) ? jsCat(J, "!", jsDup(J, type, fireArrTextElem(type, strlen(type))))   /* (`defined int[]`: a null is none of its elements) */
+            : jsEndsWith(type, "[]") ? jsDup(J, type, fireArrTextElem(type, strlen(type))) : "";
         Arr* arr;
         Value value;
         size_t i;
@@ -1384,6 +1409,10 @@ static Value jsBuildArray(JsReader* r, JsNode* a, const char* type, OwnList* own
             s.container = value; s.index = (FireLen)i; s.has = true;
             item = jsBuild(r, a->items[i], element, jsOwnerIn(value), jsIndexPath(J, path, i), 0, s);
             jsStore(value, (FireLen)i, item);
+        }
+        if (fireIsFrozenArrText(type, strlen(type)) && !J->failed) {   /* (an element of a container: nothing later gives it its type, and until then it could be written) */
+            const TArg* t = jsTArgOf(J, type);
+            if (!FIRE_JSON_HOLDS(value, t, type)) return jsMismatch(r, path, type, "an array of other elements");
         }
         return value;
     }
@@ -1459,10 +1488,10 @@ static void jsTypeNumbers(Value v, const JsonFieldInfo* field) {
     char text[200];
     size_t n = strlen(field->type), head;
     uint32_t want;
-    uint8_t flags = (field->arr & 0x40) ? TU_DEFINED : 0;
+    uint8_t flags = (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | ((field->arr & 0x80) ? TU_FROZEN : 0));
     const char* shown = "(no unit)";
     int demand;
-    while (n > 2 && field->type[n - 1] == ']' && field->type[n - 2] == '[') n -= n > 3 && field->type[n - 3] == '!' ? 3 : 2;   /* ("int[16]:m[]": the number) */
+    while (n > 2 && field->type[n - 1] == ']' && field->type[n - 2] == '[') n = fireArrTextElem(field->type, n);   /* ("int[16]:m[]": the number) */
     if (n >= sizeof text) return;
     memcpy(text, field->type, n); text[n] = 0;
     demand = jsUnitDemand(text, field->unit, &want, &head);
@@ -1589,7 +1618,7 @@ static Value jsBuildInstance(JsReader* r, JsNode* o, const char* type, OwnList* 
         /* (`defined int a[]`: 0x40 beside the element type - its elements are never undefined) */
         if (field->arr && !J->failed && v.kind == K_Array) {
             uint32_t ac = field->arrClass && field->arrMap ? field->arrMap[field->arrClass] : field->arrClass;
-            if (ac || (field->arr & 0x3F) == 13) typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, ac, (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | (ac ? TU_CLASS : 0)), Undef(), 1);
+            if (ac || (field->arr & 0x3F) == 13) typeArray(v, (uint8_t)(field->arr & 0x3F), field->arr >> 8, ac, (uint8_t)(((field->arr & 0x40) ? TU_DEFINED : 0) | ((field->arr & 0x80) ? TU_FROZEN : 0) | (ac ? TU_CLASS : 0)), Undef(), 1);
             else jsTypeNumbers(v, field);
         }
         if ((field->defined & 0x40) && !J->failed && v.kind == K_Undefined) {   /* (`defined Dog d`: null is no object) */

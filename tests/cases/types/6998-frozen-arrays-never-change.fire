@@ -1,0 +1,28 @@
+// docs/spec/FROZEN_ARRAYS.md: no store into a frozen array, no silent conversion, only elements that do not change
+frozen Shape { public int N }
+class Dog { public int A = 1 }
+frozen B { public int Xs[] }
+frozen int p[] = [1, 2]
+int a[] = [1, 2]
+p[0] = 1
+p[0]++
+p[1] += 2
+frozen int b[] = a
+int c[] = p
+frozen Dog dogs[] = [new Dog()]
+frozen int g[][] = [[1]]
+g[0][0] = 2
+class U { public static undefined R(ref int x) { x = 1 }
+    public static undefined T(int x[]) { x[0] = 1 } }
+U.R(p[0])
+U.T(p)
+frozen Shape sh[] = []
+frozen string n[] = a
+any o = p
+int z[] = p!int[]
+int pl[][] = [[1]]
+frozen int ff[][] = flat!frozen int[][] pl
+frozen IReadOnlyList<int> rr[] = []
+class extends T[] { public undefined Zap() { this[0] = undefined } }
+p.Zap()
+frozen byte bs[] = []

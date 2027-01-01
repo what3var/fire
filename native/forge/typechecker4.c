@@ -1121,6 +1121,7 @@ static FcList* fcTypeCheck(FcCtx* c, FcList* program, FcResolveResult* resolved,
     fcDictInit(c, &t->baseClasses, FC_KEY_STR);
     fcDictInit(c, &t->exprTypes, FC_KEY_PTR);
     fcDictInit(c, &t->elementWidths, FC_KEY_PTR);
+    fcDictInit(c, &t->frozenSeen, FC_KEY_PTR);
     fcDictInit(c, &t->numberTypes, FC_KEY_PTR);
     fcDictInit(c, &t->lambdaNumbers, FC_KEY_PTR);
     fcDictInit(c, &t->bigLiterals, FC_KEY_PTR);

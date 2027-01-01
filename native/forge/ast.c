@@ -113,6 +113,7 @@ static void dTypeRef(FcDumper* d, int ind, const char* label, const FcTypeRef* t
     dTypeRefList(d, ind, "TypeArgs", t->typeArgs);
     dBool(d, ind, "Unsigned", t->isUnsigned);
     dBool(d, ind, "NonNull", t->nonNull);
+    if (t->frozen) dBool(d, ind, "Frozen", true);
 }
 
 static void dParams(FcDumper* d, int ind, const char* label, const FcList* l) {

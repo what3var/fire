@@ -197,7 +197,7 @@ darin `LoadThis`, die Konstanten, `ArrayLiteralPart`, `Return`. So zählen sie w
 
 **Grenzen.** Ein Operand mit 16 Bits fasst einen Sprung bis 65535 und einen Index bis 65535. Braucht eine Funktion mehr, ist das ein Fehler des Compilers (`E5000`, "This function is too long"; für den Code eines Skripts außerhalb der Klassen "The code of the script outside of its classes is too long"). forge teilt ihn nicht von selbst auf.
 
-**`TypeArray`.** `Element` ist die Art (1-4 `int` mit 8, 16, 32, 64 Bits, 5-8 `float` ebenso, 9 bool, 10 char, 11 `byte`, 12 `word`, 13 eine Klasse, 14 `any`, 15 `int[64]` in einem Programm, dessen `int` schmaler ist (Stufe 17; mit 64 Bits ist es die 4)), `0x40` dazu heißt `defined`; `Einheit` `0xFFFF` heißt keine. Ein Array hat seinen Elementtyp fürs Leben: eine Deklaration mit einem anderen ist die `ArgumentException` („An array of int cannot be stored where an array of int[8]
+**`TypeArray`.** Das Bit `0x80` im Element heißt `frozen` (Stufe 26, [FROZEN_ARRAYS](FROZEN_ARRAYS.md)). `Element` ist die Art (1-4 `int` mit 8, 16, 32, 64 Bits, 5-8 `float` ebenso, 9 bool, 10 char, 11 `byte`, 12 `word`, 13 eine Klasse, 14 `any`, 15 `int[64]` in einem Programm, dessen `int` schmaler ist (Stufe 17; mit 64 Bits ist es die 4)), `0x40` dazu heißt `defined`; `Einheit` `0xFFFF` heißt keine. Ein Array hat seinen Elementtyp fürs Leben: eine Deklaration mit einem anderen ist die `ArgumentException` („An array of int cannot be stored where an array of int[8]
 is declared.“). Bei Rang über 1 (Stufe 4) gilt das für die inneren Arrays dieser Tiefe. Für `List<T> l[]` (Stufe 12) steht der ganze Typ der Elemente im Text, mit `$k@Klasse` oder `$k@` für den Typparameter und einem leeren Typargument, wo keines bekannt ist: dort passt jedes. Ein Array vom Rang über 1 mit einem Typparameter (`T a[][]`) ist ein `TypeArray` vom Rang 1 mit dem Kopf `.` und dem Typargument seiner Elemente (`[$0@Box`).
 
 Unterscheiden sich Array und Deklaration nur in `defined` (Rang 1, Stufe 5, [DEFINED_LITERALS](DEFINED_LITERALS.md) Abschnitt 7), wird ein defined-Array für eine Deklaration ohne `defined` **kopiert** - die Kopie liegt oben -, und ein Array ohne `defined` für eine Deklaration mit `defined` ist die `ArgumentException`. Nur ein Array, das niemand hält, ändert sich an Ort und Stelle.
@@ -592,6 +592,7 @@ Die Datei trägt zwei Nummern:
 | 23 | `PointedTypes` | die Marke `\x10` mit `0`, `[...`, `=...` oder `T...`: `*p = v` prüft jeden Typ und schreibt ein Feld wie die Zuweisung (SPEC 8.3) |
 | 24 | `StaticAddresses` | `AddressOfStatic`: ein statisches Feld als `ref`-Argument (SPEC 5.4.2) |
 | 25 | `PluginResources` | `__ResourceCall` 7: `Resource.Find` im Code eines Plugins sucht zuerst in dessen Dateien |
+| 26 | `FrozenArrays` | `frozen int a[]`: das Bit `0x80` im Element von `TypeArray` (und überall, wo ein solcher Code steht), `~` vor den Klammern im Text eines Typarguments (`int~[]`, `int~![]`), `frozen int[]` in `is of` und Casts, `__EnvCall` 18 (friert ein neues Array ein) |
 
 Der Prelude benutzt vieles davon selbst (`List<T>`, Lambda-Typen); fast jedes Programm braucht darum mindestens Stufe 4.
 

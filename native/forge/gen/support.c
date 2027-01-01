@@ -661,6 +661,7 @@ static FcList* fgReflectedInterfaces(FcCtx* c, const FcRtClass* rc, bool declare
 /* ---- ArrayElem ---- */
 static int fgAeTypeOf(int code) { return code & 0x3F; }
 static bool fgAeIsDefined(int code) { return (code & 0x40) != 0; }
+static int fgAeFlags(int code) { return (code & 0x40 ? 8 : 0) | (code & 0x80 ? 32 : 0); }   /* TU_DEFINED, TU_FROZEN */
 /* (the key of an entry of g_arrClasses for arrays of arrays: `[<ArrayElem code>]<text>`, see TypeArrayOuter) */
 static bool fgArrKeyIsArray(const char* text) { return text && text[0] == '['; }
 static int fgArrKeyCode(const char* text) { return atoi(text + 1); }

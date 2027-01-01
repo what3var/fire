@@ -1,0 +1,69 @@
+interface IShow<T> { string Show(T v) }
+class Row : IShow<frozen int[]> { public string Show(frozen int v[]) { return "row " + v.Length } }
+class Stack<T> { private T items[] = new T[4]
+    private int n = 0
+    public undefined Push(T v) { this.items[this.n] = take v
+        this.n++ }
+    public T Peek() { return this.items[this.n - 1] }
+    public int Count(T v) { int c = 0
+        for (int i = 0; i < this.n; i++) { if (this.items[i] == v) c++ }
+        return c } }
+class Table : List<frozen string[]> { public int Width() { return this[0].Length } }
+class Cfg { public static frozen int Steps[] = [10, 20, 30]
+    public frozen int Own[] = [1]
+    public frozen int[] Last() { return Cfg.Steps }
+    public static int Total(frozen int xs[] = [1, 2]) { int s = 0
+        for (int i = 0; i < xs.Length; i++) s += xs[i]
+        return s }
+    public undefined Put(frozen int v[]) { this.Own = copy v } }
+any sh = new Row()
+IShow<frozen int[]> ish = new Row()
+print(ish.Show([1, 2]))
+print(sh is of IShow<frozen int[]>)
+print(sh is of IShow<int[]>)
+var st = new Stack<frozen int[]>()
+st.Push([1, 2])
+st.Push([1, 2])
+st.Push([3])
+print(st.Count([1, 2]))
+print(st.Peek()[0])
+var t = new Table()
+t.Add(["a", "b"])
+print(t.Width())
+print(Cfg.Total() + Cfg.Total(Cfg.Steps))
+int lambda<frozen int[]> tot = Cfg.Total
+print(tot([4, 5]))
+var c = new Cfg()
+c.Put(Cfg.Steps)
+print(c.Own[2] + c.Last()[0])
+var l = new List<frozen int[]>()
+l.Add([1, 2])
+l.Add([3, 4, 5])
+foreach (row in l) { print(row.Length) }
+int pl[][] = copy!int[][] [[1], [2]]
+var li = copy!List<int[]> l
+li[0][0] = 77
+print("" + li[0][0] + " " + l[0][0])
+var hs = new HashSet<frozen int[]>()
+print(hs.Add([1, 2]))
+print(hs.Add([1, 2]))
+print(hs.Contains([1, 2]))
+any v = l[0]
+if (v is of frozen int[] q) { print(q[1]) }
+if (v is of int[] q2) { print("no") } else { print("not writable") }
+if (v is of IReadOnlyList<int> ro) { print(ro.Count) }
+frozen int[] lambda<int> mk = i => [i, i + 1]
+print(mk(5)[1])
+frozen int[] lambda<frozen int[], int> app = (xs, k) => [xs[0], k]
+print(app(Cfg.Steps, 3)[1])
+List<frozen int[] lambda<int>> ms = new List<frozen int[] lambda<int>>()
+ms.Add(i => [i])
+print(ms[0](8)[0])
+any bad = [1, 2, "x"]
+try { l.Add(bad!frozen int[]) } catch (Exception e) { print(e.Message) }
+int w[] = [1]
+any aw = w
+try { any at = tot
+    at(aw) } catch (Exception e) { print(e.Message) }
+//# types: strict
+//# name: T = frozen int[] in own generic classes and interfaces, method references, results of lambdas, HashSet, is of and casts

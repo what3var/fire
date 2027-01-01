@@ -638,8 +638,8 @@ try { some.x = 5 } catch (AccessDeniedException e) { print("unchangeable") }
 
 - A write to a field of a frozen object outside its construction is an error where the type is known (TC026, also in lax mode); through `any` it is the
   AccessDeniedException at run time.
-- A frozen object holds only what does not change either: numbers, texts, chars, bools, enums, frozen objects and lambdas without captures. A field declared as an
-  object of a class, an array or a list is TC027; what a field declared `any` holds is checked at the end of the construction (the ArgumentException).
+- A frozen object holds only what does not change either: numbers, texts, chars, bools, enums, frozen objects, [frozen arrays](07-arrays-and-lists.md#frozen-arrays) (`public frozen float Xs[]`) and lambdas without
+  captures. A field declared as an object of a class, a plain array or a list is TC027; what a field declared `any` holds is checked at the end of the construction (the ArgumentException).
 - A frozen class derives only from a frozen class, an ordinary class not from one; interfaces are fine.
 - A frozen object belongs to an owner like an object (SPEC 2): what a constructor stores keeps it only with `take` (`this.from = take from`), as for objects.
 - `copy r` makes an equal frozen object (a copy is constructed too).

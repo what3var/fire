@@ -1,2 +1,2 @@
-error TC027: The field 'b' of the frozen class 'Q' is a 'B': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas (line 2)
-error TC027: The field 'a' of the frozen class 'Q' is a 'int[]': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas (line 2)
+error TC027: The field 'b' of the frozen class 'Q' is a 'B': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas, frozen arrays (line 2)
+error TC027: The field 'a' of the frozen class 'Q' is a 'int[]': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas, frozen arrays (line 2)

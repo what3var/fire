@@ -1,0 +1,2 @@
+// 'frozen' of an array: has no length
+frozen int x[5]

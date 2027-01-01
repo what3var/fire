@@ -124,6 +124,7 @@ enum { AE_None = 0, AE_I8 = 1, AE_I16 = 2, AE_I32 = 3, AE_I64 = 4, AE_F8 = 5, AE
     AE_Untyped = 14 /* (`any a[]`: an array without an element type and no other - DECISIONS Nachtrag 22.12.2026 (2), rule 1) */,
     AE_W64 = 15 /* (`int[64] a[]` of a program whose `int` is narrower: 64 bits per element; with 64 bits it is AE_I64, the plain kind) */ };
 #define AE_DefinedFlag 0x40
+#define AE_FrozenFlag 0x80   /* (`frozen int a[]`: the array never changes - feature level 26, docs/spec/FROZEN_ARRAYS.md) */
 static int fcArrayElemOf(const FcCtx* c, const FcTypeRef* t) {
     if (t == NULL || t->pointerDepth > 0 || t->lambdaSignature != NULL || t->typeArgCount > 0) return AE_None;
     if (streq0(t->baseName, "int")) {
@@ -140,10 +141,24 @@ static int fcArrayElemOf(const FcCtx* c, const FcTypeRef* t) {
     return AE_None;
 }
 
+/* The marks before the brackets in the text of an array type: "int~[]" a `frozen int[]`, "int![]" a `defined int[]`, "int~![]" both; each rank has its own
+ * ("int~[][]": an array of frozen arrays). The length of the text of the elements (fireArrTextElem of the run time); is the array a frozen one? */
+static size_t fcArrTextElem(const char* t) {
+    size_t n = strlen(t) - 2;
+    if (n > 0 && t[n - 1] == '!') n--;
+    if (n > 0 && t[n - 1] == '~') n--;
+    return n;
+}
+static bool fcIsFrozenArrText(const char* t) {
+    size_t n = strlen(t);
+    return n > 3 && t[n - 1] == ']' && t[n - 2] == '[' && (t[n - 3] == '~' || (t[n - 3] == '!' && t[n - 4] == '~'));
+}
 /* the text of an array type whose elements `defined` can say something of: one rank ("int[]", "List<int>[]"), no buffer, no elements of `any`, no lambdas */
 static bool fcIsDefinableArrayText(const char* t) {
-    size_t n = strlen(t);
-    if (n < 3 || t[n - 1] != ']' || t[n - 2] != '[' || (t[n - 3] == ']' && t[n - 4] == '[') || t[n - 3] == '!') return false;
+    size_t n = strlen(t), e;
+    if (n < 3 || t[n - 1] != ']' || t[n - 2] != '[' || t[n - 3] == '!') return false;
+    e = fcArrTextElem(t);
+    if (e > 2 && t[e - 1] == ']' && t[e - 2] == '[') return false;
     return !(n == 6 && (!strncmp(t, "byte", 4) || !strncmp(t, "word", 4))) && !(n == 5 && !strncmp(t, "any", 3)) && !(n == 7 && !strncmp(t, "class", 5)) && strncmp(t, "lambda/", 7);
 }
 #define FC_WORD_WIDTH_CODE 0x400
@@ -161,10 +176,10 @@ static int fcTrWidthCode(const FcTypeRef* t) {
 /* TypeRef.ArrayWidthCode */
 static int fcTrArrayWidthCode(const FcCtx* c, const FcTypeRef* t, int rank) {
     int elem;
-    if (!(rank > 0 && rank < 256 && t->pointerDepth == 0 && t->arrayRank == 0)) return 0;
+    if (!(rank > 0 && rank < 256 && t->pointerDepth == 0 && t->arrayRank == 0) || (t->frozen && t->plainRanks)) return 0;   /* (an array of frozen ones: ClassArrayCode) */
     elem = fcArrayElemOf(c, t);
     if (elem == 0) return 0;
-    return 0x10000 | (rank << 8) | elem | (t->nonNull && elem != AE_U8 && elem != AE_Word ? AE_DefinedFlag : 0);
+    return 0x10000 | (rank << 8) | elem | (t->nonNull && elem != AE_U8 && elem != AE_Word ? AE_DefinedFlag : 0) | (t->frozen ? AE_FrozenFlag : 0);
 }
 
 /* the declared kind of a type: 0 when the declaration is no number, bool, defined word or defined char */
@@ -217,6 +232,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
                   * a lambda type with its types, `class`, a number with its width and its unit; DECISIONS Nachtrag 22.12.2026 (5), point 4) */
     if (t == NULL || fcTrIsInferred(t) || t->pointerDepth > 0 || depth > 16) { fcBufStr(b, "any"); for (i = 0; i < ranks; i++) fcBufStr(b, "[]"); return; }
     total = ranks + t->arrayRank;
+    if (t->frozen && total > 0) fcBufStr(b, t->plainRanks ? "(frozen " : "frozen ");
     elem = rt && top && total > 0;
     (void)elem;
     if (t->lambdaSignature) {
@@ -263,7 +279,7 @@ static void fcSigTextA(const FcSigCtx* x, FcBuf* b, const FcTypeRef* t, int rank
             fcBufChar(b, '>');
         }
     }
-    for (i = 0; i < total; i++) fcBufStr(b, "[]");
+    for (i = 0; i < total; i++) { if (t->frozen && t->plainRanks && i == total - t->plainRanks) fcBufChar(b, ')'); fcBufStr(b, "[]"); }
 }
 /* the signature text of a parameter (`rt`: as the run time tells it apart) */
 static const char* fcSigOfParam(const FcSigCtx* x, const FcLambdaParam* p, bool rt) {

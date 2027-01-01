@@ -501,6 +501,14 @@ static const char* fcTArgArray(FcCtx* c, const char* t) {
     if (of) t = of;
     return strchr(t, '$') ? fcFmt(c, "[%s", t) : fcFmt(c, "%s[]", t);
 }
+/* `frozen T[]` of the array type `t`: "int~[]" of "int[]" */
+static const char* fcTArgFrozen(FcCtx* c, const char* t) {
+    size_t n = strlen(t), e;
+    if (t[0] == '[') return fcFmt(c, "~%s", t);
+    if (!(n > 2 && t[n - 1] == ']' && t[n - 2] == '[') || fcIsFrozenArrText(t)) return t;
+    e = fcArrTextElem(t);
+    return fcFmt(c, "%.*s~%s", (int)e, t, t + e);
+}
 /* the head in the text of an array of rank > 1 of a type parameter, `T a[][]`: its one type argument is the type of its elements, `T[]` (ClassArrayCode) */
 #define FC_ArraysOfParam "."
 static const char* fcTArgBare(FcCtx* c, const char* t) { const char* of = fcTArgDefinedOf(c, t); return of ? of : t; }
@@ -508,11 +516,12 @@ static const char* fcTypeTextSubst(FcCtx* c, const char* text, FcList* args);
 static const char* fcTypeTextSubstAt(FcCtx* c, const char** s, FcList* args, bool nested) {
     FcBuf b = {0};
     const char* p = *s;
+    if (*p == '~' && p[1] == '[') { (*s)++; return fcTArgFrozen(c, fcTypeTextSubstAt(c, s, args, nested)); }   /* (`frozen Pair<T>[]`) */
     if (*p == '[') {   /* (`T[]`) */
         (*s)++;
         return fcTArgArray(c, fcTypeTextSubstAt(c, s, args, nested));
     }
-    if ((*p == '!' || *p == '?') && (p[1] == '$' || p[1] == '[')) {   /* (`defined T`, `undefined T`, `defined T[]`) */
+    if ((*p == '!' || *p == '?') && (p[1] == '$' || p[1] == '[' || p[1] == '~')) {   /* (`defined T`, `undefined T`, `defined T[]`) */
         const char* t;
         (*s)++;
         t = fcTypeTextSubstAt(c, s, args, nested);

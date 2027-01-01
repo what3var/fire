@@ -6,6 +6,7 @@
 #define FIRE_JSON_IMPLEMENTATION 1
 static int vmJsonFits(Value v, const char* type);
 #define FIRE_JSON_FITS vmJsonFits
+#define FIRE_JSON_HOLDS(v, t, type) ((void)(t), vmHolds(g_vmCur, v, type, strlen(type)))
 #include "../runtime/fire_json.h"
 
 /* Does a value read from JSON fit the type text it is read for (FIRE_JSON_FITS, TYPING 8 phase 4): the class by `is of`, its type arguments as a

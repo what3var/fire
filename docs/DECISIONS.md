@@ -3661,8 +3661,19 @@ erlaubt. Ist die Methode vor dem Aufruf nicht bekannt (Empfänger `any`), kommt 
 **Besitzer, 01.01.2027** (wörtlich): **"Haben wir tatsächlich schon records in der sprache? immutables standen ja eigentlich noch als todo auf der liste. wenn wir da schon einen ansatz haben, ist das ja ein guter startpunkt"** Stand: Records gibt
 es ([08-classes](language/08-classes.md#frozen-objects)): flach und tief unveränderlich, gleich nach Inhalt, `r with { ... }`. Es fehlen unveränderliche Arrays und Listen; ein Record nimmt deshalb keine auf (TC027). Noch nichts entschieden.
 
-**Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Entwurf schreiben"** Stand: Der Entwurf für unveränderliche Arrays steht in [IMMUTABLE_ARRAYS](spec/IMMUTABLE_ARRAYS.md); gebaut ist nichts, die vier Fragen in Abschnitt 9 sind offen.
+**Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Entwurf schreiben"** Stand: Der Entwurf für unveränderliche Arrays steht in [FROZEN_ARRAYS](spec/FROZEN_ARRAYS.md); gebaut ist nichts, die vier Fragen in Abschnitt 9 sind offen.
 
 **Antwort des Besitzers, 01.01.2027** (wörtlich): **"Deine Empfehlungen finde ich prinzipiell gut. Benutzen wir records schon an vielen stellen? Ich würde das wording tatsächlich gerne in frozen umstellen, da das deutlich klarer ist. Dann aber überall. Auch die objekte heißen dann frozen und nicht mehr record"**
 Stand: Das Wort heißt überall `frozen`: `frozen Point { ... }` statt `record Point { ... }`, in Meldungen, Dokumentation, Datenmodell (`"frozen": true`; alte Dateien mit `"record"` werden gelesen) und im Code von forge und VM. `record Point {` ist E3220 und nennt das neue
 Wort. Danach werden die Arrays nach den vier Empfehlungen gebaut, als `frozen int xs[]`.
+
+**Besitzer, 01.01.2027** (wörtlich): **"Wichtig ist auch einwandfreie, typisierte übergabe als lambdaparameter oder typargument"**
+Stand: umgesetzt, zusammen mit den eingefrorenen Arrays selbst ([FROZEN_ARRAYS](spec/FROZEN_ARRAYS.md), Fälle 6993 bis 7005, Bytecode-Stufe 26). `List<frozen int[]>`, `Dictionary<frozen int[], string>`, `T` = `frozen int[]` in eigenen generischen
+Klassen und `int lambda<frozen int[]>` sind eigene Typen, beim Kompilieren und zur Laufzeit, in VM und nativ. Nicht gebaut: eingefrorene Puffer (`byte`, `word`), `frozen T xs[]` mit einem Typparameter, das Ablegen von Konstanten im Flash.
+
+**Besitzer, 01.01.2027** (wörtlich): **"copy kopiert nur zwischen kompatiblen typen, oder? Mir geht es um das mapping zwischen objekten, bzw darum, ob wir dafür ein extra keyword einführen sollten."**
+Stand: offen, gebaut ist nichts. `copy x` behält die Klasse, `copy!T x` wandelt nur Arrays, Listen, Dictionaries und deren Zahlen; `copy!PersonDto p` ist TC050, `copy!List<PersonDto> personen` wirft erst zur Laufzeit. Vorschlag: ein eigenes Wort
+`map!PersonDto p`, auch mit `with { ... }` und für Listen: gleichnamige öffentliche Felder, ein Zielfeld ohne Quelle ist ein Buildfehler, überzählige Felder der Quelle entfallen.
+
+**Auftrag des Besitzers, 01.01.2027** (wörtlich): **"Im Anschluss gehe bitte das Mapping an. Per Attribut [Map AnotherName] sollen Alternative namen fürs mapping definiert werden können. Diese werden in beide Richtungen benutzt. Wenn dadurch nicht mehr klar ist, von welchem feld das ziel seinen wert erhält, wird das zur compilezeit als fehler gemeldet."**
+Stand: in Arbeit.

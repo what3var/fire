@@ -178,6 +178,7 @@ static bool fgIsLengthName(const char* name) { return streq0(name, "Length") || 
 /* the `is of` function of an array cast's element (`x!Circle[]`, `x is of Circle[]`): NULL for int, float, bool, char, string, a width (int[8]) and the
  * buffers (byte, word) - arrCastFits knows those itself */
 static const char* ArrayElemIsOfFn(FgGen* g, const char* elem) {
+    if (fcStartsWith(elem, "frozen ")) elem += 7;
     if (streq0(elem, "int") || streq0(elem, "float") || streq0(elem, "bool") || streq0(elem, "char") || streq0(elem, "string") || streq0(elem, "byte") || streq0(elem, "word")
         || fcStartsWith(elem, "int[") || fcStartsWith(elem, "float[")) return "NULL";
     fcSetAdd(g->isOfTypes, elem);
@@ -1919,7 +1920,7 @@ static int FieldTypeIn(FgGen* g, const FcRtClass* of, const char* name) {
             const char* elemText;
             if ((requiredArray >> 8) != 1 || fgFieldArrayHasUnit(cls->rc, name) || fgAeTypeOf(requiredArray) == AE_Untyped) return TypeUnknown;
             if (fgAeTypeOf(requiredArray) != AE_Class) arrType = TypeOf(KindArr, requiredArray & 0xFF) | NullableBit;
-            else if ((elemText = fgFieldRequiredArrayType(cls->rc, name)) != NULL && (arrType = ClassArrType(g, elemText)) != -1) {}
+            else if (!(requiredArray & 0x80) && (elemText = fgFieldRequiredArrayType(cls->rc, name)) != NULL && (arrType = ClassArrType(g, elemText)) != -1) {}
             else return TypeUnknown;
             if (result != INT32_MIN && result != arrType) return TypeUnknown;
             result = arrType;
@@ -2006,6 +2007,7 @@ static FgTArgC TokenCExpr(FgGen* g, const char* token, FgDollarFn dollar, void* 
         if (token[0] == '!' && !g->composesDefined) { g->composesDefined = true; g->version++; }
         return TArgC(fcFmt(g->c, token[0] == '!' ? "fireTArgDefined(%s)" : "targUndefined(%s)", TArgText(TokenCExpr(g, token + 1, dollar, ctx))));
     }
+    if (token[0] == '~') return TArgC(fcFmt(g->c, "fireTArgFrozen(%s)", TArgText(TokenCExpr(g, token + 1, dollar, ctx))));   /* (`frozen Pair<T>[]`) */
     if (token[0] == '[') {   /* (`T[]`, `List<T>[]`) */
         bool open = dollar == DollarAround && ((const FgDollarAround*)ctx)->open;
         if (!g->composesArrays) { g->composesArrays = true; g->version++; }
@@ -2234,9 +2236,9 @@ static const char* HoldsExpr(FgGen* g, const char* value, const FgCond* c) {
          * element type becomes one when every element fits - vmHoldsArrayText of the VM) */
         int elem;
         const char* et;
-        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, c->name, strlen(c->name) - 2), &elem, &et)) return fcFmt(g->c, "(%s.kind == K_Array || %s.kind == K_Buffer)", value, value);
+        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, c->name, fcArrTextElem(c->name)), &elem, &et)) return fcFmt(g->c, "(%s.kind == K_Array || %s.kind == K_Buffer)", value, value);
         if (elem == AE_U8 || elem == AE_Word) return fcFmt(g->c, "arrBufFits(%s, %s)", value, elem == AE_Word ? "true" : "false");
-        return fcFmt(g->c, "(%s.kind == K_Array && arrOfFits(%s, %d, %s))", value, value, elem, TypeArrayUnitArgsOf(g, et, elem));
+        return fcFmt(g->c, "(%s.kind == K_Array && arrOfFits(%s, %d, %s))", value, value, elem, TypeArrayUnitArgsOf(g, et, elem | (fcIsFrozenArrText(c->name) ? AE_FrozenFlag : 0)));
     }
     fcSetAdd(g->isOfTypes, c->name);
     enumerable = fgIsEnumView(g, c->name) ? fcFmt(g->c, "%s.kind == K_Array || %s.kind == K_Buffer || %s.kind == K_String || ", value, value, value) : "";
@@ -2253,7 +2255,8 @@ static bool ArrayOfTypeArg(FgGen* g, const char* typeArg, int* elem, const char*
     if (fgIsArrayText(typeArg)) {   /* (an array of arrays: the entry `[<code>]<text>` of the arrays that are its elements) */
         int inner;
         const char* innerText;
-        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, typeArg, strlen(typeArg) - 2), &inner, &innerText)) return false;
+        if (!ArrayOperandsOfTypeArg(g, fcStrN(g->c, typeArg, fcArrTextElem(typeArg)), &inner, &innerText)) return false;
+        if (fcIsFrozenArrText(typeArg)) inner |= AE_FrozenFlag;
         *elem = AE_Class;
         *text = fcFmt(g->c, "[%d]%s", inner, innerText ? innerText : "");
         return true;
@@ -2324,7 +2327,7 @@ static const char* TArgRef(FgGen* g, const char* text) {
             TArgRef(g, head);
             for (k = 0; k < parts->count; k++) { const char* p = (const char*)parts->items[k]; if (!streq0(p, "any")) TArgRef(g, p); TArgOfExpr(g, head, k, OwnerObj("o")); }
         }
-        else if (fgIsArrayText(text)) TArgRef(g, fcStrN(g->c, text, strlen(text) - 2));   /* (its element type: an array type as an IEnumerable<T>, targFitsAt) */
+        else if (fgIsArrayText(text)) TArgRef(g, fcStrN(g->c, text, fcArrTextElem(text)));   /* (its element type: an array type as an IEnumerable<T>, targFitsAt) */
         id = fcDictCount(g->targIds);
         fgNewEntry(g, FGT_TypeArguments, text);
         fcDictPut(g->targIds, fcStr(g->c, text), FC_IVAL(id + 1));
@@ -2468,8 +2471,16 @@ static const char* fgDisplayNested(FgGen* g, const char* text) {
     FcBuf b = {0};
     int k;
     const char* definedOf = fcTArgDefinedOf(g->c, text);
+    if (fgIsArrayText(text) && fcIsFrozenArrText(text)) {   /* (`frozen defined int[]`; the arrays in it are frozen too, the text says it once) */
+        const char* in = fgDisplayNested(g, fcStrN(g->c, text, fcArrTextElem(text)));
+        return fcStartsWith(in, "frozen ") ? fcFmt(g->c, "%s[]", in) : fcFmt(g->c, "frozen %s%s[]", definedOf ? "defined " : "", in);
+    }
     if (definedOf) return fcFmt(g->c, "defined %s", fgDisplayNested(g, definedOf));
-    if (fgIsArrayText(text) && (strchr(text, '<') || fcStartsWith(text, "lambda/"))) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2)));
+    if (fgIsArrayText(text) && strchr(text, '~')) {
+        const char* in = fgDisplayNested(g, fcStrN(g->c, text, strlen(text) - 2));
+        return fcFmt(g->c, fcStartsWith(in, "frozen ") ? "(%s)[]" : "%s[]", in);
+    }
+    if (fgIsArrayText(text) && (strchr(text, '<') || fcStartsWith(text, "lambda/"))) return fcFmt(g->c, "%s[]", fgDisplayNested(g, fcStrN(g->c, text, fcArrTextElem(text))));
     if (fgLambdaParamsOf(text) >= 0) {   /* (a lambda type: as a program writes it, where the text carries its types - lamTypesDisplay of the run time) */
         const char* types = fcLambdaTArgTypes(g->c, text);
         if (types && strchr(types, '\x08')) fgLamUnit(g, strchr(strchr(types, '\x08'), '\x07'));
@@ -2624,7 +2635,7 @@ static const char* ArrKeyTArgText(FgGen* g, const char* text) {
         const char* in = code == AE_U8 ? "byte" : code == AE_Word ? "word" : code == AE_Class ? (rest ? ArrKeyTArgText(g, rest) : NULL)
             : code == AE_Bool ? "bool" : code == AE_Char ? "char" : ArrNumberTArg(code);
         if (in && rest && ((code >= AE_I8 && code <= AE_F64) || code == AE_W64)) in = fcFmt(g->c, "%s:%s", in, fgTrimStart(rest, '#'));   /* ("float:m[]") */
-        return in ? fcFmt(g->c, "%s[]", in) : NULL;
+        return in ? fcFmt(g->c, fgArrKeyCode(text) & 0x80 ? "%s~[]" : "%s[]", in) : NULL;
     }
     if (ArrClassTArgText(g, text)) return ArrClassTArgText(g, text);
     return fgSpecSingleName(FG_SPEC(fgAeClassText(g->c, text)));
@@ -2758,7 +2769,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             for (i = 0; i < arrays->count; i++) {
                 const char* text = (const char*)arrays->items[i];
                 const char* self = TArgRef(g, text);
-                const char* elem = streq0(text, "string") ? "char" : fcStrN(g->c, text, strlen(text) - 2);
+                const char* elem = streq0(text, "string") ? "char" : fcStrN(g->c, text, fcArrTextElem(text));
                 fcSetAdd(stepDone, text);
                 changed = true;
                 if (streq0(elem, "any")) continue;
@@ -2870,7 +2881,7 @@ static const char* TArgTables(FgGen* g, bool withTargOf) {
             for (k = 0; k < parts->count; k++) fcListAdd(g->c, refs, (void*)TArgRef(g, streq0((const char*)parts->items[k], "any") ? "" : (const char*)parts->items[k]));
             fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, fgJoin(g->c, refs, ", "));
         }
-        else if (fgIsArrayText(text)) fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, TArgRef(g, fcStrN(g->c, text, strlen(text) - 2)));
+        else if (fgIsArrayText(text)) fcBufFmt(&sb, "static const TArg* const %sta_%d_a[] = {%s};\n", Px, id, TArgRef(g, fcStrN(g->c, text, fcArrTextElem(text))));
         nestedFields = fcFmt(g->c, ", %s, %s, %d, %s, %s, %s", head ? CString(g, head) : "NULL", parts || fgIsArrayText(text) ? fcFmt(g->c, "%sta_%d_a", Px, id) : "NULL", parts ? parts->count : 0,
             parts && head && fcDictHas(objArgArity, head) ? fcFmt(g->c, "%stao_%s", Px, Mangle(g, head)) : "NULL",
             head && fcDictHas(asArgDone, head) ? fcFmt(g->c, "%stav_%s", Px, Mangle(g, head)) : "NULL",
@@ -3440,7 +3451,7 @@ static int ArrClassId(FgGen* g, const char* text);
 static const char* ArrClassDisplay(FgGen* g, const char* text);
 /* The unit arguments of typeArray/newTypedArray for a unit demand (NULL: none) - and TU_DEFINED for the code of a defined array. */
 static const char* TypeArrayUnitArgsOf(FgGen* g, const char* demand, int elemCode) {
-    int defined = fgAeIsDefined(elemCode) ? 8 : 0;
+    int defined = fgAeFlags(elemCode);
     const char* unit;
     bool dimensionOnly;
     if (fgAeTypeOf(elemCode) == AE_Class && demand) {
@@ -3477,6 +3488,10 @@ static const char* ArrClassDisplay(FgGen* g, const char* text) {
         int code = fgArrKeyCode(text) & 0x3F;
         const char* rest = fgArrKeyRest(text);
         const char* unit;
+        if (fgArrKeyCode(text) & 0x80) {   /* (`frozen int xs[][]`: the rows are frozen too, the text says it once) */
+            const char* plain = ArrClassDisplay(g, fcFmt(g->c, "[%d]%s", code, rest ? rest : ""));
+            return fcStartsWith(plain, "frozen ") ? plain : fcFmt(g->c, "frozen %s", plain);
+        }
         if (code == AE_Class) return fcFmt(g->c, "%s[]", rest ? ArrClassDisplay(g, rest) : "any");
         if (code == AE_U8) return "byte[]";
         if (code == AE_Word) return "word[]";
@@ -3493,7 +3508,7 @@ static const char* ArrClassDisplay(FgGen* g, const char* text) {
         int i;
         fcBufStr(&b, spec->display);
         fcBufChar(&b, '<');
-        for (i = 0; i < spec->typeArgs->count; i++) { const char* a = (const char*)spec->typeArgs->items[i]; if (i) fcBufStr(&b, ", "); fcBufStr(&b, a && *a ? (strchr(a, '!') ? fgDisplayNested(g, a) : fgDisplayOf(g->c, a)) : "any"); }
+        for (i = 0; i < spec->typeArgs->count; i++) { const char* a = (const char*)spec->typeArgs->items[i]; if (i) fcBufStr(&b, ", "); fcBufStr(&b, a && *a ? (strpbrk(a, "!~") ? fgDisplayNested(g, a) : fgDisplayOf(g->c, a)) : "any"); }
         fcBufChar(&b, '>');
         return fcBufDone(g->c, &b);
     }
@@ -3527,7 +3542,7 @@ static const char* TypeArrayOfParamText(FgGen* g, const char* v, const char* tex
     if (fcStartsWith(head, "lambda/")) {   /* (`undefined lambda<T> l[]`; not known: an array of lambdas with so many parameters) */
         around.open = false;
         for (i = 0; i < spec->typeArgs->count; i++) fcBufFmt(&args, "%c%s", i ? ',' : '<', (const char*)spec->typeArgs->items[i]);
-        return fcFmt(g->c, "typeArrayOfTArgAt(%s, %s, NULL, 0, %d, %s)", v, TArgText(TokenCExpr(g, fcFmt(g->c, "%s%s>", head, fcBufDone(g->c, &args)), DollarAround, &around)), fgAeIsDefined(elemCode) ? 8 : 0, rest);
+        return fcFmt(g->c, "typeArrayOfTArgAt(%s, %s, NULL, 0, %d, %s)", v, TArgText(TokenCExpr(g, fcFmt(g->c, "%s%s>", head, fcBufDone(g->c, &args)), DollarAround, &around)), fgAeFlags(elemCode), rest);
     }
     for (i = 0; i < spec->typeArgs->count; i++) {
         const char* t = (const char*)spec->typeArgs->items[i];
@@ -3537,7 +3552,7 @@ static const char* TypeArrayOfParamText(FgGen* g, const char* v, const char* tex
         fcBufFmt(&args, ", %s", !*t ? "&g_targOpen" : TArgText(TokenCExpr(g, t, DollarAround, &around)));
     }
     return fcFmt(g->c, "typeArrayOfTArgAt(%s, fireTArgCompose(%s, %d%s), %s, %s, %d, %s)", v, TArgRef(g, fcFmt(g->c, "%s<%s>", head, fcBufDone(g->c, &anyText))), spec->typeArgs->count,
-        fcBufDone(g->c, &args), open ? TArgOfExpr(g, "$array", 0, OwnerIn(g, v)) : "NULL", ArrClassC(g, ArrClassId(g, fcDtOfName(g->c, head))), fgAeIsDefined(elemCode) ? 8 : 0, rest);
+        fcBufDone(g->c, &args), open ? TArgOfExpr(g, "$array", 0, OwnerIn(g, v)) : "NULL", ArrClassC(g, ArrClassId(g, fcDtOfName(g->c, head))), fgAeFlags(elemCode), rest);
 }
 /* `&& typeArray(...)` for each level above the innermost arrays of a TypeArray of rank > 1: from the inside out, each an array of the arrays below it */
 static const char* TypeArrayOuter(FgGen* g, const char* v, int elemCode, int rank, const char* demand) {
@@ -3546,11 +3561,11 @@ static const char* TypeArrayOuter(FgGen* g, const char* v, int elemCode, int ran
     int level;
     fcBufStr(&b, "");
     if (rank < 2 || rank > 15) return "";
-    key = fcFmt(g->c, "[%d]%s", elemCode & 0x3F, demand ? demand : "");
+    key = fcFmt(g->c, "[%d]%s", elemCode & 0xBF, demand ? demand : "");
     for (level = rank - 1; level >= 1; level--) {
         int id = ArrClassId(g, key);
-        fcBufFmt(&b, " && typeArray(%s, %d, %d, %s, 16, %s, 1)", v, AE_Class, level, ArrClassC(g, id), Constant(g, fcMakeString(g->c, ArrClassDisplay(g, key))));
-        key = fcFmt(g->c, "[%d]%s", AE_Class, key);
+        fcBufFmt(&b, " && typeArray(%s, %d, %d, %s, %d, %s, 1)", v, AE_Class, level, ArrClassC(g, id), 16 | fgAeFlags(elemCode & 0x80), Constant(g, fcMakeString(g->c, ArrClassDisplay(g, key))));
+        key = fcFmt(g->c, "[%d]%s", AE_Class | (elemCode & 0x80), key);
     }
     return fcBufDone(g->c, &b);
 }
@@ -3580,7 +3595,7 @@ static int ArrClassId(FgGen* g, const char* text) {
     if (fgArrKeyIsArray(text)) {
         /* (the entries of its element arrays first: they are in the table before it) */
         int code = fgArrKeyCode(text);
-        if ((code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word) TypeArrayUnitArgsOf(g, fgArrKeyRest(text), code & 0x3F);
+        if ((code & 0x3F) != AE_U8 && (code & 0x3F) != AE_Word) TypeArrayUnitArgsOf(g, fgArrKeyRest(text), code & 0xBF);
         id = fcDictCount(g->arrClasses) + 1;
         fcDictPut(g->arrClasses, fcStr(g->c, text), FC_IVAL(id));
         Constant(g, fcMakeUndefined(g->c));
@@ -3679,9 +3694,9 @@ static const char* ArrClassTable(FgGen* g) {
         FcBuf fits = {0};
         int id = FC_VALI(e->value);
         if (fgArrKeyIsArray((const char*)e->key)) {
-            int code = fgArrKeyCode((const char*)e->key) & 0x3F;
+            int full = fgArrKeyCode((const char*)e->key), code = full & 0x3F;
             if (code == AE_U8 || code == AE_Word) fcBufFmt(&sb, "static bool %sacf_%d(Value v) { return arrBufFits(v, %s); }\n", Px, id, code == AE_Word ? "true" : "false");
-            else fcBufFmt(&sb, "static bool %sacf_%d(Value v) { return arrOfFits(v, %d, %s); }\n", Px, id, code, TypeArrayUnitArgsOf(g, fgArrKeyRest((const char*)e->key), code));
+            else fcBufFmt(&sb, "static bool %sacf_%d(Value v) { return arrOfFits(v, %d, %s); }\n", Px, id, code, TypeArrayUnitArgsOf(g, fgArrKeyRest((const char*)e->key), full & 0xBF));
             fcBufFmt(&sb, "static Value %sacz_%d(void) { return %s; }\n", Px, id, Constant(g, fcMakeUndefined(g->c)));
             continue;
         }

@@ -2053,6 +2053,8 @@ static int DottedNameLength(FcParser* p) {
 
 static bool DefinedAhead(FcParser* p, int offset);
 static bool UndefinedAhead(FcParser* p, int offset);
+static bool FrozenAhead(FcParser* p, int offset);
+static FcTypeRef* ParseFrozenTypeRef(FcParser* p, bool allowArray);
 static FcTypeRef* ParseTypeRefCore(FcParser* p, bool allowArray);
 /* `generic List` (DECISIONS Nachtrag 21.12.2026 (7), the owner: "x is generic List", then "Überall erlauben"): the word `generic` before the name of a
  * generic class on its line - an object of that class with whatever type arguments. `generic` is no keyword: a name `generic` (a variable, a call
@@ -2067,6 +2069,8 @@ static bool GenericAhead(FcParser* p, int offset) {
 static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray) {
     FcToken* definedTok;
     FcTypeRef* type;
+    if (FrozenAhead(p, 0)) return ParseFrozenTypeRef(p, allowArray);
+    if (WordAt(p, 0, "defined") && FrozenAhead(p, 1)) Error(p, "'frozen' comes first: 'frozen defined int xs[]' - a frozen array whose elements are never undefined", Peek(p));
     if (UndefinedAhead(p, 0)) {   /* (`undefined T x`: said explicitly that the value may be undefined) */
         definedTok = Advance(p);
         if (WordAt(p, 0, "defined") || Check(p, TT_Undefined))
@@ -2085,6 +2089,34 @@ static FcTypeRef* ParseTypeRef(FcParser* p, bool allowArray) {
     return type;
 }
 
+/* `frozen int xs[]`, `frozen int[] Load()` (docs/spec/FROZEN_ARRAYS.md): the array of the type behind the word never changes. The brackets stand behind the type or behind the
+ * name; behind `frozen int[] lambda<string>` the array is the result of the lambda. */
+static FcTypeRef* ParseFrozenTypeRef(FcParser* p, bool allowArray) {
+    FcToken* word = Advance(p);
+    FcTypeRef* type;
+    if (FrozenAhead(p, 0)) Error(p, "'frozen' stands once in front of an array type", Peek(p));
+    type = copyTypeRef(p, ParseTypeRef(p, allowArray));
+    if (type->pointerDepth > 0) Error(p, S(p, "'frozen' stands in front of an array type - '%s*' is a pointer", type->baseName), word);
+    if (type->lambdaSignature != NULL && type->arrayRank == 0 && type->lambdaSignature->returnType != NULL && type->lambdaSignature->returnType->arrayRank > 0) {
+        FcLambdaSignature* sig = (FcLambdaSignature*)fcNodeDup(p->ctx, type->lambdaSignature, sizeof *sig);
+        sig->returnType = copyTypeRef(p, sig->returnType);
+        sig->returnType->frozen = word->line;
+        type->lambdaSignature = sig;
+        return type;
+    }
+    if (type->arrayRank == 0) {
+        if (!(Check(p, TT_Identifier) && PeekAt(p, 1)->type == TT_LBracket))
+            Error(p, S(p, "'frozen' stands in front of an array type: 'frozen %s xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }'",
+                type->baseName), word);
+        if (PeekAt(p, 2)->type != TT_RBracket)
+            Error(p, S(p, "A frozen array gets its elements when it is made, not its length: 'frozen %s %s[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen %s[] x')",
+                type->baseName, Peek(p)->lexeme, type->baseName), PeekAt(p, 1));
+    }
+    if (streq(type->baseName, "any"))
+        Error(p, "A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]')", word);
+    type->frozen = word->line;
+    return type;
+}
 static bool WordAt(FcParser* p, int offset, const char* word) { return PeekAt(p, offset)->type == TT_Identifier && streq(PeekAt(p, offset)->lexeme, word); }
 /* The end of the type `Name`, `Geo.Name<...>`, `generic List`, `int[16] : m`, with its `[]`, that starts at `at` (-1: none) */
 static int TypeRefEnd(FcParser* p, int at) {
@@ -2116,6 +2148,20 @@ static bool UndefinedAhead(FcParser* p, int offset) {
     if (end < 0) return false;
     n = PeekAt(p, end);
     return !n->newlineBefore && ((n->type == TT_Identifier && !IsOperatorAt(p, end)) || n->type == TT_Operator);
+}
+/* `frozen` in front of a type: with the brackets of an array behind it or a name (`frozen Dog {` is the declaration of a class, `frozen is of X` a variable) */
+static bool FrozenAhead(FcParser* p, int offset) {
+    FcToken* n = PeekAt(p, offset + 1);
+    int end = offset + 1;
+    if (!WordAt(p, offset, "frozen") || n->newlineBefore || IsOperatorAt(p, offset + 1)) return false;
+    if (WordAt(p, end, "defined") && !PeekAt(p, end + 1)->newlineBefore && (PeekAt(p, end + 1)->type == TT_Identifier || IsTypeKeyword(PeekAt(p, end + 1)->type))) return true;
+    if (WordAt(p, end, "frozen") && FrozenAhead(p, end)) return true;
+    if (n->type == TT_Class || n->type == TT_Undefined) return false;
+    end = TypeRefEnd(p, end);
+    if (end < 0) return false;
+    if (PeekAt(p, end - 1)->type == TT_RBracket && PeekAt(p, end - 2)->type == TT_LBracket) return true;
+    n = PeekAt(p, end);
+    return !n->newlineBefore && ((n->type == TT_Identifier && !IsOperatorAt(p, end)) || n->type == TT_Operator || (n->type == TT_Star && IsTypeKeyword(PeekAt(p, offset + 1)->type)));
 }
 /* `List<defined int>`, `Box<undefined T>`: one of the two words in front of a type argument */
 static bool ArgWordAhead(FcParser* p, int offset) {
@@ -2356,6 +2402,7 @@ static const char* SigTypeName(FcParser* p, const FcTypeRef* type) {
     int k;
     if (!type->lambdaSignature && !(type->bitWidth == 8 && type->isUnsigned) && type->bitWidth != FC_NULL_INT) name = S(p, "%s[%d]", name, type->bitWidth);
     for (k = 0; k < type->arrayRank; k++) name = S(p, "%s[]", name);
+    if (type->frozen && type->arrayRank > 0) name = S(p, "frozen %s", name);
     return type->byRef ? S(p, "ref %s", name) : name;
 }
 static int TypeArgListEnd(FcParser* p, int offset) {
@@ -2403,7 +2450,7 @@ static int TypeArgListEnd(FcParser* p, int offset) {
                 break;
             default:
                 if (token->type == TT_Identifier && !expectName && streq(token->lexeme, "lambda")) break;
-                if (expectName && (GenericAhead(p, i) || ArgWordAhead(p, i) || (RefTypeAhead(p, i) && PeekAt(p, i - 1)->type != TT_Dot))) break;   /* (`List<generic List>`, `List<defined int>`) */
+                if (expectName && (GenericAhead(p, i) || ArgWordAhead(p, i) || FrozenAhead(p, i) || (RefTypeAhead(p, i) && PeekAt(p, i - 1)->type != TT_Dot))) break;   /* (`List<generic List>`, `List<defined int>`) */
                 if (!(token->type == TT_Identifier || IsTypeKeyword(token->type)) || !expectName) return -1;
                 expectName = false;
                 break;
@@ -2446,7 +2493,7 @@ static FcLambdaSignature* ParseLambdaSignature(FcParser* p, const char* returnTy
                 /* the whole type (an array, a width, type arguments, a lambda type with its own signature), and its name as before ('lambda',
                  * 'byte', 'List' of `List<int>`) - 'defined' stays no part of a signature */
                 FcToken* refWord = RefTypeAhead(p, 0) ? Advance(p) : NULL;
-                FcTypeRef* type = UnitOfInnerType(p, ParseTypeRefCore(p, true));
+                FcTypeRef* type = UnitOfInnerType(p, FrozenAhead(p, 0) ? ParseTypeRef(p, true) : ParseTypeRefCore(p, true));
                 if (refWord != NULL) {
                     if (expression) Error(p, "An expression tree has no 'ref' parameter: it is data that is translated, no function that is called with a variable", refWord);
                     type = copyTypeRef(p, type);
@@ -2525,7 +2572,7 @@ static FcList* ParseArrayRanks(FcParser* p) {
 static bool NextLooksLikeTypeThenName(FcParser* p) {
     int offset = 1;
     if ((Check(p, TT_KwInt) || Check(p, TT_KwFloat)) && PeekAt(p, 1)->type == TT_Dot) return false;   /* (`int.Parse(text)`) */
-    if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0) || UndefinedAhead(p, 0)) return true;
+    if (IsTypeKeyword(Peek(p)->type) || DefinedAhead(p, 0) || UndefinedAhead(p, 0) || FrozenAhead(p, 0)) return true;
     if (Check(p, TT_Identifier) && streq(Peek(p)->lexeme, "lambda")) return true;
     if (GenericAhead(p, 0)) {   /* (`generic List xs`, `generic List lambda<int> f`: a name after the class - `generic x` alone is no declaration) */
         offset = 2;
@@ -2556,7 +2603,8 @@ static bool NextLooksLikeTypeThenName(FcParser* p) {
 
 /* A type and then `operator` (`T operator+(T other)`): every type a method can give, with its width, its unit, its brackets, `defined`, `undefined` */
 static bool TypeThenOperatorAhead(FcParser* p) {
-    int offset = WordAt(p, 0, "defined") || Check(p, TT_Undefined) ? TypeRefEnd(p, 1) : -1;
+    int words = WordAt(p, 0, "frozen") ? (WordAt(p, 1, "defined") ? 2 : 1) : WordAt(p, 0, "defined") || Check(p, TT_Undefined) ? 1 : 0;
+    int offset = words ? TypeRefEnd(p, words) : -1;
     if (offset < 0) offset = TypeRefEnd(p, 0);
     if (offset < 0) {
         if (!IsTypeKeyword(Peek(p)->type)) return false;   /* (`undefined`, `class`) */
@@ -3687,7 +3735,7 @@ static bool IsTypeWordStart(FcParser* p, const char* word) {
     FcTokenType t2 = PeekAt(p, 2)->type;
     return Check(p, TT_Identifier) && streq(Peek(p)->lexeme, word) && PeekAt(p, 1)->type == TT_Identifier && (t2 == TT_LBrace || t2 == TT_Colon || t2 == TT_Lt);
 }
-static bool IsFrozenStart(FcParser* p) { return IsTypeWordStart(p, "frozen"); }
+static bool IsFrozenStart(FcParser* p) { return IsTypeWordStart(p, "frozen") && !FrozenAhead(p, 0); }
 
 static FcStmt* ParseClassExtensionDecl(FcParser* p, int line);
 
@@ -5127,6 +5175,11 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
                     }
                     continue;
                 }
+                if (FrozenAhead(p, 0)) {   /* (`x is of frozen int[] a`) */
+                    t = ParseFrozenTypeRef(p, true);
+                    typeName = S(p, "frozen %s[]", t->baseName);
+                    goto haveType;
+                }
                 typeName = ParseTypeAnnotationName(p);
                 t = newTypeRef(p, typeName, FC_NULL_INT, 0);
                 t->namespaces = CurrentNamespaces(p);
@@ -5156,6 +5209,7 @@ static FcExpr* ParseRelationalOrIs(FcParser* p) {
                     t->arrayRank = CastArrayRank(p);
                     typeName = S(p, "%s[]", typeName);
                 }
+            haveType:
                 CastLambdaSignature(p, t);
                 left = (FcExpr*)FC_NEW(C_, FcIsOfExpr, .h = {EK_IsOfExpr, line}, .operand = left, .typeRef = t);
                 /* the pattern `x is of T y`: a name on the line of the type binds the value where the test succeeds */
@@ -5489,6 +5543,10 @@ static FcExpr* ParsePostfixRest(FcParser* p, FcExpr* expr) {
             if (LineContinues(p) && TokensTouch(op, Peek(p)) && ParenLambdaTypeAhead(p)) {
                 /* `x!(int lambda<string>)` (DECISIONS Nachtrag 21.12.2026 (6)): a lambda cast with its return type - the whole lambda type in parentheses */
                 expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = ParseParenLambdaType(p));
+                continue;
+            }
+            if (LineContinues(p) && TokensTouch(op, Peek(p)) && FrozenAhead(p, 0)) {   /* (`x!frozen int[]`) */
+                expr = (FcExpr*)FC_NEW(C_, FcTypeCoerceExpr, .h = {EK_TypeCoerceExpr, line}, .operand = expr, .targetTypeKeyword = -1, .targetClass = ParseFrozenTypeRef(p, true));
                 continue;
             }
             if (LineContinues(p) && Check(p, TT_Identifier)) {

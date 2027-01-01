@@ -587,7 +587,7 @@ static FgStep xTypeArray(FgSC* x) {
         int classArr = -1;
         Need(1);
         known = ins->a[1] == 1 && ins->a[2] == 0xFFFF;
-        if (ins->a[1] == 1 && ins->a[2] != 0xFFFF && fgAeTypeOf(ins->a[0]) == AE_Class) classArr = ClassArrType(g, fgConstStr(x->chunk, ins->a[2]));
+        if (ins->a[1] == 1 && ins->a[2] != 0xFFFF && fgAeTypeOf(ins->a[0]) == AE_Class && !(ins->a[0] & 0x80)) classArr = ClassArrType(g, fgConstStr(x->chunk, ins->a[2]));
         if (known && BK(d - 1) == KindArr && U(d - 1) == ins->a[0] && (Ty(d - 1) & TypeNone) == 0) { g->kindsKept = true; return Next(); }
         if (classArr != -1 && !fgAeIsDefined(ins->a[0]) && (Ty(d - 1) | NullableBit) == classArr) { g->kindsKept = true; return Next(); }
         {
@@ -769,7 +769,7 @@ static bool xArraySetScalar(FgSC* x, FgStep* r) {
     const char* away = ArrayAwayTest(g);
     int at = f->indexOf[ins->addr];
     scalarCode = ArrSlot(d - 3);
-    if (!(scalarCode != 0 && SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 2) && U(d - 2) == 0 && xScalarElemFits(x, fgAeTypeOf(scalarCode), d - 1) && g->program->optimize == 0)) return false;
+    if (!(scalarCode != 0 && !(scalarCode & 0x80) && SlotScalars() && IsScalar(d - 1) && NarrowInt(d - 2) && U(d - 2) == 0 && xScalarElemFits(x, fgAeTypeOf(scalarCode), d - 1) && g->program->optimize == 0)) return false;
     se = fgAeTypeOf(scalarCode);
     /* (`a[i] = x` as a value is the converted one, 64 bits: only where nobody asks for it the scalar is enough) */
     if (ArrElemWide(g, se) && !(at + 1 < f->decoded.n && f->decoded.p[at + 1].op == OP_Pop)) return false;
@@ -820,7 +820,7 @@ static bool xArraySetTyped(FgSC* x, FgStep* r) {
     const char* put;
     const char* away = ArrayAwayTest(g);
     setCode = ArrSlot(d - 3);
-    if (!(setCode != 0 && ((ek = ArrElemKind(fgAeTypeOf(setCode))) == KindInt || ek == KindBool || ek == KindFloat) && BK(d - 1) == ek && U(d - 1) == 0 && g->program->optimize == 0)) return false;
+    if (!(setCode != 0 && !(setCode & 0x80) && ((ek = ArrElemKind(fgAeTypeOf(setCode))) == KindInt || ek == KindBool || ek == KindFloat) && BK(d - 1) == ek && U(d - 1) == 0 && g->program->optimize == 0)) return false;
     Need(3);
     setElem = fgAeTypeOf(setCode);
     if (setElem == AE_I64 && g->program->intWidth < 64 && !NarrowInt(d - 1)) return false;   /* (a wider number: the check is in the runtime) */

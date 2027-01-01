@@ -248,7 +248,7 @@ The checker runs after every compile and in the editor while you type. Its findi
 | `TC074` | a private field has the name of a private field of a base class: these are two fields (always a warning; see [Classes](08-classes.md)) |
 | `TC023` / `TC024` | a lambda or a `fire` block copies a local without `taking`/`handover` / `take` into such a copy (see [Lambdas](12-lambdas.md#captured-values)) |
 | `TC025` | `x??.name` where the type proves the member is never there (an error) |
-| `TC026` / `TC027` / `TC028` | a write to a field of a frozen object / a field that can change / `x with { }` on a class without `copy`/`flat` (errors) |
+| `TC026` / `TC027` / `TC028` | a write to a field of a frozen object or an element of a frozen array / a field or an element that can change / `x with { }` on a class without `copy`/`flat` (errors) |
 | `TC029` | `ch.Send(x)` of an object without `copy`/`take` (an error) |
 | `TC030` | an expression tree that is not a lambda with an expression body, or that changes something (an error) |
 | `TC031` | a temporary goes into a field without being taken: it dies at the end of the statement; the same for `take x` into a constructor or method that keeps only a reference (a field, a static field, an element, a list): it dies when the call ends (see [Ownership](13-ownership.md#temporaries-die-at-the-end-of-the-statement)) |

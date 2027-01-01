@@ -264,7 +264,7 @@ static bool vmArrayCast(Value v, const char* t) {
     memcpy(elem, t, n);
     elem[n] = 0;
     vmPlainName(elem, plain, sizeof plain);
-    g_vmCastElem = elem;
+    g_vmCastElem = !strncmp(elem, "frozen ", 7) ? elem + 7 : elem;
     ok = arrCastFits(v, elem, plain, rank, vmCastElemIsOf, 1);
     if (!ok) arrCastFailed(v, elem, t, rank, vmCastElemIsOf);
     g_vmCastElem = saved;
@@ -284,12 +284,12 @@ static int vmOvArray(Vm* vm, Value v, const char* t) {
     memcpy(elem, t, n);
     elem[n] = 0;
     {   /* (an array of numbers with a unit, "float:m[]": the unit apart) */
-        char* colon = (!strncmp(elem, "int", 3) || !strncmp(elem, "float", 5)) ? strchr(elem, ':') : NULL;
+        char* colon = (!strncmp(elem, "frozen ", 7) || !strncmp(elem, "int", 3) || !strncmp(elem, "float", 5)) ? strchr(elem, ':') : NULL;
         vmPlainName(elem, plain, sizeof plain);
         if (colon) { *colon = 0; unit = vmUnitOfName(vm, colon + 1); }
         if (colon && strlen(t) - 2 < sizeof plain) { size_t pn = strlen(t) - 2; memcpy(plain, t, pn); plain[pn] = 0; }   /* (the type of its elements: "float:m[]") */
     }
-    g_vmCastElem = elem;
+    g_vmCastElem = !strncmp(elem, "frozen ", 7) ? elem + 7 : elem;
     g_vmCur = vm;
     score = ovArrayScoreU(v, elem, plain, rank, vmCastElemIsOf, unit);
     g_vmCastElem = saved;
@@ -309,7 +309,7 @@ static bool vmArrayIsOf(Value v, const char* t) {
     memcpy(elem, t, n);
     elem[n] = 0;
     vmPlainName(elem, plain, sizeof plain);
-    g_vmCastElem = elem;
+    g_vmCastElem = !strncmp(elem, "frozen ", 7) ? elem + 7 : elem;
     ok = arrCastFits(v, elem, plain, rank, vmCastElemIsOf, 1);
     g_vmCastElem = saved;
     return ok;
@@ -395,7 +395,7 @@ static const char* vmBareTArg(Vm* vm, const char* t) {
     t = vmPlainTArg(t);
     n = t ? strlen(t) : 0;
     if (!fireIsDefinedArrText(t, n) || n >= sizeof buf) return t;
-    memcpy(buf, t, n - 3); memcpy(buf + n - 3, "[]", 2);
+    memcpy(buf, t, n - 3); memcpy(buf + n - 3, "[]", 2);   /* ("int~![]": "int~[]") */
     return vmIntern(vm->prog, buf, n - 1);
 }
 static bool vmHolds(Vm* vm, Value v, const char* c, size_t len) {
@@ -544,6 +544,14 @@ static size_t vmTTextSubstAt(const char* t, size_t len, const char* const* args,
         if (has || end == at || (end - at == 3 && !memcmp(out + at, "any", 3)) || out[at] == VM_TARG_OPEN[0] || end + 1 >= cap) return end;
         memmove(out + at + 1, out + at, end - at);
         out[at] = '!';
+        return end + 1;
+    }
+    if (len && t[0] == '~') {   /* (`frozen Pair<T>[]`: the array type with the mark, fcTArgFrozen) */
+        size_t at = pos, end = vmTTextSubstAt(t + 1, len - 1, args, nargs, nested, out, pos, cap), e;
+        if (!fireIsArrText(out + at, end - at) || fireIsFrozenArrText(out + at, end - at) || end + 1 >= cap) return end;
+        e = at + fireArrTextElem(out + at, end - at);
+        memmove(out + e + 1, out + e, end - e);
+        out[e] = '~';
         return end + 1;
     }
     if (len && t[0] == '[') {   /* (`T[]`: the array type of what T stands for, a plain one - fcTArgArray, fireTArgArray; an `any[]` is not told apart from any other array) */
@@ -732,9 +740,8 @@ static const char* vmUnitOfPlace(Vm* vm, Value v, const char* s, size_t len, uin
         if (s[1] == '*') {
             if (text) {
                 size_t tn = strlen(text);
-                bool def = fireIsDefinedArrText(text, tn);
                 if (!fireIsArrText(text, tn)) return NULL;
-                text = vmIntern(vm->prog, text + (text[0] == '!'), tn - (def ? 3 : 2) - (text[0] == '!'));
+                text = vmIntern(vm->prog, text + (text[0] == '!'), fireArrTextElem(text, tn) - (text[0] == '!'));
             } else if (v.kind == K_Array && leafAlive(v) && !arrOf(v)->typed) {
                 FireLen i;
                 Value e = Undef();
@@ -874,8 +881,8 @@ static bool vmTextSame(Vm* vm, const char* want, size_t wn, const char* has, siz
     if (wn == hn && !memcmp(want, has, wn)) return true;
     if (fireIsArrText(want, wn) || fireIsArrText(has, hn)) {   /* (`defined int[]` and `int[]` are two; the elements the same) */
         bool wd = fireIsDefinedArrText(want, wn), hd = fireIsDefinedArrText(has, hn);
-        if (!fireIsArrText(want, wn) || !fireIsArrText(has, hn) || wd != hd) return false;
-        return vmTextSame(vm, want, wn - (wd ? 3 : 2), has, hn - (hd ? 3 : 2), depth + 1);
+        if (!fireIsArrText(want, wn) || !fireIsArrText(has, hn) || wd != hd || fireIsFrozenArrText(want, wn) != fireIsFrozenArrText(has, hn)) return false;
+        return vmTextSame(vm, want, fireArrTextElem(want, wn), has, fireArrTextElem(has, hn), depth + 1);
     }
     if ((want[0] == '!') != (has[0] == '!')) return false;   /* (`defined int` and `int` are two type arguments) */
     if (want[0] == '!') { want++; wn--; has++; hn--; }
@@ -911,7 +918,10 @@ static bool vmTextFits(Vm* vm, const char* want, size_t wn, const char* has, siz
     if (vmTTextIsAny(has, hn)) return false;
     if (fireIsArrText(want, wn) && fireIsArrText(has, hn)) {   /* (a `defined int[]` is an `int[]`, not the other way; arrays are invariant) */
         bool wd = fireIsDefinedArrText(want, wn), hd = fireIsDefinedArrText(has, hn);
-        return (hd || !wd) && vmTextSame(vm, want, wn - (wd ? 3 : 2), has, hn - (hd ? 3 : 2), depth + 1);
+        bool frozen = fireIsFrozenArrText(want, wn);
+        if (frozen != fireIsFrozenArrText(has, hn) || (wd && !hd)) return false;
+        /* (nobody stores into a frozen array: a `frozen Circle[]` is a `frozen Shape[]`) */
+        return (frozen ? vmTextFits : vmTextSame)(vm, want, fireArrTextElem(want, wn), has, fireArrTextElem(has, hn), depth + 1);
     }
     if (fireIsArrText(want, wn)) return false;
     if (want[0] == '!') { if (has[0] != '!') return false; want++; wn--; }   /* (a `defined int` is an int, not the other way) */
@@ -921,7 +931,7 @@ static bool vmTextFits(Vm* vm, const char* want, size_t wn, const char* has, siz
     if (fireIsArrText(has, hn)) {   /* (an array type is an IEnumerable<T> and an IReadOnlyList<T> of its element type: a `List<Dog[]>` is an `IEnumerable<IEnumerable<Animal>>` - TYPING 3.4) */
         char e[300];
         bool hd = fireIsDefinedArrText(has, hn);
-        size_t en = hn - (hd ? 3 : 2);
+        size_t en = fireArrTextElem(has, hn);
         snprintf(a, sizeof a, "%.*s", (int)(w.headLen < 199 ? w.headLen : 199), want);
         if (w.n != 1 || !vmIsEnumerableHead(a) || en + 1 >= sizeof e) return false;
         snprintf(e, sizeof e, "%s%.*s", hd ? "!" : "", (int)en, has);
@@ -1024,6 +1034,15 @@ static size_t vmTTextDisplayAt(const char* a, size_t len, char* out, size_t pos,
         pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "defined ");
         if (pos >= cap) return cap - 1;
         a++; len--;
+    }
+    if (fireIsArrText(a, len) && memchr(a, '~', len)) {   /* ("int~[]": `frozen int[]`, "int~[][]": `(frozen int[])[]` - fgDisplayNested of the generator) */
+        char in[400];
+        bool frozen = fireIsFrozenArrText(a, len);
+        size_t n = vmTTextDisplayAt(a, fireArrTextElem(a, len), in, 0, sizeof in);
+        in[n < sizeof in ? n : sizeof in - 1] = 0;
+        if (!frozen) pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, fireIsFrozenShown(in) ? "(%s)[]" : "%s[]", in);
+        else pos += (size_t)snprintf(out + pos, pos < cap ? cap - pos : 0, "%s%s%s[]", fireIsFrozenShown(in) ? "" : "frozen ", fireIsDefinedArrText(a, len) ? "defined " : "", in);
+        return pos >= cap ? cap - 1 : pos;
     }
     if (fireIsArrText(a, len) && (fireIsDefinedArrText(a, len) || memchr(a, '<', len) || !strncmp(a, "lambda/", 7))) {   /* ("int![]": `defined int[]`; "List<int>[]"; "lambda/1/...[]") */
         bool defined = fireIsDefinedArrText(a, len);
@@ -1342,7 +1361,7 @@ static const char* vmParamType(Vm* vm, VmFrame* fr, const char* t, int* rank) {
     size_t n = strlen(t);
     const TArg* ta;
     const char* d;
-    for (*rank = 0; n >= 2 && t[n - 1] == ']' && t[n - 2] == '[' && !(n > 2 && t[n - 3] == '!'); n -= 2) ++*rank;   /* ("=int![]": the type argument `defined int[]`) */
+    for (*rank = 0; n >= 2 && t[n - 1] == ']' && t[n - 2] == '[' && !(n > 2 && (t[n - 3] == '!' || t[n - 3] == '~')); n -= 2) ++*rank;   /* ("=int![]": the type argument `defined int[]`) */
     if (t[0] == '=') { t++; n--; ta = !n ? NULL : t[0] == '$' ? vmTArgOfToken(vm, fr, NULL, t, n) : memchr(t, '$', n) ? vmTArgOfNested(vm, fr, NULL, t, n) : vmTArgNamed(vm, vmIntern(vm->prog, t, n)); }
     else ta = vmTArgOfToken(vm, fr, NULL, t, n);
     d = ta && ta->display ? vmPlainTArg(ta->display) : NULL;
@@ -1357,6 +1376,16 @@ static bool vmParamArray(Value v, const char* targ, int rank, bool cast) {
     const char* saved = g_vmParamElem;
     bool ok, defined = rank == 0 && fireIsDefinedArrText(targ, strlen(targ));   /* (`T` = `defined int[]`) */
     targ = vmBareTArg(g_vmCur, targ);
+    if (strchr(targ, '~') && fireIsArrText(targ, strlen(targ)) ) {   /* (a frozen array, or one of them: as the type argument takes it - fireFrozenTArg) */
+        char full[300];
+        paramArrName(targ, rank, full, sizeof full);
+        ok = vmHolds(g_vmCur, v, full, strlen(full));
+        if (!cast) return ok && (!defined || arrHoldsDefined(v));
+        vmTArgDisplay(full, name, sizeof name);
+        if (!ok) castFailed(v, name);
+        else if (defined && !arrHoldsDefined(v)) castNotDefined(name);
+        return ok;
+    }
     rank += paramElemName(targ, elem, sizeof elem);
     vmTArgDisplay(elem, shown, sizeof shown);
     g_vmParamElem = elem;
@@ -1619,7 +1648,7 @@ static const void* vmWhereStep(const void* h, const char* cls, int k) {
     const char* args[16];
     bool reached = false;
     int j;
-    if (cls == NULL) return fireIsArrText(t, n) ? vmIntern(vm->prog, t, n - 2) : !strcmp(t, "string") ? "char" : NULL;
+    if (cls == NULL) return fireIsArrText(t, n) ? vmIntern(vm->prog, t, fireArrTextElem(t, n)) : !strcmp(t, "string") ? "char" : NULL;
     if (fireIsArrText(t, n) || vmTTextIsAny(t, n)) return NULL;
     vmTTextSplit(t, n, &x);
     for (j = 0; j < x.n; j++) args[j] = x.argLen[j] && !vmTTextIsAny(x.arg[j], x.argLen[j]) ? vmIntern(vm->prog, x.arg[j], x.argLen[j]) : NULL;
@@ -1751,7 +1780,7 @@ static uint32_t vmArrClassOf(Vm* vm, const char* text) {
         if (of.elem == 11 || of.elem == 12) snprintf(inner, sizeof inner, "%s", of.elem == 11 ? "byte" : "word");
         else if (rest && (of.flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) && !(of.flags & TU_CLASS)) snprintf(inner, sizeof inner, "%s:%s", arrElemName(of.elem), rest + (rest[0] == '#'));   /* (the unit as it was written: ArrClassDisplay) */
         else arrTypeText(inner, sizeof inner, of.elem, of.unit, of.flags);
-        snprintf(display, sizeof display, "%s[]", inner);
+        snprintf(display, sizeof display, "%s%s[]", (of.flags & TU_FROZEN) && strncmp(inner, "frozen ", 7) ? "frozen " : "", inner);
         k = g_vmArrCount++;
         g_vmArrTexts[k] = text;
         g_vmArrOf[k] = of;
@@ -1761,8 +1790,8 @@ static uint32_t vmArrClassOf(Vm* vm, const char* text) {
                 : arrElemName(of.elem);
             const char* demand = rest && (of.flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) ? rest + (rest[0] == '#') : NULL;   /* ("float:m[]") */
             char targ[300];
-            if (in && strlen(in) + (demand ? strlen(demand) : 0) + 4 < sizeof targ) {
-                snprintf(targ, sizeof targ, "%s%s%s[]", in, demand ? ":" : "", demand ? demand : "");
+            if (in && strlen(in) + (demand ? strlen(demand) : 0) + 5 < sizeof targ) {
+                snprintf(targ, sizeof targ, "%s%s%s%s[]", in, demand ? ":" : "", demand ? demand : "", of.flags & TU_FROZEN ? "~" : "");
                 g_vmArrTArg[k] = vmName(vm->prog, targ);
             }
         }
@@ -1836,7 +1865,7 @@ static uint32_t vmArrClassOf(Vm* vm, const char* text) {
 static bool vmArrayParams(Vm* vm, uint32_t code, const char* t, uint8_t* elem, uint32_t* unit, uint8_t* fl, Value* unitText) {
     VmProgram* prog = vm->prog;
     *elem = (uint8_t)(code & 0x3F);
-    *unit = 0; *fl = (uint8_t)((code & 0x40) ? 8 : 0); *unitText = Undef();
+    *unit = 0; *fl = (uint8_t)(((code & 0x40) ? TU_DEFINED : 0) | ((code & 0x80) ? TU_FROZEN : 0)); *unitText = Undef();
     if (*elem == 11 || *elem == 12) return true;
     if (*elem == 13) {   /* an array of a class, a string or an enum: its entry of g_arrClasses */
         uint32_t ac = t ? vmArrClassOf(vm, t) : 0;
@@ -1923,7 +1952,7 @@ static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, con
         const char* parts[3];
         char* key;
         uint32_t level;
-        snprintf(code8, sizeof code8, "%u", (unsigned)(code & 0x3F));
+        snprintf(code8, sizeof code8, "%u", (unsigned)(code & 0xBF));
         parts[0] = "["; parts[1] = code8; parts[2] = "]";
         key = fireJoin(parts, 3);
         if (t) { char* inner = key; parts[0] = inner; parts[1] = t; key = fireJoin(parts, 2); free(inner); }
@@ -1931,8 +1960,8 @@ static void vmTypeArrayCode(Vm* vm, Value* pv, uint32_t code, uint32_t rank, con
             uint32_t ac = vmArrClassOf(vm, vmName(vm->prog, key));
             char* inner = key;
             if (!ac) break;
-            if (!typeArray(*pv, 13, (int)level, ac, 16, vmConstStrUtf8(vm->prog, g_vmArrClasses[ac - 1].display), 1) || g_unwind.active) break;
-            parts[0] = "[13]"; parts[1] = inner;
+            if (!typeArray(*pv, 13, (int)level, ac, (uint8_t)(TU_CLASS | (code & 0x80 ? TU_FROZEN : 0)), vmConstStrUtf8(vm->prog, g_vmArrClasses[ac - 1].display), 1) || g_unwind.active) break;
+            parts[0] = code & 0x80 ? "[141]" : "[13]"; parts[1] = inner;
             key = fireJoin(parts, 2);
             free(inner);
         }
@@ -2002,10 +2031,12 @@ static bool vmArrOperandsOfTArg(Vm* vm, const char* targ, bool inner, uint32_t* 
         char in[300], key[400];
         uint32_t c1;
         const char* t1;
+        bool frozen = fireIsFrozenArrText(targ, n);
         if (n - 2 >= sizeof in) return false;
-        n -= fireIsDefinedArrText(targ, n);   /* (an array of `T` with `T` = `defined int[]`: a plain array of `int[]`) */
-        memcpy(in, targ, n - 2); in[n - 2] = 0;
+        n = fireArrTextElem(targ, n);   /* (an array of `T` with `T` = `defined int[]`: a plain array of `int[]`) */
+        memcpy(in, targ, n); in[n] = 0;
         if (!vmArrOperandsOfTArg(vm, in, true, &c1, &t1)) return false;
+        if (frozen) c1 |= 0x80;
         snprintf(key, sizeof key, "[%u]%s", (unsigned)c1, t1 ? t1 : "");
         *code = 13; *text = vmName(vm->prog, key);
         return true;
@@ -2028,14 +2059,16 @@ static bool vmHoldsArrayText(Vm* vm, Value v, const char* name) {
     const char* text;
     uint8_t elem, fl;
     Value unitText;
-    bool defined;
+    bool defined, frozen;
     if (n < 3 || n - 2 >= sizeof in) return true;
     defined = fireIsDefinedArrText(name, n);
-    n -= defined;
-    memcpy(in, name, n - 2); in[n - 2] = 0;
+    frozen = fireIsFrozenArrText(name, n);
+    n = fireArrTextElem(name, n);
+    memcpy(in, name, n); in[n] = 0;
     if (!vmArrOperandsOfTArg(vm, in, true, &code, &text)) return v.kind == K_Array || v.kind == K_Buffer;
     if (code == 11 || code == 12) return arrBufFits(v, code == 12);
     if (!vmArrayParams(vm, code, text, &elem, &unit, &fl, &unitText)) return v.kind == K_Array;
+    if (frozen) fl |= TU_FROZEN;
     return v.kind == K_Array && (!defined ? arrOfFits(v, elem, unit, fl, unitText)
         : (defined = leafAlive(v) && !arrOf(v)->typed, arrOfFits(v, elem, unit, fl, unitText)) && arrHoldsDefinedAt(v, NULL, defined));
 }
@@ -4386,7 +4419,7 @@ static void vmRun(Vm* vm, int32_t base) {
                 /* (`new int[n]`, `new Dog[n]`: the typed array at once - its elements are the zero of the type: 0, "", an enum's first value) */
                 if (t[0] == OP_TypeArray && t[2] == 1) {
                     uint32_t elem = t[1] & 0x3F, unitIdx = U16(t + 3), unit = 0;
-                    uint8_t fl = (t[1] & 0x40) ? 8 : 0;
+                    uint8_t fl = (uint8_t)(((t[1] & 0x40) ? TU_DEFINED : 0) | ((t[1] & 0x80) ? TU_FROZEN : 0));
                     Value unitText = vmConstStrUtf8(prog, "(no unit)");
                     const char* txt = unitIdx != 0xFFFF && unitIdx < fr->chunk->nk ? fr->chunk->kname[unitIdx] : NULL;
                     bool ok = true;

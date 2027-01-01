@@ -2006,7 +2006,7 @@ typedef struct ArrTyped {
     uint8_t flags;           /* TU_*, below */
     uint8_t own;             /* AT_*: what is a block of its own (freed with the array) */
 } ArrTyped;
-enum { TU_UNIT = 1, TU_DIMONLY = 2, TU_ANY = 4, TU_DEFINED = 8, TU_CLASS = 16 };   /* a unit demand; of its dimension only (`: any m`); any unit (`: any`) - the two keep Values;
+enum { TU_UNIT = 1, TU_DIMONLY = 2, TU_ANY = 4, TU_DEFINED = 8, TU_CLASS = 16, TU_FROZEN = 32 };   /* (TU_FROZEN: `frozen int a[]` - its elements never change, docs/spec/FROZEN_ARRAYS.md) */   /* a unit demand; of its dimension only (`: any m`); any unit (`: any`) - the two keep Values;
                                                                     * `defined int a[]`: the elements are never undefined (they start at 0) */
 enum { AT_DATA = 1, AT_SELF = 2, AT_INLINE = 4 };   /* `data` / the ArrTyped itself are blocks of their own; AT_INLINE: the array has Values after its header */
 
@@ -3876,11 +3876,16 @@ FIRE_FN bool eq(Value a, Value b) {
     }
 }
 FIRE_FN bool frozenEq(Value a, Value b);
+FIRE_FN bool arrIsFrozen(Value v);
+FIRE_FN bool arrFreeze(Value v, int depth);
+FIRE_FN Value arrElemGet(Arr* a, FireLen i);
+FIRE_FN bool arrFrozenEq(Value a, Value b);
 /* Value.OperatorEquals - the `==` of the language: numbers compare by value (`1 == 1.0`), compatible units are converted (`1m == 100cm`); two frozen objects by their
  * content (step 9). */
 FIRE_FN bool opEq(Value a, Value b) {
     if (a.kind == K_String && b.kind == K_String) return strEq(a, b);   /* (nothing below asks for two strings) */
     if (a.kind == K_Class && b.kind == K_Class && frozenEq(a, b)) return true;
+    if (FIRE_UNLIKELY(a.kind == K_Array) && b.kind == K_Array && arrIsFrozen(a) && arrIsFrozen(b)) return arrFrozenEq(a, b);
     if (FIRE_UNLIKELY(a.kind != b.kind) && (fire_codeOperand(a) || fire_codeOperand(b))) charOperands(&a, &b);   /* (`c == 97`: the code, like `1 == 1.0`) */
     if (FIRE_UNLIKELY(a.kind == K_Word || b.kind == K_Word) && (isNumeric(a) || a.kind == K_Word) && (isNumeric(b) || b.kind == K_Word)) {
         /* a word and a number by value: an int taken as a word (`w == -1` for the largest word), a float by its value */
@@ -5977,11 +5982,17 @@ FIRE_FN size_t lamSigPut(char* out, size_t pos, size_t cap, const char* t, size_
     out[pos + n] = 0;
     return pos + n;
 }
+FIRE_FN bool fireIsArrText(const char* t, size_t n);
+FIRE_FN size_t fireArrTextElem(const char* t, size_t n);
+FIRE_FN bool fireIsFrozenArrText(const char* t, size_t n);
+FIRE_FN bool fireIsFrozenShown(const char* d);
 FIRE_FN size_t lamSigAt(const char** s, int place, char* out, size_t pos, size_t cap) {
     bool targ = place == 1;
     const char* p = *s;
     const char* name;
-    size_t n;
+    size_t n, from = pos;
+    bool shown = !strncmp(p, "frozen ", 7);   /* (a display: "frozen int[]" - a text has a mark at each rank, "int~[]") */
+    if (shown) { p += 7; pos = lamSigPut(out, pos, cap, "frozen ", 7); }
     while (*p == ' ' || *p == '!' || !strncmp(p, "defined ", 8)) p += *p == 'd' ? 8 : 1;
     name = p;
     if (*p == '(') {
@@ -5990,7 +6001,7 @@ FIRE_FN size_t lamSigAt(const char** s, int place, char* out, size_t pos, size_t
         pos = lamSigPut(out, pos, cap, name, (size_t)(p - name));
     } else if (!strncmp(p, "lambda/", 7)) {
         char types[400], shown[300], enc[400];
-        while (*p && *p != ',' && *p != '>' && *p != '[' && *p != '!') p++;
+        while (*p && *p != ',' && *p != '>' && *p != '[' && *p != '!' && *p != '~') p++;
         n = (size_t)(p - name);
         if (n >= sizeof enc) n = sizeof enc - 1;
         memcpy(enc, name, n); enc[n] = 0;
@@ -6001,7 +6012,7 @@ FIRE_FN size_t lamSigAt(const char** s, int place, char* out, size_t pos, size_t
         const char* width = NULL;
         const char* unit = NULL;
         size_t wn = 0, un = 0;
-        while (*p && !strchr(",<>[:!", *p)) p++;
+        while (*p && !strchr(",<>[:!~", *p)) p++;
         n = (size_t)(p - name);
         while (n && name[n - 1] == ' ') n--;
         if (*p == '[' && p[1] != ']') { width = p; while (*p && *p != ']') p++; if (*p) p++; wn = (size_t)(p - width); }
@@ -6009,7 +6020,7 @@ FIRE_FN size_t lamSigAt(const char** s, int place, char* out, size_t pos, size_t
         if (*p == ':') {
             for (p++; *p == ' '; p++) {}
             unit = p;
-            while (*p && !strchr(",>[!", *p)) p++;
+            while (*p && !strchr(",>[!~", *p)) p++;
             un = (size_t)(p - unit);
         }
         if (n == 4 && !memcmp(name, "byte", 4) && !targ && *p != '[') pos = lamSigPut(out, pos, cap, "int", 3);
@@ -6022,7 +6033,19 @@ FIRE_FN size_t lamSigAt(const char** s, int place, char* out, size_t pos, size_t
             pos = lamSigPut(out, pos, cap, ">", 1);
         }
     }
-    while (*p == '[' || (*p == '!' && p[1] == '[')) { p += *p == '!' ? 3 : 2; pos = lamSigPut(out, pos, cap, "[]", 2); }
+    while (*p == '[' || *p == '~' || (*p == '!' && p[1] == '[')) {
+        bool frozen = *p == '~', was = !shown && pos > from && fireIsFrozenShown(out + from);
+        p += frozen;
+        p += *p == '!' ? 3 : 2;
+        if (frozen != was && !shown && pos + 9 < cap) {   /* ("frozen int[]" of "int~[]"; "(frozen int[])[]" of "int~[][]") */
+            size_t n2 = frozen ? 7 : 1;
+            memmove(out + from + n2, out + from, pos - from + 1);
+            memcpy(out + from, frozen ? "frozen " : "(", n2);
+            pos += n2;
+            if (!frozen) pos = lamSigPut(out, pos, cap, ")", 1);
+        }
+        pos = lamSigPut(out, pos, cap, "[]", 2);
+    }
     *s = p;
     return pos;
 }
@@ -6169,9 +6192,14 @@ FIRE_FN void checkLambdaTypesT(Value v, const char* declared, LamTRes res, void*
 /* The text of a type argument `defined int[]` (an array whose elements are never undefined): "int![]", "List<int>![]" - the "!" before the brackets says it of the elements ("!int": of the value, `defined int`).
  * fireIsDefinedArrText: is `t` one; fireCanDefineArrText: an array type `defined` can say it of - one rank, no buffer, no elements of `any`, no lambdas. */
 FIRE_FN bool fireIsArrText(const char* t, size_t n) { return n > 2 && t[n - 1] == ']' && t[n - 2] == '['; }
+/* ("int~[]": a `frozen int[]`, "int~![]" a `frozen defined int[]`; each rank has its own mark - fcArrTextElem of the compiler) the length of the text of the elements; is
+ * it a frozen one; does a display say it ("frozen int[]")? */
+FIRE_FN size_t fireArrTextElem(const char* t, size_t n) { n -= 2; if (n > 0 && t[n - 1] == '!') n--; if (n > 0 && t[n - 1] == '~') n--; return n; }
+FIRE_FN bool fireIsFrozenArrText(const char* t, size_t n) { return n > 3 && fireIsArrText(t, n) && (t[n - 3] == '~' || (t[n - 3] == '!' && t[n - 4] == '~')); }
+FIRE_FN bool fireIsFrozenShown(const char* d) { return d[0] == 'f' && !strncmp(d, "frozen ", 7); }
 FIRE_FN bool fireIsDefinedArrText(const char* t, size_t n) { return n > 3 && fireIsArrText(t, n) && t[n - 3] == '!'; }
 FIRE_FN bool fireCanDefineArrText(const char* t, size_t n) {
-    if (!fireIsArrText(t, n) || t[n - 3] == '!' || fireIsArrText(t, n - 2)) return false;
+    if (!fireIsArrText(t, n) || t[n - 3] == '!' || fireIsArrText(t, fireArrTextElem(t, n))) return false;
     return !(n == 6 && (!memcmp(t, "byte", 4) || !memcmp(t, "word", 4))) && !(n == 5 && !memcmp(t, "any", 3)) && !(n == 7 && !memcmp(t, "class", 5)) && !(n > 7 && !memcmp(t, "lambda/", 7));
 }
 /* the type argument without its `defined` ("defined int": int) */
@@ -7551,6 +7579,7 @@ FIRE_FN Value envCall(int64_t id, Value a, Value b, OwnList* list) {
 #else
         case 17: return Bool(false);          /* (a program that never names it: only the reflection comes here) */
 #endif
+        case 18: arrFreeze(a, 1); return a;   /* `copy!frozen int[] x`: the new array is frozen (docs/spec/FROZEN_ARRAYS.md) */
         case 12:   /* the prelude's containers: is `a` usable - not a destroyed object (SPEC 2.3: `is of` a class would throw) */
             return Bool(a.kind != K_Class || leafAlive(a));
         case 13:   /* Handler.Alive(f) (the prelude): can a handler a class keeps be called - false for undefined and a lambda whose `on` target is
@@ -7965,7 +7994,15 @@ FIRE_FN int64_t keyHash(Value x) {
         case K_Char: case K_Bool: return (int64_t)fire_mixHash((uint64_t)x.i ^ ((uint64_t)x.kind << 56));
         case K_Class: if (frozenDesc(x)) return frozenDesc(x)->frzHash(x);   /* (a frozen object: by its content) */
             /* fall through */
-        case K_Array: case K_Buffer: return (int64_t)fire_mixHash((uint64_t)leafKey(x));
+        case K_Array: case K_Buffer:
+            if (arrIsFrozen(x)) {   /* (a frozen array: by its length and its elements) */
+                const Arr* a = arrOf(x);
+                uint64_t h = 1469598103934665603ULL ^ (uint64_t)a->length;
+                FireLen k;
+                for (k = 0; k < a->length; k++) { h ^= (uint64_t)keyHash(arrElemGet(arrOf(x), k)); h *= 1099511628211ULL; }
+                return (int64_t)fire_mixHash(h);
+            }
+            return (int64_t)fire_mixHash((uint64_t)leafKey(x));
         case K_PtrObj: return (int64_t)fire_mixHash((x.w >> 20) ^ ((uint64_t)x.unit << 32));
         case K_PtrByte: case K_PtrElem: case K_PtrField: return (int64_t)fire_mixHash((uint64_t)(uintptr_t)ptrAddr(x));
         case K_Lambda:
@@ -8317,6 +8354,10 @@ FIRE_FN int targFitsAt(const TArg* w, const TArg* h, int modular, int depth) {
     if (targIsAny(h)) return 0;
     if (w == h || (modular && strcmp(w->display, h->display) == 0)) return 1;
     if (w->plain) return h->plain && targFitsAt(w->plain, h->plain, modular, depth);   /* (a `defined int` is an int, not the other way) */
+    if (fireIsFrozenShown(w->display) && !w->nargs && w->args) {   /* (nobody stores into a frozen array: a `frozen Circle[]` is a `frozen Shape[]`) */
+        if (h->plain) h = h->plain;
+        return fireIsFrozenShown(h->display) && !h->nargs && h->args && targFitsAt(w->args[0], h->args[0], modular, depth + 1);
+    }
     if (w->nargs == 1 && w->head && fireIsEnumViewName(w->head) && (h->elems || (!h->plain && !h->nargs && h->args))) {
         /* (an array type is an IEnumerable<T> and an IReadOnlyList<T> of its element type, args[0]: a `List<Dog[]>` is an `IEnumerable<IEnumerable<Animal>>` -
          * TYPING 3.4) */
@@ -8651,9 +8692,9 @@ FIRE_FN bool targArrayHolds(Value v, const TArg* t) {
     }
     if (t->lam) return v.kind == K_Lambda && lamOf(v)->nparams == t->nlam && lambdaTypesFit(v, t->lam, NULL, NULL, NULL, NULL);
     e = t->args[0];
-    if (e->numOf) return arrOfFits(v, (uint8_t)(e->numOf->arrElem - 1), e->unit, TU_UNIT, StrV(((const fire_TArgComposed*)((const char*)e - offsetof(fire_TArgComposed, ta)))->unitText));
+    if (e->numOf) return arrOfFits(v, (uint8_t)(e->numOf->arrElem - 1), e->unit, (uint8_t)(TU_UNIT | (fireIsFrozenShown(t->display) ? TU_FROZEN : 0)), StrV(((const fire_TArgComposed*)((const char*)e - offsetof(fire_TArgComposed, ta)))->unitText));
     ac = targArrClass(e);
-    return arrOfFits(v, (uint8_t)(e->arrElem - 1), ac, ac ? TU_CLASS : 0, Undef());
+    return arrOfFits(v, (uint8_t)(e->arrElem - 1), ac, (uint8_t)((ac ? TU_CLASS : 0) | (fireIsFrozenShown(t->display) ? TU_FROZEN : 0)), Undef());
 }
 FIRE_FN bool fire_arrAnyFits(Value v) { return v.kind == K_Array; }   /* (which one: ArrClass.targ) */
 FIRE_FN bool fire_lamAnyFits(Value v) { return v.kind == K_Lambda; }
@@ -8704,17 +8745,49 @@ FIRE_FN const TArg* fireTArgArray(const TArg* t, bool open) {
     if (targIsAny(t) || (!t->arr && !t->arrElem && !(t->numOf && t->numOf->arrElem))) return open ? &g_targOpen : NULL;
     if (t->arr) return t->arr;
     args = internTArgsN(&t, 1);
-    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam) return &e->ta;
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam && !fireIsFrozenShown(e->ta.display)) return &e->ta;
 #ifdef FIRE_NO_GIL
     fire_mutex_lock(&g_targsM);
-    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam && !fireIsFrozenShown(e->ta.display)) { fire_mutex_unlock(&g_targsM); return &e->ta; }
 #endif
-    len = strlen(t->display) + 3;
+    len = strlen(t->display) + 5;
     e = (fire_TArgComposed*)fire_malloc(sizeof *e);
     display = (char*)fire_malloc(len);
     if (FIRE_UNLIKELY(!e || !display)) allocFailed();
     if (t->numOf) snprintf(display, len, "%s:%s[]", t->numOf->display, g_ud[t->unit].name);   /* (as the text of one the program names: "int:cm[]") */
-    else snprintf(display, len, "%s[]", t->display);
+    else snprintf(display, len, fireIsFrozenShown(t->display) ? "(%s)[]" : "%s[]", t->display);
+    memset(&e->ta, 0, sizeof e->ta);
+    e->ta.display = display;
+    e->ta.args = args;
+    e->ta.arrElem = E_CLASS + 1;
+    e->ta.arrClass = fire_arrClassOfMade(&e->ta, fire_arrAnyFits, fire_arrNoZero);
+    e->next = g_targsComposed;
+    g_targsComposed = e;
+#ifdef FIRE_NO_GIL
+    fire_mutex_unlock(&g_targsM);
+#endif
+    return &e->ta;
+}
+
+/* `frozen Pair<T>[]` in a type argument the code makes at run time: the frozen array type of the array type `t` - interned, never freed */
+FIRE_FN const TArg* fireTArgFrozen(const TArg* t) {
+    fire_TArgComposed* e;
+    TArgs args;
+    char* display;
+    size_t len;
+    if (!t || FIRE_TARG_IS_OPEN(t) || targIsAny(t) || !t->args || fireIsFrozenShown(t->display)) return t;
+    args = internTArgsN(t->args, 1);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam && fireIsFrozenShown(e->ta.display)) return &e->ta;
+#ifdef FIRE_NO_GIL
+    fire_mutex_lock(&g_targsM);
+    for (e = g_targsComposed; e; e = e->next) if (e->ta.args == args && !e->ta.holds && !e->ta.plain && !e->ta.lam && fireIsFrozenShown(e->ta.display)) { fire_mutex_unlock(&g_targsM); return &e->ta; }
+#endif
+    len = strlen(t->display) + 10;
+    e = (fire_TArgComposed*)fire_malloc(sizeof *e);
+    display = (char*)fire_malloc(len);
+    if (FIRE_UNLIKELY(!e || !display)) allocFailed();
+    if (fireIsFrozenShown(t->args[0]->display)) snprintf(display, len, "%s[]", t->args[0]->display);
+    else snprintf(display, len, "frozen %s", t->display);
     memset(&e->ta, 0, sizeof e->ta);
     e->ta.display = display;
     e->ta.args = args;
@@ -8795,7 +8868,8 @@ FIRE_FN const TArg* fireTArgDefined(const TArg* t) {
     e = (fire_TArgComposed*)fire_malloc(sizeof *e);
     display = (char*)fire_malloc(len);
     if (FIRE_UNLIKELY(!e || !display)) allocFailed();
-    snprintf(display, len, "defined %s", t->display);
+    if (fireIsFrozenShown(t->display)) snprintf(display, len, "frozen defined %s", t->display + 7);
+    else snprintf(display, len, "defined %s", t->display);
     e->ta = *t;
     e->ta.display = display;
     e->ta.plain = t;
@@ -10463,6 +10537,13 @@ FIRE_FN const char* arrTypeName(uint8_t e, uint32_t unit, uint8_t flags) { retur
 /* The type of an array as the message of a store that does not fit shows it: the element, with its unit (`float:m`, `int:any`). */
 FIRE_FN void arrTypeText(char* out, size_t cap, uint8_t e, uint32_t unit, uint8_t flags) {
     const char* base = arrTypeName(e, unit, flags);
+    if (flags & TU_FROZEN) {
+        size_t n = strncmp(base, "frozen ", 7) ? (size_t)snprintf(out, cap, "frozen ") : 0;
+        if (n < cap) { out += n; cap -= n; }
+    } else if (!strncmp(base, "frozen ", 7) && strlen(base) + 3 < cap) {   /* (an array of frozen arrays: "(frozen int[])[]") */
+        snprintf(out, cap, "(%s)", base);
+        return;
+    }
     if (!(flags & TU_CLASS) && (flags & TU_ANY)) snprintf(out, cap, "%s:any", base);
     else if (!(flags & TU_CLASS) && (flags & TU_UNIT) && unit) snprintf(out, cap, "%s:%s%s", base, (flags & TU_DIMONLY) ? "any " : "", unitSuffix(unit));
     else snprintf(out, cap, "%s", base);
@@ -10782,7 +10863,67 @@ FIRE_FN bool allUndefined(const Value* v, FireLen n) {
     for (i = 0; i < n; i++) if (v[i].kind != K_Undefined || v[i].unit != 0) return false;
     return true;
 }
+/* ---- Frozen arrays (`frozen int a[]`, docs/spec/FROZEN_ARRAYS.md): TU_FROZEN on the type of the array. It is set once, on an array nobody else knows yet (a literal, a
+ * typed copy), and never taken off. ---- */
+FIRE_FN bool arrIsFrozen(Value v) { return v.kind == K_Array && leafAlive(v) && arrOf(v)->typed && (arrOf(v)->typed->flags & TU_FROZEN); }
+FIRE_FN bool arrFrozenEq(Value a, Value b) {
+    Arr* x = arrOf(a);
+    Arr* y = arrOf(b);
+    FireLen i;
+    if (x == y) return true;
+    if (x->length != y->length) return false;
+    for (i = 0; i < x->length; i++) if (!frzFieldEq(arrElemGet(x, i), arrElemGet(y, i))) return false;
+    return true;
+}
+FIRE_COLD FIRE_FN void arrFrozenWrite(const ArrTyped* t) {
+    char name[160], text[300];
+    arrTypeText(name, sizeof name, t->elem, t->unit, t->flags);
+    snprintf(text, sizeof text, "The elements of a %s[] never change - a copy that can be written is 'copy!%s[] x'.", name, name + 7);
+    accessDenied(text);
+}
+/* freezes `v`, an array nobody else knows yet, and the arrays in it; false: an element that can change (the exception is set) */
+FIRE_FN bool arrFreeze(Value v, int depth) {
+    Arr* a;
+    FireLen i;
+    if (v.kind == K_Undefined || arrIsFrozen(v)) return true;
+    if (v.kind != K_Array || !leafAlive(v) || depth > 64 || !arrOf(v)->typed) { fireError("ArgumentException", "Only an array with an element type can be frozen."); return false; }
+    a = arrOf(v);
+    if (!a->typed->packed)
+        for (i = 0; i < a->length; i++) {
+            Value e = arrElemGet(a, i);
+            if (e.kind == K_Array) { if (!arrFreeze(e, depth + 1)) return false; continue; }
+            if (!frzFieldOk(e)) {
+                char text[300];
+                snprintf(text, sizeof text, "Element %llu of a frozen array can change: it holds only numbers, texts, enums, frozen objects, lambdas without captured variables and frozen arrays.", (unsigned long long)i);
+                fireError("ArgumentException", text);
+                return false;
+            }
+        }
+    a->typed->flags |= TU_FROZEN;
+    return true;
+}
+/* (a frozen array none of whose elements is undefined is a defined one: no store can change that) */
+FIRE_FN bool arrHasUndefined(const Arr* a) {
+    FireLen i;
+    for (i = 0; i < a->length; i++) if (arrElemGet((Arr*)a, i).kind == K_Undefined) return true;
+    return false;
+}
+/* a frozen array where one of `elem`, `unit`, `flags` is declared: nobody stores into it, so an array of a derived frozen class goes where one of its base is declared,
+ * a defined one where a plain one is */
+FIRE_FN bool arrFrozenFits(const Arr* a, uint8_t elem, uint32_t unit, uint8_t flags) {
+    const ArrTyped* t = a->typed;
+    FireLen i;
+    if (t->elem != elem || ((t->flags ^ flags) & ~TU_DEFINED) || ((flags & TU_DEFINED) && !(t->flags & TU_DEFINED) && arrHasUndefined(a))) return false;
+    if (!(flags & (TU_UNIT | TU_CLASS)) || t->unit == unit) return true;
+    if (!(flags & TU_CLASS) || !strcmp(g_arrClasses[unit - 1].display, "string") || !strcmp(g_arrClasses[t->unit - 1].display, "string")) return false;
+    for (i = 0; i < a->length; i++) {
+        Value e = arrElemGet((Arr*)a, i);
+        if (e.kind != K_Undefined && ((e.kind == K_Class && !leafAlive(e)) || !arrClassFits(&g_arrClasses[unit - 1], e))) return false;
+    }
+    return true;
+}
 FIRE_FN bool arrMakeTyped(Arr* a, uint8_t elem, uint32_t unit, uint8_t flags, Value unitText) {
+    if (flags & TU_FROZEN) return arrMakeTyped(a, elem, unit, (uint8_t)(flags & ~TU_FROZEN), unitText) && arrFreeze(ArrV(a), 1);
     /* (`defined int a[]`: typed first, then its undefined elements become 0 - arrMakeDefined) */
     if (flags & TU_DEFINED) {
         if (!arrMakeTyped(a, elem, unit, (uint8_t)(flags & ~TU_DEFINED), unitText)) return false;
@@ -10977,6 +11118,7 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
         fireError("ArgumentException", text);
         return false;
     }
+    if (a->typed && ((a->typed->flags & flags) & TU_FROZEN) && arrFrozenFits(a, elem, unit, flags)) return true;
     if (a->typed) {
         /* (a defined array goes where one of its elements is declared; a declaration of a defined one makes an array defined) */
         if (a->typed->elem == elem && (a->typed->flags & ~TU_DEFINED) == (flags & ~TU_DEFINED) && (!(flags & (TU_UNIT | TU_CLASS)) || a->typed->unit == unit)) {
@@ -10989,7 +11131,10 @@ FIRE_FN bool typeArraySlow(Value v, uint8_t elem, int rank, uint32_t unit, uint8
         char other[120], wanted[120];
         arrTypeText(other, sizeof other, a->typed->elem, a->typed->unit, a->typed->flags);
         arrTypeText(wanted, sizeof wanted, elem, unit, flags);
-        snprintf(text, sizeof text, "An array of %s cannot be stored where an array of %s is declared.", other, wanted);
+        if ((a->typed->flags ^ flags) & TU_FROZEN)
+            snprintf(text, sizeof text, "%s is no %s: a frozen array never changes - 'copy!%s[] x' makes a new array.",
+                (a->typed->flags & TU_FROZEN) ? "A frozen array" : "An array that can still change", (flags & TU_FROZEN) ? "frozen one" : "array that can be written", wanted);
+        else snprintf(text, sizeof text, "An array of %s cannot be stored where an array of %s is declared.", other, wanted);
         }
         fireError("ArgumentException", text);
         return false;
@@ -11021,13 +11166,19 @@ FIRE_FN Value typeArrayAt(Value v, uint8_t elem, int rank, uint32_t unit, uint8_
                 bool loose = arrIsLoose(&a->h, callOwn);
                 if (flags & TU_DEFINED) {
                     char text[440], name[120];
+                    if (flags & TU_FROZEN) {
+                        if (!arrHasUndefined(a)) return v;
+                        snprintf(text, sizeof text, "An element of a defined array of %s cannot be undefined.", arrTypeName(elem, unit, flags));
+                        fireError("ArgumentException", text);
+                        return v;
+                    }
                     if (loose) { arrMakeDefined(a); return v; }
                     arrTypeText(name, sizeof name, elem, unit, (uint8_t)(flags & ~TU_DEFINED));
                     snprintf(text, sizeof text, "An array of %s cannot be stored where a defined array of %s is declared: it would change for everyone who holds it - 'copy x' makes a copy that becomes the defined array.", name, name);
                     fireError("ArgumentException", text);
                     return v;
                 }
-                if ((mode & TA_KEEP) || list == NULL) return v;
+                if ((mode & TA_KEEP) || list == NULL || (flags & TU_FROZEN)) return v;
                 if (loose) { t->flags = (uint8_t)(t->flags & ~TU_DEFINED); return v; }
                 {
                     Value r = deepCopy(v, list);
@@ -11144,6 +11295,7 @@ FIRE_FN bool arrOfFits(Value v, uint8_t elem, uint32_t unit, uint8_t flags, Valu
     if (v.kind != K_Array || !leafAlive(v)) return false;
     a = arrOf(v);
     flags = (uint8_t)(flags & ~TU_DEFINED);
+    if (a->typed && ((a->typed->flags & flags) & TU_FROZEN)) return arrFrozenFits(a, elem, unit, flags);
     if (a->typed) return a->typed->elem == elem && (a->typed->flags & ~TU_DEFINED) == flags && (!(flags & (TU_UNIT | TU_CLASS)) || a->typed->unit == unit);
     memset(&probe, 0, sizeof probe);
     probe.elem = elem; probe.unit = unit; probe.flags = flags; probe.unitText = unitText;
@@ -11164,6 +11316,7 @@ FIRE_FN bool arrHoldsDefinedAt(Value v, const OwnList* callOwn, bool untyped) {
     t = a->typed;
     if (!t) return false;
     if (t->flags & TU_DEFINED) return true;
+    if (t->flags & TU_FROZEN) return !arrHasUndefined(a);
     if (!untyped && !arrIsLoose(&a->h, callOwn)) return false;
     if (untyped || ((t->flags & TU_CLASS) && arrZero(t).kind == K_Undefined))
         for (i = 0; i < a->length; i++) if (arrElemGet(a, i).kind == K_Undefined) return false;
@@ -11222,8 +11375,13 @@ FIRE_FN bool arrDisplaySame(const char* a, const char* b) {
 FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank, bool (*isOf)(Value), int depth) {
     Arr* a;
     FireLen i;
-    int width = arrCastWidthElem(elem);
+    int width;
+    bool frozen = !strncmp(elem, "frozen ", 7);
+    if (frozen) elem += 7;
+    if (!strncmp(plain, "frozen ", 7)) plain += 7;
+    width = arrCastWidthElem(elem);
     if (v.kind == K_Undefined) return true;
+    if (v.kind == K_Array && leafAlive(v) && frozen != arrIsFrozen(v)) return false;   /* (`x!int[]` of a frozen array: it could be written; the other way: it can still change) */
     if (width < 0 && depth == rank && v.kind == K_Buffer) return leafAlive(v) && (width == -1 ? bufIsBytes(bufOf(v)) : !bufIsBytes(bufOf(v)));
     if (v.kind != K_Array || depth > 64) return false;
     if (!leafAlive(v)) return false;
@@ -11231,6 +11389,12 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
     if (depth < rank) {
         /* (an array of arrays carries the type of its elements - they are looked at one by one all the same, so that the test says what it said before) */
         if (a->typed && !((a->typed->flags & TU_CLASS) && arrClassIsArray(a->typed->unit))) return false;
+        if (frozen) {   /* (its rows are frozen as it is) */
+            char inner[200];
+            snprintf(inner, sizeof inner, "frozen %s", elem);
+            for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), inner, plain, rank, isOf, depth + 1)) return false;
+            return true;
+        }
         for (i = 0; i < a->length; i++) if (!arrCastFits(arrElemGet(a, i), elem, plain, rank, isOf, depth + 1)) return false;
         return true;
     }
@@ -11251,7 +11415,10 @@ FIRE_FN bool arrCastFits(Value v, const char* elem, const char* plain, int rank,
             { size_t pn = strlen(plain); if (pn && !strncmp(display, plain, pn) && display[pn] == '<') return true; }
             { size_t en = strlen(elem); if (en && !strncmp(display, elem, en) && display[en] == '<') return true; }
             /* (arrays are invariant: a Dog[] is no Animal[] - TYPING 3.4; a class with type arguments, a lambda type: the same text, however it is spaced) */
-            return arrDisplaySame(display, plain) || arrDisplaySame(display, elem);
+            if (arrDisplaySame(display, plain) || arrDisplaySame(display, elem)) return true;
+            if (!frozen || !isOf) return false;
+            for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) return false;   /* (a frozen Circle[] is a frozen Shape[]) */
+            return true;
         }
         if (!strcmp(elem, "int")) return t->elem >= E_I8 && t->elem <= E_I64 && !FIRE_ELEM_WIDER(t->elem);   /* (a narrower one is read as an `int` without a loss, a wider one not) */
         if (!strcmp(elem, "float")) return arrElemIsFloat(t->elem);
@@ -11286,6 +11453,7 @@ FIRE_FN int ovArrayScoreU(Value v, const char* elem, const char* plain, int rank
     t = arrOf(v)->typed;
     if (!t) return FIRE_OV_UNTYPED;
     if (!arrCastFits(v, elem, plain, rank, isOf, 1)) return FIRE_OV_NOMATCH;
+    if (!strncmp(elem, "frozen ", 7)) elem += 7;
     if (unit && rank > 1) return (t->flags & TU_CLASS) && g_arrClasses && t->unit && arrDisplaySame(g_arrClasses[t->unit - 1].display, plain) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
     if (unit) return rank == 1 && (t->flags & TU_UNIT) && !(t->flags & (TU_ANY | TU_DIMONLY)) && unitEq(t->unit, unit) ? FIRE_OV_EXACT : FIRE_OV_NOMATCH;
     /* (`generic X a[]`: an array made as one - an array of `X<int>` is another array type, arrays are invariant; its parameter's check would refuse it) */
@@ -11475,12 +11643,13 @@ FIRE_COLD FIRE_FN void arrCastFailed(Value v, const char* elem, const char* type
     {
         Arr* a = arrOf(v);
         FireLen i;
+        if (!strncmp(elem, "frozen ", 7)) elem += 7;   /* (what is said of an element: its type is without the word) */
         if (rank == 1 && arrCastWidthElem(elem) < 0 && !a->typed) {
             for (i = 0; i < a->length; i++) if (!bufElemFits(arrElemGet(a, i), FIRE_TRUTH(arrCastWidthElem(elem) != -1))) break;
             bufElemText(i < a->length ? arrElemGet(a, i) : Undef(), i, arrCastWidthElem(elem) != -1, typeName, text, sizeof text);
         } else if (rank == 1 && arrCastWidthElem(elem) != 0 && !a->typed)
             snprintf(text, sizeof text, "Cannot convert an array without an element type to '%s' (its elements have no width - 'copy!%s x' converts them).", typeName, typeName);
-        else if (a->typed) snprintf(text, sizeof text, "Cannot convert an array of %s to '%s'.", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags), typeName);
+        else if (a->typed) snprintf(text, sizeof text, "Cannot convert %s array of %s to '%s'.", a->typed->flags & TU_FROZEN ? "a frozen" : "an", arrTypeName(a->typed->elem, a->typed->unit, a->typed->flags), typeName);
         else if (rank > 1) snprintf(text, sizeof text, "Cannot convert an array to '%s': an element is no array of the type.", typeName);
         else {
             for (i = 0; i < a->length; i++) if (!arrCastElemIs(arrElemGet(a, i), elem, isOf)) break;
@@ -11530,6 +11699,12 @@ FIRE_FN bool paramElemArgsFit(Value v, const TArg* ta, int rank) {   /* (the typ
 FIRE_FN bool fireArrOfTArg(Value v, const TArg* ta, const char* elem, int rank, int ranks) {
     return arrCastFits(v, elem, elem, rank + ranks, paramElemTest(ta, elem, ranks), 1) && (ranks || !ta->nargs || paramElemArgsFit(v, ta, rank));
 }
+/* `x!T`, `x!T[]` where `T` is a frozen array or one of them: as the type argument takes it. NULL: another type */
+FIRE_FN const TArg* fireFrozenTArg(const TArg* ta, int rank) {
+    if (!fireIsFrozenShown(ta->display) && strncmp(ta->display, "(frozen ", 8)) return NULL;
+    for (; rank > 0 && ta; rank--) ta = fireTArgArray(ta, false);
+    return ta;
+}
 FIRE_NOINLINE FIRE_FN bool fireIsOfTArg(Value v, const TArg* ta, int rank) {
     char elem[240];
     int ranks;
@@ -11538,6 +11713,7 @@ FIRE_NOINLINE FIRE_FN bool fireIsOfTArg(Value v, const TArg* ta, int rank) {
     if (v.kind == K_Class && !leafAlive(v)) { destroyedError(v); return false; }
     ta = targPlain(ta);
     if (targIsAny(ta)) return rank == 0 || v.kind == K_Array || v.kind == K_Buffer;
+    { const TArg* fz = fireFrozenTArg(ta, rank); if (FIRE_UNLIKELY(fz != NULL)) return targHolds(v, fz) && (!defined || arrHoldsDefined(v)); }
     ranks = paramElemName(ta->display, elem, sizeof elem);
     if (rank + ranks > 0) return fireArrOfTArg(v, ta, elem, rank, ranks) && (!defined || arrHoldsDefined(v));
     return targHolds(v, ta) && objFitsTArgs(v, ta);
@@ -11553,6 +11729,14 @@ FIRE_NOINLINE FIRE_FN Value fireCastToTArg(Value v, const TArg* ta, int rank) {
     if (targIsAny(ta)) {
         if (rank && v.kind != K_Array && v.kind != K_Buffer) { paramArrName("any", rank, name, sizeof name); castFailed(v, name); }
         return v;
+    }
+    {
+        const TArg* fz = fireFrozenTArg(ta, rank);
+        if (FIRE_UNLIKELY(fz != NULL)) {
+            if (!targHolds(v, fz)) castFailed(v, fz->display);
+            else if (defined && !arrHoldsDefined(v)) castNotDefined(fz->display);
+            return v;
+        }
     }
     ranks = paramElemName(ta->display, elem, sizeof elem);
     if (rank + ranks > 0) {
@@ -11909,7 +12093,12 @@ FIRE_FN bool fireEnumFitsTA(Value v, const TArg* want) {
             char head[160];
             size_t hn = 0;
             if (!ac) return false;
-            if (fireIsArrText(want->display, strlen(want->display))) return strcmp(want->display, ac->display) == 0;   /* (an array of arrays) */
+            if (fireIsArrText(want->display, strlen(want->display))) {   /* (an array of arrays) */
+                if (strcmp(want->display, ac->display) == 0) return true;
+                if (!fireIsFrozenShown(want->display)) return false;
+                for (i = 0; i < a->length; i++) { Value x = arrElemGet(a, i); if (x.kind != K_Undefined && !targHolds(x, want)) return false; }
+                return true;
+            }
             /* (an array of a generic class names its type arguments, "List<int>": the class first, then each element) */
             while (ac->display[hn] && ac->display[hn] != '<' && hn + 1 < sizeof head) { head[hn] = ac->display[hn]; hn++; }
             head[hn] = 0;
@@ -12162,10 +12351,11 @@ FIRE_FN Value fire_arrayCopy(Value src, Value dst, Value count) {
     if (src.kind != K_Array || dst.kind != K_Array || count.kind != K_Int) return fireError("ArgumentException", "__array_copy needs two arrays and a count.");
     if (!leafAlive(src) || !leafAlive(dst)) return fireError("DestroyedException", "Access to a destroyed array.");
     s = arrOf(src); d = arrOf(dst);
+    if (d->typed && (d->typed->flags & TU_FROZEN)) { arrFrozenWrite(d->typed); return Undef(); }
     if (count.i < 0 || (uint64_t)count.i > s->length || (uint64_t)count.i > d->length) return fireError("IndexOutOfBoundsException", "__array_copy: the count is outside the arrays.");
     n = (FireLen)count.i;
     if (s->typed && d->typed && s->typed->packed && d->typed->packed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit
-        && (s->typed->flags & ~TU_DEFINED) == (d->typed->flags & ~TU_DEFINED) && (!(d->typed->flags & TU_DEFINED) || (s->typed->flags & TU_DEFINED))) {
+        && (s->typed->flags & ~(TU_DEFINED | TU_FROZEN)) == (d->typed->flags & ~TU_DEFINED) && (!(d->typed->flags & TU_DEFINED) || (s->typed->flags & TU_DEFINED))) {
         dataCopy(d->typed->data, s->typed->data, (FireLen)((uint64_t)n * arrElemSize(s->typed->elem)));
         if (s->typed->real || d->typed->real) for (i = 0; i < n; i++) arrSetReal(d->typed, i, d->length, arrIsReal(s->typed, i));
         return Undef();
@@ -12173,7 +12363,7 @@ FIRE_FN Value fire_arrayCopy(Value src, Value dst, Value count) {
     /* (two arrays of Values that hold the same - an untyped target, or both typed alike (`Point a[]`): what arraySet would do for each, without its checks -
      * the prelude's List.Grow of a List<Point>) */
     if (arrValues(s) && arrValues(d) && s != d
-        && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && s->typed->flags == d->typed->flags))) {
+        && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && (s->typed->flags & ~TU_FROZEN) == d->typed->flags))) {
         valuesMove(d, 0, s, 0, n);
         return Undef();
     }
@@ -12190,12 +12380,13 @@ FIRE_FN Value fire_arrayMove(Value src, Value dst, Value count, Value srcAt, Val
         return fireError("ArgumentException", "__array_copy needs two arrays, a count and two places.");
     if (!leafAlive(src) || !leafAlive(dst)) return fireError("DestroyedException", "Access to a destroyed array.");
     s = arrOf(src); d = arrOf(dst);
+    if (d->typed && (d->typed->flags & TU_FROZEN)) { arrFrozenWrite(d->typed); return Undef(); }
     if (count.i < 0 || srcAt.i < 0 || dstAt.i < 0 || (uint64_t)count.i + (uint64_t)srcAt.i > s->length || (uint64_t)count.i + (uint64_t)dstAt.i > d->length)
         return fireError("IndexOutOfBoundsException", "__array_copy: the count is outside the arrays.");
     n = (FireLen)count.i; so = (FireLen)srcAt.i; dO = (FireLen)dstAt.i;
     if (n == 0 || (s == d && so == dO)) return Undef();
     if (s->typed && d->typed && s->typed->packed && d->typed->packed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit
-        && (s->typed->flags & ~TU_DEFINED) == (d->typed->flags & ~TU_DEFINED) && (!(d->typed->flags & TU_DEFINED) || (s->typed->flags & TU_DEFINED))) {
+        && (s->typed->flags & ~(TU_DEFINED | TU_FROZEN)) == (d->typed->flags & ~TU_DEFINED) && (!(d->typed->flags & TU_DEFINED) || (s->typed->flags & TU_DEFINED))) {
         size_t size = arrElemSize(s->typed->elem);
         memmove((char*)d->typed->data + (size_t)dO * size, (const char*)s->typed->data + (size_t)so * size, (size_t)n * size);
         if (s->typed->real || d->typed->real) {
@@ -12205,7 +12396,7 @@ FIRE_FN Value fire_arrayMove(Value src, Value dst, Value count, Value srcAt, Val
         return Undef();
     }
     if (arrValues(s) && arrValues(d)
-        && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && s->typed->flags == d->typed->flags))) {
+        && (!d->typed || (s->typed && s->typed->elem == d->typed->elem && s->typed->unit == d->typed->unit && (s->typed->flags & ~TU_FROZEN) == d->typed->flags))) {
         valuesMove(d, dO, s, so, n);
         return Undef();
     }
@@ -12273,6 +12464,7 @@ FIRE_FN bool rawAddValue(Arr* arr, FireLen i, Value v) {   /* (of an array of Va
 FIRE_FN bool rawAddByte(const TArg* t) { const char* d = (t->plain ? t->plain : t)->display; return (d[0] == '!' ? d[1] == 'b' && d[2] == 'y' : d[0] == 'b' && d[1] == 'y'); }
 FIRE_NOINLINE FIRE_FN bool rawAddTyped(Arr* arr, FireLen i, Value v, const TArg* t_) {
     ArrTyped* t = arr->typed;
+    if (t->flags & TU_FROZEN) return false;   /* (the method: its store is refused) */
     if (t->packed) {
         if (t->real || (t->flags & (TU_DIMONLY | TU_ANY | TU_CLASS)) || v.unit != ((t->flags & TU_UNIT) ? t->unit : 0)) return false;
         /* (the number that stands for `undefined` in the array, and one that is not in the range of a narrow element: the method) */
@@ -12376,13 +12568,13 @@ FIRE_ALWAYS_INLINE FIRE_FN Arr* rawPlaceAt(Obj* o, int items, FireInt i) {
 FIRE_ALWAYS_INLINE FIRE_FN const FireInt* rawIntAt(Obj* o, int items, FireInt i) {
     Arr* arr = rawPlaceAt(o, items, i);
     const ArrTyped* t = arr ? arr->typed : NULL;
-    if (!t || !t->packed || t->elem != E_I64 || (t->flags & ~TU_DEFINED) != 0 || t->real || ((const FireInt*)t->data)[i] == FIRE_INT_UNDEF) return NULL;
+    if (!t || !t->packed || t->elem != E_I64 || (t->flags & ~(TU_DEFINED | TU_FROZEN)) != 0 || t->real || ((const FireInt*)t->data)[i] == FIRE_INT_UNDEF) return NULL;
     return &((const FireInt*)t->data)[i];
 }
 FIRE_ALWAYS_INLINE FIRE_FN const Real* rawRealAt(Obj* o, int items, FireInt i) {
     Arr* arr = rawPlaceAt(o, items, i);
     const ArrTyped* t = arr ? arr->typed : NULL;
-    if (!t || !t->packed || t->elem != E_F64 || (t->flags & ~TU_DEFINED) != 0 || t->real || fire_realIsHint(((const Real*)t->data)[i])) return NULL;
+    if (!t || !t->packed || t->elem != E_F64 || (t->flags & ~(TU_DEFINED | TU_FROZEN)) != 0 || t->real || fire_realIsHint(((const Real*)t->data)[i])) return NULL;
     return &((const Real*)t->data)[i];
 }
 FIRE_ALWAYS_INLINE FIRE_FN const Value* rawValueAt(Obj* o, int items, FireInt i) {
@@ -12413,7 +12605,7 @@ FIRE_ALWAYS_INLINE FIRE_FN const ArrTyped* foreachPacked(Value a, int64_t i, uin
     const ArrTyped* t;
     if (FIRE_UNLIKELY(a.kind != K_Array || !leafAlive(a) || (uint64_t)i >= arrOf(a)->length)) return NULL;
     t = arrOf(a)->typed;
-    return t && t->packed && t->elem == elem && (t->flags & ~TU_DEFINED) == 0 && !t->real ? t : NULL;
+    return t && t->packed && t->elem == elem && (t->flags & ~(TU_DEFINED | TU_FROZEN)) == 0 && !t->real ? t : NULL;
 }
 FIRE_ALWAYS_INLINE FIRE_FN Value foreachInt(Value a, int64_t i) {
     const ArrTyped* t = foreachPacked(a, i, E_I64);
@@ -12501,10 +12693,11 @@ FIRE_FN Value arraySet(Value a, Value i, Value v) {
             ArrTyped* ft = arr->typed;
             /* (the common case at once: a plain number - no unit, no width of its own - into a packed array of whole-width numbers without a unit, in
              * range, not the hint of undefined, no element marked `real`: what arrElemConvert and arrPackedSet would do comes down to the C store) */
-            if (ft->packed && !ft->real && !(ft->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) && (uint64_t)i.i < arr->length && v.unit == 0 && v.wide == 0) {
+            if (ft->packed && !ft->real && !(ft->flags & (TU_UNIT | TU_DIMONLY | TU_ANY | TU_FROZEN)) && (uint64_t)i.i < arr->length && v.unit == 0 && v.wide == 0) {
                 if (ft->elem == E_I64 && v.kind == K_Int && (FireInt)v.i != FIRE_INT_UNDEF) { ((FireInt*)ft->data)[i.i] = (FireInt)v.i; return v; }
                 if (ft->elem == E_F64 && v.kind == K_Float && !fire_realIsHint(v.f)) { ((Real*)ft->data)[i.i] = v.f; return v; }
             }
+            if (FIRE_UNLIKELY(ft->flags & TU_FROZEN)) { arrFrozenWrite(ft); return v; }
             v = arrElemConvert(arr->typed, v, &ok);
             if (!ok) return v;
             if (FIRE_UNLIKELY((uint64_t)i.i >= arr->length)) { indexError("Array index", i.i, arr->length); return v; }
@@ -12581,7 +12774,7 @@ FIRE_ALWAYS_INLINE FIRE_FN Value arraySetQ(Value a, Value i, Value v) {
                 releaseQ(old);
                 return v;
             }
-            if (ft->packed && !ft->real && !(ft->flags & (TU_UNIT | TU_DIMONLY | TU_ANY)) && v.unit == 0 && v.wide == 0) {
+            if (ft->packed && !ft->real && !(ft->flags & (TU_UNIT | TU_DIMONLY | TU_ANY | TU_FROZEN)) && v.unit == 0 && v.wide == 0) {
                 if (ft->elem == E_I64 && v.kind == K_Int && (FireInt)v.i != FIRE_INT_UNDEF) { ((FireInt*)ft->data)[i.i] = (FireInt)v.i; return v; }
                 if (ft->elem == E_F64 && v.kind == K_Float && !fire_realIsHint(v.f)) { ((Real*)ft->data)[i.i] = v.f; return v; }
             }
@@ -12796,6 +12989,7 @@ FIRE_FN void ptrStore(Value p, Value v) {
         Arr* arr = (Arr*)slotHdr(ptrSlot(p));
         if (FIRE_UNLIKELY(arr->typed != NULL)) {
             bool ok;
+            if (FIRE_UNLIKELY(arr->typed->flags & TU_FROZEN)) { arrFrozenWrite(arr->typed); return; }
             v = arrElemConvert(arr->typed, v, &ok);
             if (!ok) return;
         }
@@ -21540,7 +21734,8 @@ FIRE_FN void ctorEndP(const Value* o) { ctorEnd(*o); }
 FIRE_FN bool frzFieldOk(Value v) {
     switch (v.kind) {
         case K_Class: return !leafAlive(v) || frozenDesc(v) != NULL;
-        case K_Array: case K_Buffer: return false;
+        case K_Array: return !leafAlive(v) || arrIsFrozen(v);
+        case K_Buffer: return false;
         case K_Lambda: return lamOf(v)->ncaps == 0;
         default: return true;
     }

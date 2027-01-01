@@ -305,6 +305,7 @@ static void pfClass(FcPfWriter* w, FcRtClass* rc) {
         FcFieldInfo* f = (FcFieldInfo*)e->value;
         pfStr(w, (const char*)e->key);
         if ((f->requiredArray & 0x3F) == AE_W64 && w->level < FC_LEVEL_WideElements) w->level = FC_LEVEL_WideElements;
+        if ((f->requiredArray & AE_FrozenFlag) && w->level < FC_LEVEL_FrozenArrays) w->level = FC_LEVEL_FrozenArrays;
         pfStr(w, f->requiredUnit); pfU8(w, f->requiredKind); pfStr(w, f->requiredType); pfUInt(w, (uint64_t)(uint16_t)f->requiredArray); pfStr(w, f->requiredArrayType); pfStr(w, f->arrayOfParam);
         pfU8(w, (f->derivedDefined ? 1 : 0) | (f->isStatic ? 2 : 0));
         pfU8(w, f->access);
@@ -353,7 +354,7 @@ static void pfType(FcPfWriter* w, const FcTypeRef* t) {
     pfInt(w, t->typeArgCount);
     if (!t->typeArgs) pfUInt(w, 0);
     else { pfCount(w, t->typeArgs->count + 1); for (i = 0; i < t->typeArgs->count; i++) pfType(w, (const FcTypeRef*)t->typeArgs->items[i]); }
-    pfU8(w, (t->isUnsigned ? 1 : 0) | (t->nonNull ? 2 : 0) | (t->mayUndef ? 4 : 0));
+    pfU8(w, (t->isUnsigned ? 1 : 0) | (t->nonNull ? 2 : 0) | (t->mayUndef ? 4 : 0) | (t->frozen ? 8 : 0));
 }
 static void pfExtern(FcPfWriter* w, const FcExternSig* sig) {
     int i;

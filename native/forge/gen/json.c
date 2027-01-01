@@ -45,7 +45,8 @@ static bool fgAttrNamed(const FcList* attrs, const char* name) { int i; for (i =
 static const char* fgJsonSuffixAt(FgGen* g, const char** s) {
     FcBuf b = {0};
     if (**s == '[') { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcFmt(g->c, "%s[]", e); }
-    if (**s == '!' && (*s)[1] == '[') { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcTArgDefined(g->c, e); }
+    if (**s == '~' && (*s)[1] == '[') { (*s)++; return fcTArgFrozen(g->c, fgJsonSuffixAt(g, s)); }
+    if (**s == '!' && ((*s)[1] == '[' || (*s)[1] == '~')) { const char* e; (*s)++; e = fgJsonSuffixAt(g, s); return fcTArgDefined(g->c, e); }
     fcBufStr(&b, "");
     while (**s && !strchr("<,>", **s)) fcBufChar(&b, *(*s)++);
     if (**s == '<') {
@@ -73,11 +74,14 @@ static const char* fgJsonSubstAt(FgGen* g, const char** s, FcList* args, bool ne
         }
         t = fcBufDone(g->c, &b);
     }
-    while (*p == '[' || (*p == '!' && p[1] == '[')) {
-        bool defined = *p == '!';
+    while (*p == '[' || (*p == '!' && p[1] == '[') || *p == '~') {
+        bool frozen = *p == '~', defined;
+        p += frozen;
+        defined = *p == '!';
         p += defined ? 3 : 2;
         if (!*t || streq0(t, "any")) continue;
         t = fcFmt(g->c, "%s[]", fcTArgBare(g->c, t));
+        if (frozen) t = fcTArgFrozen(g->c, t);
         if (defined) t = fcTArgDefined(g->c, t);
     }
     *s = p;
@@ -224,7 +228,7 @@ static void JsonParts(FgGen* g, const char* type) {
     if (type[0] == '!' || type[0] == '?') { JsonParts(g, type + 1); return; }
     if (end > 2 && type[end - 1] == ']' && type[end - 2] == '[') {
         if (!g->composesArrays) { g->composesArrays = true; g->version++; }
-        JsonParts(g, fcStrN(g->c, type, (size_t)(end - (end > 3 && type[end - 3] == '!' ? 3 : 2))));
+        JsonParts(g, fcStrN(g->c, type, fcArrTextElem(type)));
         return;
     }
     if (!*type || streq0(type, "any") || type[0] == '$') return;

@@ -1725,6 +1725,8 @@ class __CopyTo {
     public bool Deep() { return (this.mode & 1) != 0 }
     public bool Cuts() { return (this.mode & 2) != 0 }
     public any Element(any v, int[wide] at) { return v }
+    // is what Element gives always a new array, also where it equals the one it was made from (`==` of two frozen arrays compares their elements)?
+    public bool Fresh() { return false }
     public string Where(int[wide] at) {
         if (at < 0) { return "The value of a typed copy" }
         return "Element " + at + " of a typed copy"
@@ -1845,6 +1847,7 @@ class __CopyContainer<E> : __CopyTo {
         if (this.elem == undefined) { return e }
         return this.elem.Element(e, at)
     }
+    public bool Makes() { return this.elem != undefined && this.elem.Fresh() }
 }
 
 // `List<E>`: a new list of the converted elements
@@ -1855,10 +1858,11 @@ class __CopyList<E> : __CopyContainer<E> {
         if (!(src is generic List)) { this.NotA(src, at, "a List") }
         var r = new List<E>()
         int n = src.Count
+        bool made = this.Makes()
         for (int i = 0; i < n; i++) {
             any e = src[i]
             any v = this.Convert(e, i)
-            if (v != e) { r.Add(take v) } else { if (this.Deep() && (e is from src)) { r.Add(take e) } else { r.Add(e) } }
+            if (v != e || (made && v != undefined)) { r.Add(take v) } else { if (this.Deep() && (e is from src)) { r.Add(take e) } else { r.Add(e) } }
         }
         return r
     }
@@ -1870,9 +1874,10 @@ class __CopyArray<E> : __CopyContainer<E> {
     public any Make(int[wide] n) { return new E[n] }
     public any Element(any src, int[wide] at) {
         if (src == undefined) { return undefined }
-        if (!(src is generic IEnumerable) || __EnvCall(16, src) || src is of string) { this.NotA(src, at, "an array or a buffer") }
-        int[wide] n = src.length
+        if (!(src is generic IEnumerable) || (__EnvCall(16, src) && !(src is generic List)) || src is of string) { this.NotA(src, at, "an array or a buffer") }
+        int[wide] n = src is generic List ? src.Count : src.length
         any r = this.Make(n)
+        bool made = this.Makes()
         for (int[wide] i = 0; i < n; i++) {
             any e = src[i]
             any v = this.Convert(e, i)
@@ -1881,7 +1886,7 @@ class __CopyArray<E> : __CopyContainer<E> {
             }
             if (v == undefined && this.Buffer()) { v = 0 }
             // (an array is no object: what the deep copy of it holds belongs to it - the new array takes it over)
-            if (v != e) { r[i] = take v } else { if (this.Deep() && __EnvCall(16, e)) { r[i] = take e } else { r[i] = e } }
+            if (v != e || (made && v != undefined)) { r[i] = take v } else { if (this.Deep() && __EnvCall(16, e)) { r[i] = take e } else { r[i] = e } }
         }
         return r
     }
@@ -1904,6 +1909,18 @@ class __CopyArrayOf : __CopyArray<any> {
     }
 }
 
+// `frozen E[]`: the array `make` made, which nobody else knows yet, frozen
+class __CopyFrozen : __CopyTo {
+    any make
+    construct(string shown, int mode, any make) : base(shown, mode) { this.make = take make }
+    public bool Fresh() { return true }
+    public any Element(any src, int[wide] at) {
+        any r = this.make.Element(src, at)
+        __EnvCall(18, r)
+        return r
+    }
+}
+
 // `Dictionary<K, V>`: a new dictionary of the converted keys and values
 class __CopyDict<K, V> : __CopyContainer<K> {
     any value
@@ -1913,13 +1930,15 @@ class __CopyDict<K, V> : __CopyContainer<K> {
         if (!(src is generic Dictionary)) { this.NotA(src, at, "a Dictionary") }
         var r = new Dictionary<K, V>()
         int i = 0
+        bool made = this.Makes()
+        bool madeValue = this.value != undefined && this.value.Fresh()
         foreach (kv in src) {
             any k = kv.Key
             any x = kv.Value
             any ck = this.Convert(k, i)
             any cx = this.value == undefined ? x : this.value.Element(x, i)
-            if (ck == k && this.Deep() && (k is from src)) { ck = take k }
-            if (cx == x && this.Deep() && (x is from src)) { cx = take x }
+            if (ck == k && !made && this.Deep() && (k is from src)) { ck = take k }
+            if (cx == x && !madeValue && this.Deep() && (x is from src)) { cx = take x }
             r.Add(take ck, take cx)
             i++
         }

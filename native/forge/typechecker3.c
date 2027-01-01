@@ -81,7 +81,7 @@ static bool SameParamType(const FcST* a, const FcST* b) {
     if (a == NULL || b == NULL || a->kind != b->kind) return false;
     if (a->kind == STK_Dynamic) return a->typeParam == NULL && b->typeParam == NULL;
     if ((a->kind == STK_Class || a->kind == STK_Enum) && !streq0(a->cls, b->cls)) return false;
-    if (a->kind == STK_Array) return SameParamType(a->element, b->element);
+    if (a->kind == STK_Array) return a->frozen == b->frozen && SameParamType(a->element, b->element);
     if (a->kind == STK_Lambda) {
         int i;
         if (a->paramCount != b->paramCount || a->refs != b->refs) return false;
@@ -102,7 +102,7 @@ static const char* MethodRefTypeKey(FcTC* t, const FcST* s) {
         case STK_Word: return "word";
         case STK_Lambda: return "lambda";
         case STK_Object: return "class";
-        case STK_Array: return TF(t, "%s[]", MethodRefTypeKey(t, s->element));
+        case STK_Array: return TF(t, "%s%s[]", s->frozen ? "frozen " : "", MethodRefTypeKey(t, s->element));
         case STK_Class: case STK_Enum: return s->cls ? s->cls : "";
         default: return "";
     }
@@ -685,7 +685,7 @@ static bool IsOwnershipName(const char* name) { return IsUniversalMember(name) |
 /* the class of the base-type extensions of the kind (`$string`, ...), NULL when the program has none */
 static FcClassDecl* ValueExtension(FcTC* t, const FcST* target) {
     const char* name = target->kind == STK_String ? "string" : target->kind == STK_Char ? "char" : target->kind == STK_Int || target->kind == STK_Enum ? "int"
-        : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Array ? "array" : NULL;
+        : target->kind == STK_Float ? "float" : target->kind == STK_Bool ? "bool" : target->kind == STK_Array && !target->frozen ? "array" : NULL;   /* (a `class extends T[]` may write: none for a frozen array) */
     return name == NULL ? NULL : (FcClassDecl*)fcDictGet(t->classes, fcFmt(TC_, "$%s", name));
 }
 /* a built-in method of the kind: true with the numbers of arguments it takes (`Fill` takes 1 or 3: `*gap` is the one between them it does not take) */
@@ -1051,9 +1051,12 @@ static void CheckFrozenDecl(FcTC* t, FcClassDecl* decl) {
                 ok = chain && chain->count > 0 && ((FcClassDecl*)((FcChainEntry*)chain->items[0])->decl)->isFrozen;
                 break;
             }
+            case STK_Array: ok = type->frozen; break;   /* (its elements: CheckFrozenElement) */
             default: ok = false; break;
         }
-        if (!ok) ReportError(t, TC_FrozenFieldCode, TF(t, "The field '%s' of the frozen class '%s' is a '%s': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas", f->name, decl->name, S_(t, type)), f->h.line);
+        if (!ok && type->kind == STK_Array) ReportError(t, TC_FrozenFieldCode, TF(t, "The field '%s' of the frozen class '%s' is a '%s', whose elements can change: a frozen object holds a frozen array - 'frozen %s %s[]'", f->name, decl->name, S_(t, type),
+            type->element ? S_(t, type->element) : "int", f->name), f->h.line);
+        else if (!ok) ReportError(t, TC_FrozenFieldCode, TF(t, "The field '%s' of the frozen class '%s' is a '%s': a frozen object holds only what does not change - numbers, texts, enums, frozen objects, lambdas, frozen arrays", f->name, decl->name, S_(t, type)), f->h.line);
     }
 }
 static void CheckConstructorAccess(FcTC* t, const char* className, int argc, int line) {
@@ -1169,6 +1172,7 @@ static void CheckCast(FcTC* t, const FcST* operand, const FcST* target, int line
         switch (operand->kind) {
             case STK_Int: case STK_Float: case STK_Bool: case STK_Char: case STK_String: case STK_Lambda: case STK_Enum: case STK_Word: case STK_Object: never = true; break;
             case STK_Array:
+                if (have->element && have->frozen != want->frozen && !stIsDynamic(have->element)) { never = true; break; }
                 while (have->kind == STK_Array && want->kind == STK_Array && have->element && want->element) { have = have->element; want = want->element; }
                 if (stIsDynamic(have) || stIsDynamic(want) || have->typeParam || want->typeParam) break;
                 if (have->kind == STK_Array || want->kind == STK_Array) never = have->kind != want->kind;
@@ -1372,12 +1376,14 @@ static bool UnitOpenInside(const FcST* type, int depth) {
 static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
     FcTypeRef* r;
     const char* name;
-    int ranks = 0;
+    int ranks = 0, plainRanks = 0;
+    bool frozen = false;
     bool inferred = true;   /* (its unit may be one that is not known here) */
     if (type == NULL) return NULL;
     while (type->kind == STK_Array) {
         if (type->element == NULL) return NULL;
         inferred = !type->closedArray && !type->argBits;
+        if (type->frozen) frozen = true; else if (!frozen) plainRanks++;
         type = type->element;
         ranks++;
     }
@@ -1397,6 +1403,7 @@ static FcTypeRef* ContextParamType(FcTC* t, const FcST* type) {
     if (name == NULL) return NULL;
     r = fcTcTypeRef(t, name, FC_NULL_INT);
     r->arrayRank = ranks;
+    if (frozen) { r->frozen = -1; r->plainRanks = plainRanks; }
     if (type->kind == STK_Lambda) {
         FcLambdaSignature* signature = (FcLambdaSignature*)fcAlloc(TC_, sizeof *signature);
         int i;
@@ -2913,6 +2920,7 @@ static bool WhereIsOf(FcTC* t, const FcST* arg, const FcTypeConstraint* tc, FcDi
 }
 static void WhereRefText(FcBuf* b, const FcTypeRef* r) {   /* a type as it is written, with its arrays and units (fcTrString leaves them out) */
     int i;
+    if (r->frozen) fcBufStr(b, "frozen ");
     if (r->nonNull) fcBufStr(b, "defined ");
     if (r->mayUndef) fcBufStr(b, "undefined ");
     if (r->lambdaSignature) { fcTrText(b, r); return; }
@@ -3083,6 +3091,7 @@ static FcTypeRef* WhereCastRef(FcTC* t, const FcTypeRef* type, const char* name,
         r = fcTrCopy(TC_, by);
         r->byRef = type->byRef;
         r->arrayRank += type->arrayRank;
+        if (r->frozen) r->plainRanks += type->arrayRank;
         *used = true;
         return r;
     }
@@ -3321,6 +3330,9 @@ static const FcST* InferCallCore(FcTC* t, FcCallExpr* c) {
             }
         } else if (!staticCall && target->kind == STK_Array) {
             candidates = ArrayExtensionCandidates(t, target, m->name, c->args->count);
+            if (candidates->count > 0 && target->frozen && !((FcCand*)candidates->items[0])->method->ofInterface)   /* (linq and every other extension of an interface an array is only reads) */
+                ReportError(t, TC_FrozenWriteCode, TF(t, "'%s' comes from 'class extends T[]', whose methods may write the array - a '%s' never changes: extend 'IEnumerable<T>' where the method only reads, or call it on a copy that can be written ('copy!%s xs')",
+                    m->name, S_(t, target), S_(t, stThawed(TC_, target))), c->h.line);
             if (candidates->count > 0) virtualCall = false; else candidates = NULL;
             /* (the receiver is the method's `T this[]`: typed like a parameter of that type, see arrayReceivers - an array of arrays by its innermost
              * element, with its rank) */

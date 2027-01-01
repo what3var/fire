@@ -1,0 +1,1 @@
+7000-frozen-stands-in-front-of-an-array.fire(2): error E3224: 'frozen' stands in front of an array type: 'frozen int xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }'

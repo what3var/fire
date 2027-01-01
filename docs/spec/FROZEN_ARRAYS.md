@@ -1,11 +1,12 @@
 # Frozen arrays (`frozen int xs[]`)
 
-**Status: decided on 1 January 2027 (section 9), not built yet.** The word was `record` before; the owner chose `frozen` for classes and arrays. The owner asked for it on 01.01.2027 ([DECISIONS](../DECISIONS.md): "immutables standen ja eigentlich noch als todo auf der
-liste. wenn wir da schon einen ansatz haben, ist das ja ein guter startpunkt"). The start is the [frozen class](../language/08-classes.md#frozen-objects); this page adds the arrays it lacks.
+**Status: built on 1 January 2027** (`frozen int xs[]` in the VM and natively, with type arguments, lambda types and JSON). Not built: section 10. The word was `record` before; the owner chose `frozen` for classes and arrays
+([DECISIONS](../DECISIONS.md), section 9). The start was the [frozen class](../language/08-classes.md#frozen-objects); this page adds the arrays it lacked. How to use them:
+[Arrays and lists](../language/07-arrays-and-lists.md#frozen-arrays).
 
-## 1. Today (tried 01.01.2027, VM)
+## 1. Before (tried 01.01.2027, VM)
 
-| What | Today |
+| What | Before |
 |---|---|
 | A frozen class with a field `int A[]`, `List<int> L`, `IReadOnlyList<int> L` or an object of a class | `TC027`: a frozen object holds only what does not change |
 | `readonly int xs[] = [1, 2]`, then `xs[0] = 9` | works: `readonly` protects the variable, not the elements |
@@ -24,8 +25,8 @@ So reading an array of a derived class is solved already. What is missing is an 
 frozen int primes[] = [2, 3, 5, 7]
 print(primes[1])                        // 3
 print(primes.Length)                    // 4
-foreach (int p in primes) { print(p) }
-primes[0] = 9                           // error: an unchangeable array
+foreach (p in primes) { print(p) }
+primes[0] = 9                           // error TC026: the elements of a 'frozen int[]' never change
 
 frozen Polygon {
     public string Name
@@ -34,8 +35,8 @@ frozen Polygon {
 }
 ```
 
-- The word is the one of a frozen class, with the same meaning in both places. It stays a word only in front of a type: a variable may be called `frozen`. `frozen int xs[]` and `frozen P ps[]` are syntax errors
-  today, so no program changes. (`frozen Pair<int> ps[]` begins like the declaration of a generic frozen class; the parser looks past the `>`: a name follows there, `{` or `:` does not.)
+- The word is the one of a frozen class, with the same meaning in both places. It stays a word only in front of a type: a variable may be called `frozen`. `frozen int xs[]` and `frozen P ps[]` were syntax errors
+  before, so no program changes. (`frozen Pair<int> ps[]` begins like the declaration of a generic frozen class; the parser looks past the `>`: a name follows there, `{` or `:` does not.)
 - It is a type and goes wherever one goes: a variable, a field, a parameter, a return type (`frozen int[] Load()`), a type argument (`Dictionary<frozen int[], string>`), a cast (`x!frozen int[]`), a test
   (`x is of frozen int[]`).
 - `defined`, widths and units stay what they are: `frozen defined int[8] xs[]`, `frozen float:m xs[]`.
@@ -56,7 +57,7 @@ A frozen class may then have a field `frozen int A[]`. `int A[]` stays `TC027`; 
 |---|---|---|
 | A literal | `frozen int xs[] = [1, 2, 3]` - the target decides, as for `float g[] = [1, 2]` | none extra |
 | An array | `frozen int xs[] = copy!frozen int[] a` - the typed copy of SPEC 2.4 | one copy |
-| A list | `copy!frozen int[] list` - new: today a typed copy takes an array or a buffer only (`TC050`) | one copy |
+| A list | `copy!frozen int[] list`; every typed copy to an array takes a list now (`copy!int[] list`) | one copy |
 | Back again | `int b[] = copy!int[] xs` | one copy |
 
 There is no silent conversion in either direction: `frozen int xs[] = a` and `int b[] = xs` are `TC001`, and the message names the copy. An array whose elements are computed is filled as an `int[]` and copied at the end.
@@ -74,8 +75,30 @@ A changed copy has no spelling of its own in the first version: copy to an `int[
 - **Covariance:** a `frozen Circle[]` goes where a `frozen Shape[]` is declared when `Circle` is a frozen class derived from `Shape`, and a `frozen defined int[]` where a `frozen int[]` is. That is safe because nobody can store
   anything. It holds for frozen classes only, since classes are no elements (section 3). Widths and number kinds stay exact (`frozen int[8][]` is no `frozen int[]`): the elements lie packed in memory.
 - **Through `any`:** `any o = xs; o[0] = 9` is the `AccessDeniedException`, as for the field of a frozen object. `o!int[]` is the `ArgumentException`, so the way around the reader in section 1 is closed here.
-- **Extensions:** a `class extends T[]` does not apply, its methods could write; one of `IEnumerable<T>` does.
-- **Natives and `unsafe`:** natives that write into an array (sorting, moving, reading into a buffer) refuse it. A pointer to its data is not given out for writing.
+- **Extensions:** a `class extends T[]` does not apply (`TC026`), its methods could write; one of `IEnumerable<T>` does. Called through `any` it runs, and its first store throws.
+- **Natives:** natives that write into an array refuse it with the `AccessDeniedException`. `&xs[0]` does not exist for any array.
+- **Overloads:** `F(int a[])` and `F(frozen int a[])` are two methods; the type of the argument chooses.
+
+**As a type argument and in a lambda type** (owner, 01.01.2027: "Wichtig ist auch einwandfreie, typisierte übergabe als lambdaparameter oder typargument") a `frozen int[]` is a type of its own, at compile time and at run time:
+
+```fire
+var rows = new List<frozen int[]>()
+rows.Add([1, 2])                                  // a literal becomes one
+var names = new Dictionary<frozen int[], string>()
+names.Add([1, 2], "pair")
+frozen int key[] = [1, 2]
+print(names[key])                                 // pair - found by its content
+int lambda<frozen int[]> first = xs => xs[0]      // xs is a frozen int[]
+print(first(rows[0]))                             // 1
+any o = rows
+print(o is of List<int[]>)                        // False
+```
+
+- `List<frozen int[]>` and `List<int[]>` do not fit each other (type arguments are invariant); both are an `IReadOnlyList<IReadOnlyList<int>>`. `copy!List<int[]> rows` and `copy!List<frozen int[]> plain` convert, with new rows.
+- Adding an `int[]` that someone holds to a `List<frozen int[]>` is `TC002`, through `any` the `ArgumentException`.
+- `T` = `frozen int[]` makes `T[]` a writable array of frozen rows: a slot takes another row, no row takes another number. Messages write it `(frozen int[])[]`; in a declaration it is reached only through `T`.
+- A lambda with a parameter `frozen int xs[]` is an `int lambda<frozen int[]>` and not an `int lambda<int[]>`, and the other way round; one with a parameter `IReadOnlyList<int>` goes into both.
+- `List<frozen defined int[]>`, `List<frozen int[][]>` and `List<frozen Pair<T>[]>` in a generic class work the same way.
 
 ## 6. Equality, copies, owners, threads
 
@@ -85,17 +108,14 @@ A changed copy has no spelling of its own in the first version: copy to an `int[
   `DestroyedException`. Values without an owner, like strings, would be more comfortable, but they would have to come for frozen objects at the same time. That is a topic of its own.
 - **Threads:** `fire taking xs` copies as today. Nobody can write, so sharing would be free of races, but the array could still be destroyed by its owner while the thread reads. This gain too depends on the owners.
 
-## 7. How it would be built
+## 7. How it is built
 
-- **Run time:** one flag on the array (`ArrTyped`) and one on the buffer. A store into a declared `int a[]` needs **no new check**: a `frozen int[]` never gets into such a declaration, and the check of the element type at its
-  border sees the flag. Only stores that do not know the array type (`any`, an array without an element type) look at it, where they look at the element type already.
-- **Type checker:** "unchangeable" becomes a part of the array type; the relation of [TYPING](TYPING.md) gets the rules of section 5; `TC027` allows the new type; one new error for a store into an element.
-- **VM:** the flag in the element type of the bytecode, with a new feature level. VM and native behave the same.
-- **Around it:** parser, formatter, completion and hover, the grammar for highlighting, JSON (reads and writes such a field like an array), documentation.
-- **Later, on its own:** an unchangeable array made of constants could stay in flash on an ESP32 instead of being built in RAM: nothing ever writes to it, and `ArrTyped` already tells data it has to free from data it does not.
-
-Order: (1) parser and type checker, (2) VM and native with literals and `copy!`, (3) fields of frozen classes, equality and hash, (4) buffers (`frozen byte data[]`), lists as the source of a copy, JSON, (5) tools and documentation,
-(6) flash, after a measurement.
+- **Run time:** one flag on the element type of the array (`TU_FROZEN` of `ArrTyped`), set once on an array nobody else knows yet. A store into a declared `int a[]` has **no new check**: a `frozen int[]` never gets into such
+  a declaration. Only stores that do not know the array type (`any`, an array without an element type) look at the flag, where they look at the element type already.
+- **Type checker:** `frozen` is part of the array type; `TC026` a store into an element, `TC027` an element that may change, `TC001`/`TC002` the missing copy. Parser: `E3221` to `E3226`.
+- **Bytecode:** the bit `0x80` of the element code and the mark `~` in the text of a type argument (`int~[]`), feature level 26 ([BYTECODE](BYTECODE.md)).
+- **`frozen` and `defined`:** a frozen array none of whose elements is `undefined` passes as a `frozen defined` one at run time: no later store can change that.
+- **JSON** writes a frozen array like an array and freezes what it reads, as a field and as a type argument.
 
 ## 8. Lists and dictionaries
 
@@ -110,3 +130,10 @@ An unchangeable `Dictionary` would be new (a fixed table of names, compared by c
 2. **`readonly int xs[]`** stays as it is and protects the variable only.
 3. **Objects of ordinary classes** are no elements (section 3).
 4. **Lists** get no type of their own (section 8).
+
+## 10. Not built
+
+- **Buffers:** `frozen byte data[]` and `frozen word data[]` are `TC027`. A buffer is raw memory that natives write into.
+- **`frozen T xs[]`** with a type parameter as the element is `TC027`: `T` may be a class whose objects change. `T` itself may be a `frozen int[]`.
+- **A changed copy** in one step and **freezing in place** (section 4).
+- **Constants in flash** on an ESP32: an array made of constants could stay there instead of being built in RAM, since nothing ever writes to it. To be measured first.

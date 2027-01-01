@@ -137,7 +137,7 @@ static void ftScan(FcCtx* c, FtText* t) {
 /* the words that are a name elsewhere and that an expression may follow: whether one is meant decides the blank the author wrote */
 static bool ftContextWord(const FtPiece* p) {
     static const char* const words[] = { "of", "on", "is", "from", "under", "where", "trust", "await", "select", "when", "using", "delete", "inline", "not",
-        "by", "orderby", "let", "join", "equals", "into", "group", "yield", "warn", "assert", "to", "out", "ref", "defined", "generic", "coerce", "get", "set",
+        "by", "orderby", "let", "join", "equals", "into", "group", "yield", "warn", "assert", "to", "out", "ref", "defined", "frozen", "generic", "coerce", "get", "set",
         "try", "sizeof", "typeof", "nameof", "spawn", "send", "ask", "every", "after", "until", "as", "changed", "changing", NULL };
     int i;
     if (!p || p->kind != FT_TOKEN || p->type != TT_Identifier) return false;

@@ -705,6 +705,19 @@ static const char* ParamArrayText(FcComp* cm, const FcTypeRef* type, FcRtClass* 
 static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass* owner, const char** text) {
     *text = NULL;
     if (rank <= 0 || rank >= 256 || !type || type->pointerDepth != 0 || type->arrayRank != 0 || fcTrIsInferred(type) || fcTrArrayWidthCode(CC_, type, rank) != 0) return 0;
+    if (type->frozen && type->plainRanks > 0 && type->plainRanks < rank) {   /* (an array of frozen arrays, `T[]` with a `T` = `frozen int[]`: the key of the element arrays, each with the mark) */
+        FcTypeRef* inner = fcTrCopy(CC_, type);
+        const char* of = NULL;
+        int code, k;
+        inner->plainRanks = 0;
+        if ((code = ClassArrayCode(cm, inner, 1, owner, &of)) == 0) { code = fcTrArrayWidthCode(CC_, inner, 1); of = fcArrayUnitDemandOf(CC_, inner); }
+        if (code == 0 || (of != NULL && strchr(of, '$'))) return 0;
+        of = fcFmt(CC_, "[%d]%s", code & 0xBF, of ? of : "");
+        for (k = rank - type->plainRanks; k > 1; k--) of = fcFmt(CC_, "[%d]%s", AE_Class | AE_FrozenFlag, of);
+        *text = of;
+        fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
+        return 0x10000 | (type->plainRanks << 8) | AE_Class;
+    }
     if (rank > 1 && TypeNamesParam(cm, type, owner)) {
         /* (`T a[][]`, `List<T> l[][]`: an array of the type argument `T[]` - the head FC_ArraysOfParam and that type argument, vmArrTextResolved) */
         FcTypeRef* inner = fcTrCopy(CC_, type);
@@ -713,10 +726,10 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
         inner->nonNull = inner->mayUndef = false;
         inner->arrayRank = rank - 1;
         t = MapTypeRef(cm, TypeArgText(cm, inner, owner, NULL, 0));
-        if (t[0] != '[') return 0;
+        if (t[0] != '[' && t[0] != '~') return 0;
         fcListAdd(CC_, args, (void*)t);
         *text = fcDtWithTypeArgs(CC_, fcDtOfName(CC_, FC_ArraysOfParam), args);
-        return 0x10000 | (1 << 8) | AE_Class;
+        return 0x10000 | (1 << 8) | AE_Class | (type->frozen ? AE_FrozenFlag : 0);
     }
     if (type->lambdaSignature) {
         const FcLambdaSignature* sig = type->lambdaSignature;
@@ -767,7 +780,7 @@ static int ClassArrayCode(FcComp* cm, const FcTypeRef* type, int rank, FcRtClass
     if (*text == NULL && rank == 1 && streq0(type->baseName, "any") && type->unit == NULL && type->lambdaSignature == NULL && (type->typeArgs == NULL || type->typeArgs->count == 0))
         return 0x10000 | (rank << 8) | AE_Untyped;
     if (*text == NULL) return 0;
-    return 0x10000 | (rank << 8) | AE_Class | (type->nonNull ? AE_DefinedFlag : 0);
+    return 0x10000 | (rank << 8) | AE_Class | (type->nonNull ? AE_DefinedFlag : 0) | (type->frozen ? AE_FrozenFlag : 0);
 }
 
 typedef struct FcResolveCtx { FcComp* cm; const FcTypeRef* type; FcRtClass* owner; } FcResolveCtx;
@@ -839,7 +852,7 @@ static const char* TypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* owner
     const char* text = BareTypeArgText(cm, tr, owner, target, index);
     bool undef = tr->mayUndef && text[0] == '$';
     if (!text[0] || (!tr->nonNull && !undef)) return text;
-    if (tr->arrayRank > 0 && text[0] != '[') return DefinedArrayText(cm, text);
+    if (tr->arrayRank > 0 && text[0] != '[' && text[0] != '~') return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
     return fcFmt(CC_, "%c%s", undef ? '?' : '!', text);
 }
@@ -859,6 +872,7 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         int i, code;
         elem->arrayRank = 0;
         elem->nonNull = elem->mayUndef = false;
+        elem->frozen = elem->plainRanks = 0;
         code = elem->lambdaSignature == NULL ? fcArrayElemOf(CC_, elem) : 0;
         if (elem->unit != NULL && code != AE_U8 && code != AE_Word) {   /* ("float:m[]": the unit as the arrays carry it, the demand of a TypeArray) */
             const char* demand = fcArrayUnitDemandOf(CC_, elem);
@@ -874,13 +888,15 @@ static const char* BareTypeArgText(FcComp* cm, const FcTypeRef* tr, FcRtClass* o
         }
         if (!e[0] || !strcmp(e, "any")) return "";
         if (strchr(e, '$')) {   /* (`T[]`, `List<T>[]`: "[" before the type of the elements, one per rank - the array type is made where `T` is known, feature level 12) */
-            for (i = 0; i < tr->arrayRank; i++) fcBufChar(&b, '[');
+            for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, tr->frozen && i >= tr->plainRanks ? "~[" : "[");
+            if (tr->frozen) fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
             fcBufStr(&b, e);
             fcChunkUseFeature(CH_, FC_LEVEL_ParamArrays);
             return fcBufDone(CC_, &b);
         }
         fcBufStr(&b, e);
-        for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, "[]");
+        for (i = 0; i < tr->arrayRank; i++) fcBufStr(&b, tr->frozen && i < tr->arrayRank - tr->plainRanks ? "~[]" : "[]");
+        if (tr->frozen) fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
         fcChunkUseFeature(CH_, FC_LEVEL_FullTypeOverloads);   /* (an older VM does not know an array type as a type argument) */
         return fcBufDone(CC_, &b);
     }
@@ -946,7 +962,7 @@ static const char* fcCastTypeText(FcComp* cm, const FcTypeRef* tr) {
 }
 static const char* MapTypeRef(FcComp* cm, const char* text) {
     int i;
-    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?' || text[0] == '[')) {
+    if (cm->lambdaTypeRefs != NULL && text[0] != '$' && strchr(text, '$') && (strchr(text, '<') || text[0] == '!' || text[0] == '?' || text[0] == '[' || text[0] == '~')) {
         /* (a nested text, `List<$0@Box>`: each type parameter in it as the lambda knows it) */
         FcBuf b = {0};
         const char* s = text;
@@ -991,6 +1007,7 @@ static const char* MapTypeRefs(FcComp* cm, FcList* texts) {
         fcBufStr(&b, MapTypeRef(cm, text));
         if (strstr(text, "$=")) fcChunkUseFeature(CH_, FC_LEVEL_ValueUnits);
         if (strchr(text, '!')) fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
+        if (strchr(text, '~')) fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
         if (TArgTextHasWidth(text)) fcChunkUseFeature(CH_, strstr(text, "int[64]") != NULL ? FC_LEVEL_WideElements : FC_LEVEL_TypeArgWidths);
     }
     return fcBufDone(CC_, &b);
@@ -1361,6 +1378,14 @@ static const char* JsonTypeText(FcComp* cm, const FcTypeRef* type, int extraArra
 /* (a type argument, a field `T v`: `defined int` is "!int", `undefined T` "?$0" - as TypeArgText writes them) */
 static const char* JsonTypeArgText(FcComp* cm, const FcTypeRef* type, FcClassDecl* owner) {
     const char* text = JsonTypeText(cm, type, 0, owner);
+    if (type->frozen && type->arrayRank > 0 && text[0]) {   /* (each frozen rank has its mark: "int~[]") */
+        FcBuf b = {0};
+        int i;
+        fcBufPut(&b, text, strlen(text) - 2 * (size_t)type->arrayRank);
+        for (i = 0; i < type->arrayRank; i++) fcBufStr(&b, i < type->arrayRank - type->plainRanks ? "~[]" : "[]");
+        fcChunkUseFeature(CH_, FC_LEVEL_FrozenArrays);
+        text = fcBufDone(CC_, &b);
+    }
     if (!text[0] || (!type->nonNull && !(type->mayUndef && text[0] == '$'))) return text;
     if (type->arrayRank > 0) return DefinedArrayText(cm, text);
     fcChunkUseFeature(CH_, FC_LEVEL_DefinedTypeArgs);
@@ -2463,6 +2488,7 @@ static void EmitWidthIfNeeded(FcComp* target, int widthCode, const char* unit) {
         int rank = (widthCode >> 8) & 0xFF, mode = (widthCode >> 20) & 0x7;
         E_op(target, OP_TypeArray);
         if ((widthCode & 0x3F) == AE_W64) fcChunkUseFeature(target->chunk, FC_LEVEL_WideElements);
+        if (widthCode & AE_FrozenFlag) fcChunkUseFeature(target->chunk, FC_LEVEL_FrozenArrays);
         if (rank > 1 || (widthCode & 0x3F) == AE_Untyped) fcChunkUseFeature(target->chunk, FC_LEVEL_FullTypeOverloads);   /* (an array of arrays carries the type of its elements) */
         /* (a defined array and a plain declaration: a copy, nothing in place - an older VM would convert the array of the caller; the mode of the
          * site in the bits above the rank: TA_Param, TA_Keep, TA_Literal - docs/spec/DEFINED_LITERALS.md, BYTECODE.md level 5) */

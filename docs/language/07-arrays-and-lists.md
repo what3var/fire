@@ -126,6 +126,27 @@ try { sure[0] = nothing } catch (ArgumentException e) { print(e.Message) }   // 
 - The array stays defined through every reference: an `int b[] = sure` may not store `undefined` either. The variable or field itself may still be
   `undefined` (no array yet). `byte`/`word` declarations are buffers - never undefined anyway.
 
+<a id="frozen-arrays"></a>**Frozen arrays.** `frozen int a[]` is an array whose elements never change after it is made, and that is compared by its content:
+
+```fire error TC026
+frozen int primes[] = [2, 3, 5]
+primes[0] = 9                            // TC026: its elements never change
+int raw[] = [4, 5]
+raw[0] = 2
+frozen int fixed[] = copy!frozen int[] raw   // from an array or a List: a copy
+int back[] = copy!int[] primes           // and back: a copy that can be written
+back[0] = 1
+frozen int same[] = [2, 3, 5]
+print(primes == same)                    // True - so it can be the key of a Dictionary
+print(primes[0])                         // 2
+```
+
+- Its elements are what does not change either: numbers, texts, chars, bools, enums, [frozen objects](08-classes.md#frozen-objects), lambdas without captures and frozen arrays (in `frozen int grid[][]` the rows are frozen too). `frozen Dog ds[]` of an ordinary class, a `byte` or a `word` array is TC027.
+- An `int[]` does not go where a `frozen int[]` is declared, nor the other way: write the copy. A method that only reads takes an `IReadOnlyList<int>` or an `IEnumerable<int>` and gets both.
+- A `frozen Circle[]` goes where a `frozen Shape[]` is declared when `Circle` is a frozen class derived from `Shape`: nobody can store a wrong element.
+- It is a type like every other: a field (also of a frozen class), a parameter, a result (`frozen int[] Load()`), a [type argument](09-interfaces-and-generics.md) (`List<frozen int[]>`), a parameter of a lambda type (`int lambda<frozen int[]>`), a test (`x is of frozen int[]`) and a cast. Through `any` a store is the AccessDeniedException.
+- `frozen` is about the array, `readonly` about the variable: `readonly frozen int a[] = [1, 2]` is a full constant. It has no fixed length: `frozen int a[5]` is an error.
+
 **Arrays of classes, strings, enums and lambdas.** `Dog pets[]`, `IShape shapes[]`, `string names[]`, `Color cs[]` (a variable, a field, a parameter, a
 global) type the array the same way: an element takes a value of that type - an object of the class or of a class derived from it, of a class that
 implements the interface, a string, a value of the enum - or `undefined`; anything else is an `ArgumentException`, through any reference. An array

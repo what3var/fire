@@ -38,6 +38,8 @@ typedef struct FcTypeRef {
     bool ofParam; int paramRank;  /* stands for a type parameter (`T`, `T[]`: with that many ranks) in a class that got the code from `class extends IFoo<T>` (fcTpRenameRef) */
     bool mayUndef;  /* `undefined T x`: a value that may be undefined, said explicitly - for a type parameter it takes the `defined` of the type argument away (SPEC 8.10b) */
     bool anyArgs;   /* `generic List`: an object of the generic class with whatever type arguments (DECISIONS Nachtrag 21.12.2026 (7)) - no typeArgs */
+    int frozen;     /* `frozen int xs[]`: the array never changes (docs/spec/FROZEN_ARRAYS.md) - the line of the word, 0: an ordinary array */
+    int plainRanks; /* ... an array of frozen arrays, `T[]` with a `T` = `frozen int[]`: that many outer ranks are ordinary ones (no written type has any) */
     bool byRef;     /* a parameter type of a lambda type written with `ref` (`lambda<ref int>`); its name in paramTypeNames says it too: "ref int" */
 } FcTypeRef;
 

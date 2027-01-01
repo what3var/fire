@@ -163,6 +163,11 @@ static const char* OverloadScoreExpr(FgGen* g, const char* v, const char* descri
             const char* elem;
             while (n >= 2 && type[n - 1] == ']' && type[n - 2] == '[') { n -= 2; rank++; }
             elem = fcStrN(g->c, type, n);
+            if (fcStartsWith(elem, "frozen ") && strchr(elem, ':') && !strchr(elem, '<')) {
+                const char* colon = strchr(elem, ':');
+                return fcFmt(g->c, "(%s.kind == K_Undefined ? %d : ovArrayScoreU(%s, %s, %s, %d, NULL, %s))", v, FGOV_UndefinedScore, v, CString(g, fcStrN(g->c, elem, (size_t)(colon - elem))),
+                    CString(g, rank > 1 ? fcStrN(g->c, type, strlen(type) - 2) : fcStrN(g->c, elem, (size_t)(colon - elem))), rank, UnitC(g, UnitId(g, DemandUnit(g, colon + 1))));
+            }
             if ((fcStartsWith(elem, "int") || fcStartsWith(elem, "float")) && strchr(elem, ':') && !strchr(elem, '<')) {   /* (an array of numbers with a unit: the unit apart, as the VM's vmOvArray) */
                 const char* colon = strchr(elem, ':');
                 const char* kind = fcStrN(g->c, elem, (size_t)(colon - elem));

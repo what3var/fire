@@ -27,7 +27,7 @@ typedef struct FdxMember {
     const char* name;
     FdxMemberKind kind;
     FdxAccess access;
-    bool isStatic, isOverride, isDefined, isArray;
+    bool isStatic, isOverride, isDefined, isFrozen, isArray;
     const char* type;        /* as written (`UI.Brush`, `List<UI.TreeNode>`, `lambda`), NULL: none; the result type of a method */
     const char* unit;        /* the unit of an int or a float as written (`mm`, `m/s`, `any m`, `any`), NULL: none is said */
     FdxLambda* lambda;       /* NULL unless the member is lambda-typed */
@@ -105,6 +105,7 @@ typedef struct FdxScan {
     FcList* nsNames;         /* const char*: the open namespaces (full names) */
     FcList* nsEnds;          /* intptr_t: the token of the closing brace */
     const char* typeUnit;    /* the unit of the type fdxReadType read last (`float:m/s Speed`), NULL: none */
+    bool typeFrozen;         /* `frozen` stood in front of the type fdxReadType read last */
 } FdxScan;
 
 #define FDXT(s, i) (&(s)->tok[i])
@@ -271,6 +272,8 @@ static int fdxReadType(FdxScan* s, int i, int end, int* tFrom, int* tTo, bool* i
     *isDefined = false;
     *isArray = false;
     s->typeUnit = NULL;
+    s->typeFrozen = j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "frozen") && (fdxTypeKeyword(FDXTY(s, j + 1)) || FDXTY(s, j + 1) == TT_Identifier) && !FDXT(s, j + 1)->newlineBefore;
+    if (s->typeFrozen) j++;   /* (`frozen int Xs[]`; `frozen Dog {` has no name behind it: -1) */
     if (j + 1 < end && FDXTY(s, j) == TT_Identifier && !strcmp(FDXT(s, j)->lexeme, "defined") && (fdxTypeKeyword(FDXTY(s, j + 1)) || FDXTY(s, j + 1) == TT_Identifier) && !FDXT(s, j + 1)->newlineBefore) {
         *isDefined = true;
         j++;
@@ -459,6 +462,7 @@ static FdxMember* fdxMemberNew(FdxScan* s, FdxClass* k, const char* name, FdxMem
 
 static void fdxSetType(FdxScan* s, FdxMember* m, int tFrom, int tTo, bool isDefined, bool isArray) {
     m->isDefined = isDefined;
+    m->isFrozen = s->typeFrozen && isArray;
     m->isArray = isArray;
     m->lambda = fdxLambdaOf(s, tFrom, tTo);
     m->type = m->lambda ? "lambda" : fdxTypeText(s, tFrom, tTo);
@@ -520,7 +524,7 @@ static int fdxMember(FdxScan* s, int i, int bodyEnd, FdxClass* k, bool isStatic,
         while (after + 1 < bodyEnd && FDXTY(s, after) == TT_Comma && FDXTY(s, after + 1) == TT_Identifier) {
             int more = after + 1;
             FdxMember* n = fdxMemberNew(s, k, FDXT(s, more)->lexeme, FDX_FIELD, FDXT(s, more)->line, access, isStatic, attrs);
-            n->type = m->type; n->lambda = m->lambda; n->isDefined = m->isDefined; n->isArray = m->isArray; n->unit = m->unit;
+            n->type = m->type; n->lambda = m->lambda; n->isDefined = m->isDefined; n->isFrozen = m->isFrozen; n->isArray = m->isArray; n->unit = m->unit;
             after = more + 1;
             while (after < bodyEnd && FDXTY(s, after) == TT_LBracket && !FDXT(s, after)->newlineBefore) { int close = fdxMatchForward(s, after, TT_LBracket, TT_RBracket); after = close < 0 ? after + 1 : close + 1; }
             if (after < bodyEnd && FDXTY(s, after) == TT_Assign) after = fdxExpressionEnd(s, after + 1, bodyEnd);
@@ -1084,7 +1088,7 @@ static uint64_t fdxDeclarations(const FdxFile* f) {
             const FdxMember* m = (const FdxMember*)x->members->items[k];
             if (m->name && strcmp(m->name, "StyleKey") == 0) return f->hash;
             h = fdxMixText(fdxMixText(fdxMixText(h, m->name), m->type), m->unit);
-            h = fdxMix(h, (uint64_t)((int)m->kind * 256 + (int)m->access * 16 + (m->isStatic ? 1 : 0) + (m->isOverride ? 2 : 0) + (m->isDefined ? 4 : 0) + (m->isArray ? 8 : 0)));
+            h = fdxMix(h, (uint64_t)((int)m->kind * 256 + (int)m->access * 16 + (m->isStatic ? 1 : 0) + (m->isOverride ? 2 : 0) + (m->isDefined ? 4 : 0) + (m->isArray ? 8 : 0) + (m->isFrozen ? 256 * 256 : 0)));
             if (m->lambda) h = fdxMixTexts(fdxMixText(fdxMixText(h, m->lambda->ret), m->lambda->flavour), m->lambda->args);
             for (q = 0; m->params && q < m->params->count; q++) {
                 const FdxParam* p = (const FdxParam*)m->params->items[q];
@@ -1310,7 +1314,7 @@ static void fdxDump(FdxIndex* x, FcBuf* b, bool lines) {
                 if (m->lambda->ret) fcBufFmt(b, " -> %s", fdxQualified(x, k, m->lambda->ret));
                 if (m->lambda->flavour) fcBufFmt(b, " [%s]", m->lambda->flavour);
                 if (!m->lambda->args) fcBufStr(b, " [no <>]");
-            } else if (m->type) fcBufFmt(b, " : %s%s%s", m->isDefined ? "defined " : "", fdxQualified(x, k, m->type), m->isArray ? "[]" : "");
+            } else if (m->type) fcBufFmt(b, " : %s%s%s%s", m->isFrozen ? "frozen " : "", m->isDefined ? "defined " : "", fdxQualified(x, k, m->type), m->isArray ? "[]" : "");
             if (m->unit) fcBufFmt(b, " : %s", m->unit);
             if (lines) fcBufFmt(b, "  :%d", m->line);
             fcBufChar(b, '\n');

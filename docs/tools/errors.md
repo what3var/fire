@@ -294,6 +294,12 @@ A warning that is meant is switched off by its code, for a file or a project: [S
 | `E3218` | 'catch …(...) { ... }' stands at the top level of a file, not inside a block, a class or a namespace (`catch threads`, `catch terminate`) |
 | `E3219` | A declaration cannot stand behind 'catch': write 'var x = catch F()' |
 | `E3220` | 'record' is called 'frozen': write 'frozen … { ... }' (the word for an unchangeable class until 1.1.2027) |
+| `E3221` | 'frozen' comes first: 'frozen defined int xs[]' - a frozen array whose elements are never undefined (`defined frozen int xs[]`) |
+| `E3222` | 'frozen' stands once in front of an array type (`frozen frozen int xs[]`) |
+| `E3223` | 'frozen' stands in front of an array type - '…*' is a pointer (`frozen int* p`) |
+| `E3224` | 'frozen' stands in front of an array type: 'frozen … xs[] = [...]' - a variable that is set once is 'readonly', a class whose objects never change is 'frozen Name { ... }' (`frozen int x = 1`) |
+| `E3225` | A frozen array gets its elements when it is made, not its length: 'frozen … …[] = [...]', or fill an array without 'frozen' and copy it ('copy!frozen …[] x') (`frozen int xs[5]`) |
+| `E3226` | A frozen array has an element type: 'any' elements could be anything, also what changes ('frozen int xs[]', 'frozen string names[]') (`frozen any xs[]`) |
 
 ### E4xxx - Resolver: names, types, declarations
 

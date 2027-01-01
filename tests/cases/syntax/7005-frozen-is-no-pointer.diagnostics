@@ -1,0 +1,1 @@
+7005-frozen-is-no-pointer.fire(2): error E3223: 'frozen' stands in front of an array type - 'int*' is a pointer

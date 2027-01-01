@@ -356,6 +356,7 @@ static const char* fcTypeRefSigName(FcCtx* c, const FcTypeRef* t) {
     int k;
     if (!t->lambdaSignature && !(t->bitWidth == 8 && t->isUnsigned) && t->bitWidth != FC_NULL_INT) name = fcFmt(c, "%s[%d]", name, t->bitWidth);
     for (k = 0; k < t->arrayRank; k++) name = fcFmt(c, "%s[]", name);
+    if (t->frozen && t->arrayRank > 0 && t->plainRanks == 0) name = fcFmt(c, "frozen %s", name);
     return t->byRef ? fcFmt(c, "ref %s", name) : name;
 }
 static int fcTpIndex(const FcTpRename* k, const char* name) {
@@ -393,6 +394,7 @@ static void fcTpRenameRef(FcTpRename* k, FcTypeRef* t, bool nested) {
         FcTypeRef* by = fcTypeRefClone(k->c, (const FcTypeRef*)k->types->items[i]);
         if (t->arrayRank > 0 && !(t->nonNull && by->arrayRank == 0)) by->nonNull = false;   /* (`T[]` of a `defined int` is a plain array, of a `defined int[]` one of plain arrays) */
         by->arrayRank += t->arrayRank;
+        if (by->frozen) by->plainRanks += t->arrayRank;
         by->ofParam = true;
         by->paramRank = t->arrayRank;
         by->pointerDepth += t->pointerDepth;
@@ -1429,6 +1431,7 @@ static const char* PtcResolvedName(FcResolver* r, const FcTypeRef* t) {
 }
 static void PtcArgText(FcResolver* r, FcBuf* b, const FcTypeRef* t) {
     int i;
+    if (t->frozen) fcBufStr(b, "frozen ");
     if (t->nonNull) fcBufStr(b, "defined ");
     fcBufStr(b, fcIsValueTypeName(t->baseName) ? t->baseName : PtcResolvedName(r, t));
     if (t->unit) { fcBufChar(b, ':'); fcBufStr(b, t->unit); }
@@ -1441,6 +1444,7 @@ static void PtcArgText(FcResolver* r, FcBuf* b, const FcTypeRef* t) {
 }
 static void PtcPlain(FcBuf* b, const FcTypeRef* t) {
     int i;
+    if (t->frozen) fcBufStr(b, "frozen ");
     if (t->nonNull) fcBufStr(b, "defined ");
     if (t->lambdaSignature) fcTrText(b, t); else fcBufStr(b, t->baseName);
     if (t->typeArgs && t->typeArgs->count > 0) {
