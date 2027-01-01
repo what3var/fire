@@ -269,9 +269,12 @@ static void vmHostWinDetach(int32_t framebuffer, void* ctx) {
     if (fn) fn(framebuffer, ctx);
 }
 
+static bool vmGroupFree(void);   /* (vm_group.c) */
+static bool vmGroupLive(void);
+static void vmGroupCall(Value lam, int argc, const Value* args);
 /* A lambda of a library, on the VM's thread: 0 it ran; 2 it threw during a native the program waits for (kept: thrown at that native); 1 it did not run or
- * threw where nobody waits (reported). */
-static int32_t vmPkgRunLambda(int64_t handle, const fire_val* args, int32_t argc) {
+ * threw where nobody waits (reported). `group`: the handler of an event - when it waits, this returns and it goes on later (vm_group.c). */
+static int32_t vmPkgRunLambda(int64_t handle, const fire_val* args, int32_t argc, bool group) {
     OwnList list;
     Value values[16], lam;
     int32_t i, n = argc < 16 ? argc : 16;
@@ -284,9 +287,11 @@ static int32_t vmPkgRunLambda(int64_t handle, const fire_val* args, int32_t argc
     if (g_vmPkgDepth > g_vmPkgBarrier && g_vmPkgNat) {
         /* (during the native the program waits for: its frame below the lambda's - `at __GRPHWinTick (native)`) */
         vmTraceNatPush(g_vmPkgNat);
-        fire_cbCall(lam, n, values, &list);
+        if (group) vmGroupCall(lam, n, values);
+        else fire_cbCall(lam, n, values, &list);
         vmTraceNatPop();
-    } else fire_cbCall(lam, n, values, &list);
+    } else if (group) vmGroupCall(lam, n, values);
+    else fire_cbCall(lam, n, values, &list);
     leave(&list);
     if (g_unwind.active && g_unwind.kind == UW_DEFER) {
         if (g_vmPkgDepth > g_vmPkgBarrier) {
@@ -303,7 +308,7 @@ static int32_t vmPkgRunLambda(int64_t handle, const fire_val* args, int32_t argc
 static int32_t vmHostCallLambda(int64_t handle, const fire_val* args, int32_t argc) {
     VmPkgPosted* p;
     int32_t i;
-    if (vmPkgOnVmThread()) return vmPkgRunLambda(handle, args, argc);
+    if (vmPkgOnVmThread()) return vmPkgRunLambda(handle, args, argc, false);
     /* another thread: the arguments are copied (strings, arrays and buffers deep), the VM runs it at its next safe point */
     p = (VmPkgPosted*)fire_calloc(1, sizeof(VmPkgPosted));
     if (!p) return 1;
@@ -326,10 +331,63 @@ static int32_t vmHostCallLambda(int64_t handle, const fire_val* args, int32_t ar
 }
 /* (from any thread: like a native build's hostRequest - the flag of the queue, ATTN_SECT, which a loop's jump back looks at, and a wait wakes up) */
 static void vmHostRequestService(void) { fire_atomic_store(&g_vmPkgService, 1); hostRequest(); }
+/* A native of the main program that runs beside the other strands (vmPkgAway) asks for something that runs fire code or waits: the main program is back for it -
+ * with the GIL - and goes again after it. */
+static bool g_vmPkgMainAway = false;
+static void vmAwayBegin(void);
+static void vmAwayEnd(void);
+static bool vmPkgBack(void) {
+    if (!g_vmPkgMainAway) return false;
+    g_vmPkgMainAway = false;
+    gilAcquire();
+    vmAwayEnd();
+    return true;
+}
+static void vmPkgGo(bool away) {
+    if (!away) return;
+    vmAwayBegin();
+    g_vmPkgMainAway = true;
+    gilRelease();
+}
+#ifdef FIRE_VM_GROUP
+static int32_t vmHostGroupCall(int64_t handle, const fire_val* args, int32_t argc) {
+    bool away;
+    int32_t r;
+    if (!vmPkgOnVmThread() || !vmGroupFree()) return -1;
+    away = vmPkgBack();
+    r = vmPkgRunLambda(handle, args, argc, true);
+    vmPkgGo(away);
+    return r;
+}
+static void vmHostGroupRun(void) {
+    int64_t next;
+    bool away;
+    if (!vmPkgOnVmThread() || g_isThread || !vmGroupLive()) return;
+    away = vmPkgBack();
+    (void)fire_vmGroupRun(&next);
+    vmPkgGo(away);
+}
+#endif
 static void vmHostHold(int32_t delta) { fire_atomic_add(&g_vmPkgHolds, (uint32_t)delta); }
 
 static fire_host g_vmHost;
 static void vmDevHostInstall(fire_host* host);   /* (vm_devhost.c: FIRE_DEVICE_HOST, the devices of spark) */
+/* (a wait inside a native of the main program - the frames of a window: like any wait of it, fire_rt.h blockUntil) */
+typedef struct VmPkgWait { int32_t (*pred)(void*); void* ctx; } VmPkgWait;
+static bool vmPkgWaited(void* p) { VmPkgWait* w = (VmPkgWait*)p; return w->pred && w->pred(w->ctx); }
+static int32_t vmHostWait(int32_t (*pred)(void*), void* ctx, int64_t ms) {
+    VmPkgWait w;
+    if (!vmPkgOnVmThread() || g_isThread) return 0;
+    if (ms <= 0) return 1;
+    if (!pred && !fire_atomic_load(&g_threadsLive) && !vmGroupLive()) return 0;   /* (nobody else: the native's own clock is finer) */
+    w.pred = pred; w.ctx = ctx;
+    {
+        bool away = vmPkgBack();
+        (void)blockUntil(vmPkgWaited, &w, true, steadyMs() + ms);
+        vmPkgGo(away);
+    }
+    return 1;
+}
 static const fire_host* vmPkgHost(void) {
     if (!g_vmHost.size) {
         g_vmHost.size = (int32_t)sizeof(fire_host);
@@ -343,6 +401,11 @@ static const fire_host* vmPkgHost(void) {
         g_vmHost.call_lambda = vmHostCallLambda;
         g_vmHost.request_service = vmHostRequestService;
         g_vmHost.hold = vmHostHold;
+        g_vmHost.wait = vmHostWait;
+#ifdef FIRE_VM_GROUP
+        g_vmHost.group_call = vmHostGroupCall;
+        g_vmHost.group_run = vmHostGroupRun;
+#endif
         vmDevHostInstall(&g_vmHost);
         dbgSimStart();   /* (native/abi/fire_sim_link.h: FIRE_SIM_LINK=1) */
         g_vmHost.sim_send = dbgSimSend;
@@ -519,6 +582,7 @@ static void* vmPkgExport(VmPkgLib* lib, const char* name) { return lib && lib->h
 
 static char* vmPkgDup(const char* s) { size_t n = strlen(s) + 1; char* r = (char*)fire_malloc(n); if (!r) outOfMemory(); memcpy(r, s, n); return r; }
 
+static void vmPkgIdleLibs(void);
 /* The library of this file name: loaded now if it is not yet (a failure is remembered: `failure` says why). */
 static VmPkgLib* vmPkgLoad(const char* file) {
     VmPkgLib* lib;
@@ -562,6 +626,7 @@ static VmPkgLib* vmPkgLoad(const char* file) {
     }
     lib->service = (void (*)(void))vmPkgSym(lib->handle, "fire_pkg_service");
     lib->idle = (void (*)(void))vmPkgSym(lib->handle, "fire_pkg_idle");
+    if (lib->idle) fire_setIdleHooks(vmPkgIdleLibs, NULL, NULL);   /* (every wait of the main program serves the windows it pumps: fire_rt.h blockUntil) */
     lib->reset = (void (*)(void))vmPkgSym(lib->handle, "fire_pkg_reset");
     setHost = (void (*)(const fire_host*))vmPkgSym(lib->handle, "fire_pkg_set_host");
     if (setHost) setHost(vmPkgHost());
@@ -687,12 +752,12 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
         /* (a native that gets nothing of the shared domain and cannot call back runs beside the other strands, as the threads of a native program do at the
          * same time; fire_rt.h fire_natBegin: the main program goes away for it) */
         bool main = !g_isThread;
-        if (main) vmAwayBegin();
+        if (main) { vmAwayBegin(); g_vmPkgMainAway = true; }
         gilRelease();
         if (FIRE_UNLIKELY(g_vmFrame)) vmFramePause(name);
         rc = lib->call(index, fargs, argc, &result, error, (int)sizeof error);
         gilAcquire();
-        if (main) vmAwayEnd();
+        if (main) { g_vmPkgMainAway = false; vmAwayEnd(); }
     } else {
         /* (with the GIL in the hand: after a native that took long the strands that wait for the GIL get their turn at once - fire_rt.h fire_natEnd) */
         int64_t t0 = fire_atomic_load(&g_threadsLive) ? fire_plat_nowMs() : 0;
@@ -751,7 +816,7 @@ static void vmPkgServe(void) {
         if (p) { g_vmPkgPosted = p->next; if (!g_vmPkgPosted) g_vmPkgPostedTail = &g_vmPkgPosted; }
         vmPkgUnlock();
         if (!p) break;
-        if (!g_unwind.active) vmPkgRunLambda(p->handle, p->args, p->argc);
+        if (!g_unwind.active) vmPkgRunLambda(p->handle, p->args, p->argc, false);
         for (i = 0; i < p->argc; i++) if (p->args[i].kind == FIRE_STRING || p->args[i].kind == FIRE_BUFFER || p->args[i].kind == FIRE_WORDS) free((void*)p->args[i].v.p);
         free(p->args);
         free(p);
@@ -767,13 +832,6 @@ static void vmPkgIdleLibs(void) {
     for (lib = g_vmLibs; lib; lib = lib->next) if (!lib->failure && lib->idle) lib->idle();
     g_vmPkgBarrier = barrier;
 }
-/* A turn of a wait of the program that the VM runs itself (Sleep with a library that pumps windows, WaitFor): the idle turn of the libraries, and the main
- * program serves its queue as at any wait (fire_sleepWake: mainPoll(true) - with the mode of `#globaljobs`). */
-static void vmPkgIdle(void) {
-    vmPkgIdleLibs();
-    if (!g_isThread) (void)fire_sleepWake(NULL);
-}
-
 /* The program starts: the VM's thread is this one. */
 static void vmPkgBegin(const char* programPath) {
     static char dir[1024];
@@ -801,7 +859,12 @@ static void vmPkgHoldEnd(void) {
         vmPkgIdleLibs();
         (void)fire_mainDone(NULL);
         if (g_unwind.active) break;
+#ifdef FIRE_VM_GROUP
+        { int64_t next; (void)fire_vmGroupRun(&next); }   /* (the handlers that waited and may go on now) */
+#endif
+        gilRelease();
         fire_plat_sleepMs(5);
+        gilAcquire();
     }
 }
 

@@ -77,12 +77,11 @@ static const char* const g_vmBridgeReflection[] = {
     NULL
 };
 
-/* `Sleep(time)` (time.fireproj: run by the host): the program waits - the libraries that pump windows on this thread are served meanwhile. */
+/* `Sleep(time)` (time.fireproj: run by the host): the program waits - like at every wait of the main program the libraries that pump windows are served
+ * meanwhile (fire_setIdleHooks) and the queue: the services of the libraries, the callbacks other threads posted (vmPkgServe is a host service). */
 static Value vmHostSleep(Vm* vm, VmFrame* fr, const Value* a, OwnList* list) {
     int64_t ticks;
     char text[200];
-    VmPkgLib* lib;
-    bool idle = false;
     (void)vm; (void)fr; (void)list;
     if (!timeTicksOf(a[0], &ticks)) {
         if (a[0].kind == K_Class) snprintf(text, sizeof text, "Sleep expects a TimeSpan, got: %s.", className(asObj(a[0])->cls));
@@ -90,21 +89,9 @@ static Value vmHostSleep(Vm* vm, VmFrame* fr, const Value* a, OwnList* list) {
         else snprintf(text, sizeof text, "Sleep expects a TimeSpan, a time value or milliseconds, got: %s.", kindName(a[0]));
         return fireError("TimeException", text);
     }
-    /* (the queue - the services of the libraries, the file watcher's too, the callbacks other threads posted: docs/stdlib/filesystem.md - is served by the
-     * runtime's sleep, like the threads' jobs: vmPkgServe is a host service; only the windows this thread pumps need the turns of the VM) */
-    for (lib = g_vmLibs; lib; lib = lib->next) if (!lib->failure && lib->idle) idle = true;
-    /* (a fire thread pumps no windows: it sleeps like without such a library - it must not keep the GIL while it does) */
-    if (!idle || g_isThread) { sleepTicks(ticks); if (!g_unwind.active) (void)pollSignals(); return Undef(); }   /* (terminate ends the wait: the leaving starts here) */
-    {
-        int64_t from = sleepClock(), left;
-        for (;;) {
-            vmPkgIdle();
-            if (g_unwind.active || pollSignals()) return Undef();
-            left = sleepRemains(from, ticks);
-            if (left <= 0) return Undef();
-            sleepTicks(left < 5 * TICKS_PER_MS ? left : 5 * TICKS_PER_MS);   /* (without the GIL: the fire threads run meanwhile) */
-        }
-    }
+    sleepTicks(ticks);
+    if (!g_unwind.active) (void)pollSignals();   /* (terminate ends the wait: the leaving starts here) */
+    return Undef();
 }
 
 /* `__time_unit_ticks(value)`: a value with a unit of time in ticks, undefined without a unit (the units do not cross the ABI: the host does it). */
@@ -141,8 +128,8 @@ static Value vmHostDevWait(Vm* vm, VmFrame* fr, Value handle, Value needle, Valu
         if (g_unwind.active) return Undef();
         if (r.kind == K_Int && r.i != 0) return Int(r.i == 1 ? 1 : 0);
         if (fire_plat_nowMs() >= deadline) return Int(0);
-        vmPkgIdle();
-        fire_plat_sleepMs(2);
+        sleepTicks(2 * TICKS_PER_MS);   /* (a wait of the program: the windows and the other threads go on) */
+        if (g_unwind.active) return Undef();
     }
 }
 static Value vmHostWaitForString(Vm* vm, VmFrame* fr, const Value* a, OwnList* list) {

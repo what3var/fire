@@ -345,8 +345,9 @@ print(n + " " + sum)
 - `await [f(a), g(b), taking x { return ... }]` runs several calls at once and waits for all; the result is an array of their results in the order of
   the brackets. When some fail, all are waited for and the first exception in that order is thrown. Each element is what a single `await` takes, clauses
   included (`await [Load(a), Merge(x, y) taking y]`). The calls get the caller's objects lent - its locals too, also in a thread (an actor or a
-  Completion as an argument is the same one, a change of an object is seen after the `await`); in a native build they run side by side on all cores when
-  no two of them reach the same object (otherwise one after the other); the VM runs them one after the other.
+  Completion as an argument is the same one, a change of an object is seen after the `await`). They run side by side when no two of them reach the same local object
+  (otherwise one after the other; an object of a global variable belongs to all, like in a `fire`: change it in a section). In a native build they use all
+  cores; in the VM only one computes at a time, but what waits does not hold up the others: three calls that each wait a second take one second.
 - `await actor.Method()` waits for the result of an actor's method (see [Actors](#actors)).
 - `fire on window { ... }` runs a block in the main program - where its windows live - with `window` as the real object (and copies of what it takes with
   `taking`); the caller goes on. `await on window { return window.Title }` waits for the block's result. From a thread the object must be one of the main

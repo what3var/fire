@@ -1,0 +1,5 @@
+class Ring {
+    public static undefined Call(undefined lambda<int> f, int n) { __ring_call(f, n) }
+    public static undefined Tick() { __ring_tick() }
+    public static undefined Rest(int ms) { __ring_rest(ms) }
+}

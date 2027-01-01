@@ -262,6 +262,7 @@ enum { FG_ROLE_SINGLE = 0, FG_ROLE_LIBRARY = 1, FG_ROLE_PROGRAM = 2 };   /* Modu
  * a round of the modules found missing (malloc'd - a round lives in a region of its own), merged into the sets after it. */
 typedef struct FgDemand {
     FcDict* protos; FcDict* classes; int strip;
+    uint32_t flags;             /* the switches of the whole program (CurrentFlags), all its modules in it */
     const void** more; bool* moreIsClass; int nMore, capMore;
 } FgDemand;
 typedef struct FgGen FgGen;

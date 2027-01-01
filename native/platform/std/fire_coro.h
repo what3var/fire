@@ -81,7 +81,9 @@ void __tsan_switch_to_fiber(void* fiber, unsigned flags);
 #include <unistd.h>
 #endif
 
-#if defined(__GNUC__) || defined(__clang__)
+#if defined(__TINYC__)
+#define FIRE_CORO_TLS   /* (no thread-local storage: the slot below, or - the VM - only the main program's thread has coroutines) */
+#elif defined(__GNUC__) || defined(__clang__)
 #define FIRE_CORO_TLS __thread
 #elif defined(_MSC_VER)
 #define FIRE_CORO_TLS __declspec(thread)

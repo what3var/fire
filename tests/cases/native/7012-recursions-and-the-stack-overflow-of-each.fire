@@ -1,0 +1,29 @@
+// Recursive functions without anything to clean up: the last call of a line may become a loop natively, the others keep their test. One that never ends throws, also out of another one.
+class M {
+    public static int InTask() {
+        try { return M.Endless(1) } catch (StackOverflowException e) { return M.Fib(15) }
+    }
+    public static int Fib(int n) {
+        if (n < 2) { return n }
+        return M.Fib(n - 1) + M.Fib(n - 2)
+    }
+    public static int Endless(int n) { return M.Endless(n + 1) + M.Endless(n + 2) + 1 }
+    public static int Ack(int m, int n) {
+        if (m == 0) { return n + 1 }
+        if (n == 0) { return M.Ack(m - 1, 1) }
+        return M.Ack(m - 1, M.Ack(m, n - 1))
+    }
+    public static bool Even(int n) { if (n == 0) { return true }; return M.Odd(n - 1) && M.Odd(n - 1) }
+    public static bool Odd(int n) { if (n == 0) { return false }; return M.Even(n - 1) || M.Even(n - 1) }
+    public static float Half(float x) { if (x < 1.0) { return x }; return M.Half(x / 2.0) + M.Half(x / 3.0) }
+    public static int Mixed(int n) { if (n < 1) { return M.Endless(1) }; return M.Mixed(n - 1) + M.Mixed(n - 2) }
+    public static int Other(int n) { if (n < 1) { return 1 }; return M.Fib(n) + M.Other(n - 1) + M.Other(n - 2) }
+}
+print(M.Fib(25)); print(M.Ack(2, 9)); print(M.Even(10)); print(M.Half(100.0)); print(M.Other(12))
+for (var i = 0; i < 3; i++) {
+    try { print(M.Endless(1)) } catch (StackOverflowException e) { print("caught: " + e.Message) }
+    try { print(M.Mixed(5)) } catch (StackOverflowException e) { print("mixed: " + e.Message) }
+    print(M.Fib(20))
+}
+any r[] = await [M.InTask(), M.InTask()]
+print(r[0] + " " + r[1])

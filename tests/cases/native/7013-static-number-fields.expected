@@ -1,0 +1,27 @@
+peek 7 1.5
+then 8
+7
+6
+125
+o1 130 does not fit 'int[8]' (-128 to 127) - '!' checks the value; 'x$int[8]' cuts it.
+o2 9223372036854775807 + 1 does not fit 'int' (-9223372036854775808 to 9223372036854775807) - 'x$ += y' cuts it.
+9223372036854775807
+on
+7
+4m
+8m
+8
+Field 'b' is an int, not String.
+Field 'len' is a float, not String.
+3
+2
+7
+False
+10
+7
+10
+1.5
+2.5
+9
+11
+undefined

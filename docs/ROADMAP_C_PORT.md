@@ -102,7 +102,7 @@ Umgesetzt: ember ist fire (`tools/ember`, [ember](tools/ember.md)), spark ist fi
 
 ## Offen
 
-* **Tasks in der VM:** die VM hat je fire-Thread einen Thread des Systems und eine GIL; `await [...]` läuft dort nacheinander. Für Tasks bräuchte sie Sperren um
+* **Tasks in der VM:** die VM hat je fire-Thread (auch je Aufruf eines `await [...]`) einen Thread des Systems und eine GIL: was wartet, hält niemanden auf, aber es rechnet nur einer. Für Tasks bräuchte sie Sperren um
   ihre Tabellen und ihren Zustand am Task (`FIRE_TASKS` gibt es nur ohne GIL). Siehe [ROADMAP_TASKS.md](ROADMAP_TASKS.md).
 * **`Library`/`extern` in der VM unter Windows x64.** `inline c` läuft nur nativ (in der VM eine abfangbare `ArgumentException`).
 * **Eingabe über den gerahmten Debug-Transport** für Natives der Packages.

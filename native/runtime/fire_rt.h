@@ -89,6 +89,15 @@
 #if defined(FIRE_TASK_STATE) && defined(FIRE_PLAT_CORO) && !defined(FIRE_NO_TASKS)
 #define FIRE_TASKS 1
 #endif
+/* The VM has no tasks (the GIL, one system thread per fire thread), but what a program sees of them is the same: FIRE_AWAIT_THREADS - the calls of
+ * `await [ ... ]` run beside each other, each on a system thread of its own; FIRE_VM_GROUP - an event handler of a window that waits stops only itself
+ * (a coroutine on the main program's thread: native/vm/vm_group.c). */
+#if defined(FIRE_VM) && defined(FIRE_THREADS) && !defined(FIRE_TASKS) && defined(FIRE_PLAT_PARALLEL)
+#define FIRE_AWAIT_THREADS 1
+#ifdef FIRE_PLAT_CORO
+#define FIRE_VM_GROUP 1
+#endif
+#endif
 
 FIRE_CC_RUNTIME_BEGIN
 #define FIRE_FN static inline
@@ -628,6 +637,14 @@ FIRE_COLD FIRE_RT_FN void objPoolLeave(void);   /* the end of a strand: its part
     X(const char*, g_traceStartAt, NULL)           /* ... where the `fire` that starts a thread right now stands (set right before fireThread) */ \
     X(const FireFnInfo*, g_traceNat, NULL)         /* ... the native of a package or a bridge that runs right now (its callbacks: `at __GRPHWinTick (native)`) */
 
+#if defined(FIRE_VM_GROUP) && !defined(FIRE_TLS_STRUCT)
+/* (the state of a strand as one structure: what a switch between the main program and a handler of it saves and loads) */
+typedef struct FireStrandVars {
+#define FIRE_X(type, name, init) type name;
+    FIRE_THREAD_VARS(FIRE_X)
+#undef FIRE_X
+} FireStrandVars;
+#endif
 #if defined(FIRE_THREADS) && (defined(FIRE_TLS_STRUCT) || defined(FIRE_DLL) || defined(FIRE_TASK_STATE))
 typedef struct ThreadLocals {
 #define FIRE_X(type, name, init) type name;
@@ -778,6 +795,31 @@ FIRE_FN ThreadLocals* fire_tl(void) {
 #define FIRE_X(type, name, init) extern FIRE_RT_DATA FIRE_TLS type FIRE_CC_NEAR_DATA name;   /* (FIRE_CC_NEAR_DATA: the 16-bit real mode keeps them in the data segment of the program - a test of g_unwind is one instruction) */
 FIRE_THREAD_VARS(FIRE_X)
 #undef FIRE_X
+#endif
+
+#ifdef FIRE_VM_GROUP
+#ifdef FIRE_TLS_STRUCT
+typedef ThreadLocals FireStrandVars;
+FIRE_FN void fire_strandSave(FireStrandVars* s) { *s = *fire_tl(); }
+FIRE_FN void fire_strandLoad(const FireStrandVars* s) { *fire_tl() = *s; }
+#else
+FIRE_FN void fire_strandSave(FireStrandVars* s) {
+#define FIRE_X(type, name, init) s->name = name;
+    FIRE_THREAD_VARS(FIRE_X)
+#undef FIRE_X
+}
+FIRE_FN void fire_strandLoad(const FireStrandVars* s) {
+#define FIRE_X(type, name, init) name = s->name;
+    FIRE_THREAD_VARS(FIRE_X)
+#undef FIRE_X
+}
+#endif
+FIRE_COLD FIRE_FN void fire_strandFresh(FireStrandVars* s) {
+#define FIRE_X(type, name, init) init,
+    static const FireStrandVars fresh = { FIRE_THREAD_VARS(FIRE_X) };
+#undef FIRE_X
+    *s = fresh;
+}
 #endif
 
 #if !(defined(FIRE_THREADS) && defined(FIRE_TASK_STATE))
@@ -961,6 +1003,11 @@ FIRE_NORETURN FIRE_FN Value fireError(const char* cls, const char* utf8) {
 /* (in a package library an exception of the language goes to the VM, which throws it there) */
 FIRE_NORETURN FIRE_FN void fatalException(const char* cls, const char* message) { fireError(cls, message); }
 #elif defined(FIRE_LIBRARY)
+/* (the callbacks of a window's events as members of the main program's group - the VM does it: fire_host.group_call; fire_pkg_wrapper.h. false: the VM does not
+ * take it here, the caller calls the lambda itself) */
+#define FIRE_RT_GROUP_CALL 1
+FIRE_MAYBE_UNUSED static bool fire_groupCall(Value lam, int argc, const Value* args);
+FIRE_MAYBE_UNUSED static void fire_groupRun(void);
 /* The natives of a package in C built as a shared library for the virtual machine (native/abi/fire_pkg_wrapper.h): a run-time error does not end the process - it
  * jumps back (longjmp) to the wrapper of the entry point, which reports it to the VM. (So a native that calls fireError or fatal must not hold anything it has to
  * release first: memory it allocated with malloc, a lock.) The calls into the library are serialised: one jump target is enough. */
@@ -5528,7 +5575,8 @@ FIRE_FN Value callLam(Value callee, int argc, const Value* args, OwnList* list) 
 
 /* ---- `await [ f(), g() ]` (docs/ROADMAP_TASKS.md section 3): the parser made every call a lambda (res, fails, i) that keeps its result in res[i] and its
  * exception in fails[i]; the prelude's __Await.All calls this with them, then throws the first exception or gives res. */
-#ifdef FIRE_TASKS
+#if defined(FIRE_TASKS) || defined(FIRE_AWAIT_THREADS)
+#define FIRE_AWAIT_SIDE 1
 FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnList* list);
 #endif
 /* (a call that runs here, not in a task: its trace ends at its lambda all the same - the waiting one's frames are the section `--- awaited at ---` that
@@ -5547,10 +5595,10 @@ FIRE_FN Value awaitRun(Value items, Value res, Value fails, OwnList* list) {
     a = arrOf(items);
     lams = arrValues(a);
     if (!lams) return Undef();
-#ifdef FIRE_TASKS
+#ifdef FIRE_AWAIT_SIDE
     if (a->length > 1 && a->length <= 0x7FFFFFFF && awaitRunTasks(lams, (uint32_t)a->length, res, fails, list)) return Undef();
 #endif
-    /* (one after the other: no tasks here, or the calls reach the same objects) */
+    /* (one after the other: no threads here, or the calls reach the same objects) */
     for (i = 0; i < a->length; i++) {
         Value args[3];
         if (lams[i].kind != K_Lambda) continue;
@@ -10380,6 +10428,10 @@ FIRE_FN void sleepTicks(int64_t ticks) {
 #ifdef FIRE_THREADS
 FIRE_FN bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms);
 FIRE_FN bool fire_frameWait(double seconds);
+#elif defined(FIRE_LIBRARY) && !defined(__cplusplus)
+/* (a library of the VM: the VM waits - the GIL is free meanwhile, its other threads run; fire_pkg_wrapper.h) */
+FIRE_MAYBE_UNUSED static bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms);
+FIRE_MAYBE_UNUSED static bool fire_frameWait(double seconds) { return fire_waitHelping(NULL, NULL, (int64_t)(seconds * 1000.0 + 0.5)); }
 #else
 FIRE_FN bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms) { (void)pred; (void)ctx; (void)ms; return false; }
 FIRE_FN bool fire_frameWait(double seconds) { (void)seconds; return false; }
@@ -16684,8 +16736,15 @@ FIRE_FN bool fire_fdOrChanReady(void* ctx);   /* (__fd_wait with a channel: the 
 typedef struct SyncWait { bool (*granted)(void*); SectionReq* q; CancelNode* token; } SyncWait;
 FIRE_FN bool fire_syncWaitPred(void* c) { SyncWait* w = (SyncWait*)c; return w->granted(w->q) || (w->token && cancelState(w->token) != 0); }
 FIRE_FN bool fire_sectionGrantedAway(void* ctx);   /* (a section: notifyKey of its request, or notifyEventAll when the main program goes away) */
-#ifdef FIRE_TASKS
+#ifdef FIRE_AWAIT_SIDE
 FIRE_FN bool fire_awaitDone(void* ctx);
+#endif
+#ifdef FIRE_VM_GROUP
+/* (vm_group.c) fire_vmGroupWait: a handler that waits gives the thread back to the main program until an event comes or the time `wake` - true: it was away;
+ * false: this strand is none, or it is inside a native that called it back. fire_vmGroupRun: the handlers that may go on do so, until each waits again or
+ * ends - true: one did; `next`: the earliest time one of them waits for (0: none). */
+bool fire_vmGroupWait(uint64_t seen, int64_t wake);
+bool fire_vmGroupRun(int64_t* next);
 #endif
 FIRE_FN bool blockUntil(bool (*pred)(void*), void* ctx, bool stopOnTerminate, int64_t deadlineMs) {
     for (;;) {
@@ -16706,6 +16765,14 @@ FIRE_FN bool blockUntil(bool (*pred)(void*), void* ctx, bool stopOnTerminate, in
         if (deadlineMs && now >= deadlineMs) return false;
         /* (the main program waits: the windows of its thread read what the system has for them) */
         if (fire_atomic_load(&g_idleOn) && fire_isMainProgram()) g_idlePump();
+#ifdef FIRE_VM_GROUP
+        if (!g_isThread) {
+            int64_t next = 0;
+            if (fire_vmGroupWait(seen, pred == fire_sleepWake || pred == fire_tokWaitPred ? deadlineMs : now + slice)) continue;
+            if (fire_vmGroupRun(&next)) slice = 0;   /* (what it did may be what this one waits for: only the others get the GIL, then it looks again) */
+            else if (next && next - now < slice) slice = next > now ? next - now : 0;
+        }
+#endif
 #ifdef FIRE_NO_GIL
         strandRelease();
 #else
@@ -16767,6 +16834,9 @@ FIRE_FN bool fire_isMainProgram(void) {
 #define FIRE_THREAD_STACK_BYTES 0   /* 0: the platform's own default */
 #endif
 extern FIRE_RT_DATA fire_atomic32 g_threadsLive;   /* fire threads that have not ended */
+#ifdef FIRE_VM_GROUP
+extern fire_atomic32 g_groupLive;   /* the handlers of windows that have not ended (vm_group.c) */
+#endif
 extern FIRE_RT_DATA fire_atomic32 g_traceThreads;  /* stack traces of the native build: the fire threads started so far with a trace (`Fire #1`, ...) */
 extern FIRE_RT_DATA PtrVec g_threadList;     /* ThreadSlot* */
 /* unhandled exceptions of fire threads and jobs that wait for the main program: on the heap, owned by nobody (the journey of the exception, like a returned value),
@@ -18328,10 +18398,9 @@ FIRE_FN void threadRecDone(ThreadRec* owner, SectionReq* q) {
     notifyKey(q);
     sectionReqDrop(q);
 }
-#ifdef FIRE_NO_GIL
-#ifdef FIRE_TASKS
+#ifdef FIRE_AWAIT_SIDE
 FIRE_FN bool blockUntilServing(bool (*pred)(void*), void* ctx, bool stopOnTerminate, int64_t deadlineMs);
-/* ---- `await [ ... ]` side by side: every call but the last is a task of its own; the caller runs the last and then waits for the others. The calls get
+/* ---- `await [ ... ]` side by side: every call but the last is a task of its own (in the VM a system thread, with the GIL); the caller runs the last and then waits for the others. The calls get
  * the caller's objects lent (the caller waits): that is only safe when no two of them reach the same object - else they run one after the other. The
  * strings they reach may be counted by several at once: they count atomically from now on (R_SHARED). A task keeps its result and its exception in
  * arrays of its own (two tasks must not change the parts of one array at once); the caller moves them into res and fails when all are done. */
@@ -18344,7 +18413,16 @@ typedef struct AwaitItem {
     uint8_t left;                /* a `leave` in it */
     struct AwaitGroup* group;
     struct CancelNode* token;    /* the caller's token: an awaited call follows it */
+#ifndef FIRE_TASKS
+    fire_thread* thread;
+    const void* vm;              /* the caller's Vm: the call uses its global scope */
+#endif
 } AwaitItem;
+#ifndef FIRE_TASKS
+/* (vm_threads.c: the call on this thread, with a Vm of its own beside `vm`, the one of the strand that waits - fire_vmSelf there) */
+const void* fire_vmSelf(void);
+void fire_vmAwaitCall(const void* vm, Value lam, const Value* args, OwnList* list);
+#endif
 typedef struct AwaitGroup { fire_atomic32 pending; } AwaitGroup;
 FIRE_FN bool fire_awaitDone(void* ctx) { return fire_atomic_loadAcquire(&((AwaitGroup*)ctx)->pending) == 0; }
 /* (what a value reaches - objects, arrays, buffers into `seen`; false when one of them is in `others` already; the strings are shared) */
@@ -18390,19 +18468,39 @@ FIRE_FN void awaitItemMain(void* p) {
     AwaitItem* it = (AwaitItem*)p;
     Value args[3];
     g_isThread = 1;
+#ifdef FIRE_TASKS
     g_domReader = 1;
     g_attnMask = ATTN_ALL | ATTN_PEER | ATTN_DOM;
+#else
+    fire_stackGuardSet(NULL, 0);
+    gilAcquire();
+    g_attnMask = ATTN_ALL | ATTN_PEER;
+#endif
     g_tick = 4096;
     threadRecBegin();
+#ifdef FIRE_TASKS
     if (fire_atomic_loadAcquire(&g_lentCount)) lentJoin();   /* (the caller may lend it a frozen object that was lent to it) */
+#endif
     g_globalOwn = &it->global;
     g_token = it->token;
     args[0] = it->res1; args[1] = it->fails1; args[2] = Int((int64_t)0);
+#ifdef FIRE_TASKS
     callLam(it->lam, 3, args, &it->scratch);
+#else
+#ifdef FIRE_DEBUG
+    fire_dbgThreadBegin();
+#endif
+    fire_vmAwaitCall(it->vm, it->lam, args, &it->scratch);
+#ifdef FIRE_DEBUG
+    fire_dbgThreadEnd();
+#endif
+#endif
     if (g_unwind.active) { it->left = 1; clearUnwind(); }
     sectionAbort();
     threadRecEnd();
+#ifdef FIRE_TASKS
     strandRelease();
+#endif
     free(g_pool.items);
     g_pool.items = NULL; g_pool.top = 0; g_pool.cap = 0; g_pool.kept = 0;
     fire_strandDetach();
@@ -18410,6 +18508,14 @@ FIRE_FN void awaitItemMain(void* p) {
         AwaitGroup* group = it->group;   /* (read before the count: at 0 the caller may free the items at once) */
         if (fire_atomic_addAcqRel(&group->pending, (uint32_t)-1) == 1) notifyKey(group);
     }
+#ifndef FIRE_TASKS
+    gilRelease();   /* (the caller, which needs the GIL to go on, joins this thread before it frees the items) */
+#ifdef FIRE_TLS_STRUCT
+    free(fire_tl());
+    fire_tls_set(NULL);
+#endif
+    fire_stackGuardEnd();
+#endif
 }
 /* (moves the one element of `one` - and what it owns of it - to element i of `all`) */
 FIRE_FN void awaitMove(Value one, Value all, uint32_t i, OwnList* fromGlobal) {
@@ -18462,7 +18568,12 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
         it->fails1 = ArrV(allocArr(1, list));
         ownListInit(&it->scratch, 0, NULL);
         ownListInit(&it->global, 0, NULL);
+#ifdef FIRE_TASKS
         taskSpawn(awaitItemMain, it, 0);
+#else
+        it->vm = fire_vmSelf();
+        it->thread = fire_thread_start(awaitItemMain, it, FIRE_THREAD_STACK_BYTES);
+#endif
     }
     {
         /* (the last one here, on the caller's strand) */
@@ -18480,6 +18591,9 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
     }
     for (i = 0; i + 1 < n; i++) {
         AwaitItem* it = &items[i];
+#ifndef FIRE_TASKS
+        fire_thread_join(it->thread);   /* (its fire code is over: it only gives the GIL back) */
+#endif
         if (it->left) left = true;
         awaitMove(it->res1, res, i, NULL);
         awaitMove(it->fails1, fails, i, &it->global);
@@ -18491,7 +18605,6 @@ FIRE_FN bool awaitRunTasks(Value* lams, uint32_t n, Value res, Value fails, OwnL
     if (left && !g_unwind.active) startLeave();
     return true;
 }
-#endif
 #endif
 /* One change of the shared domain from a thread: the section lasts from sectionScopeEnter to sectionScopeExit (with what Enter returned).
  * `sectionScopeEnterV` for a value: only an object or array of the shared domain needs one. */
@@ -20174,7 +20287,7 @@ FIRE_FN bool fire_mainDone(void* ctx) {
     drainQueue();
     if (!g_unwind.active) hostServe();
     return fire_atomic_load(&g_threadsLive) == 0 && pendingExcCount() == 0 && reqCount() == 0
-#ifdef FIRE_TASKS
+#if defined(FIRE_TASKS) || defined(FIRE_VM_GROUP)
         && fire_atomic_load(&g_groupLive) == 0
 #endif
          && ((int32_t)fire_atomic_load(&g_hostHolds) <= 0 || terminateRequested());
@@ -20201,7 +20314,7 @@ FIRE_FN void mainFinish(void) {
             uint32_t live = fire_atomic_load(&g_threadsLive);
             int64_t now = steadyMs();
             if ((int32_t)fire_atomic_load(&g_hostHolds) > 0
-#ifdef FIRE_TASKS
+#if defined(FIRE_TASKS) || defined(FIRE_VM_GROUP)
                 || fire_atomic_load(&g_groupLive) != 0
 #endif
                 ) { from = now; continue; }   /* (windows or handlers of the main program may still feed its channels) */
@@ -20760,6 +20873,9 @@ void (*g_domShareGlobals)(void) = NULL;
 #endif
 OwnList g_terminateOwn;
 fire_atomic32 g_threadsLive;
+#ifdef FIRE_VM_GROUP
+fire_atomic32 g_groupLive;
+#endif
 fire_atomic32 g_traceThreads;
 PtrVec g_threadList;
 ValueQueue g_pendingExc;

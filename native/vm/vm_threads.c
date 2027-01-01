@@ -85,6 +85,7 @@ static Vm* vmStrandNew(Vm* top, uint32_t sharedCount) {
     vm->top = top;
     vm->sharedCount = sharedCount;
     vm->isStrand = 1;
+    vm->low = 0;
     vm->awaitNext = 0;
     vm->threadTrailer = NULL;
     vm->dgSeen = NULL;
@@ -167,6 +168,42 @@ static void vmThreadBody(const Value* args) {
     }
     g_vmCur = NULL;
     g_globalOwn = NULL;
+}
+
+/* One call of `await [ ... ]` on a thread of its own (fire_rt.h awaitItemMain), beside the strand of `caller`, which waits for it: with its global scope, when
+ * it is a fire thread; the slots of the main program's globals are read directly and written in sections, as in every fire thread. */
+const void* fire_vmSelf(void) { return g_vmCur; }
+void fire_vmAwaitCall(const void* caller, Value lam, const Value* args, OwnList* list) {
+    const Vm* from = (const Vm*)caller;
+    Vm* vm = vmStrandNew(g_vmMain, from->isStrand ? from->sharedCount : g_vmMain->global->n);
+    VmScope* own = vm->global;
+    jmp_buf jb;
+    if (from->isStrand) vm->global = from->global;
+    g_vmCur = vm;
+    vm->exitJump = &jb;
+    if (setjmp(jb) == 0) {
+        fire_vmTraceCut(1);   /* (a trace of it ends at its lambda) */
+        (void)callLam(lam, 3, args, list);
+        fire_vmTraceCut(0);
+    } else {
+        /* (a run-time error of the runtime: as in vmThreadBody) */
+        vm->failed = 2;
+        if (!vm->quiet) { vm->quiet = 1; g_zombies.quiet++; }
+        g_zombies.depth = 0;
+        terminateRequest(Int(1));
+    }
+    vm->exitJump = NULL;
+    vm->global = own;
+    {
+        UnwindState left = g_unwind;   /* (`leave`, `terminate`: the one that waits goes on with it) */
+        int quiet = vm->quiet;
+        clearUnwind();
+        vmStrandFree(vm);
+        if (g_pool.top) poolRelease(0);
+        if (quiet) g_zombies.quiet--;
+        g_unwind = left;
+    }
+    g_vmCur = NULL;
 }
 
 /* `fire [dedicated] [taking ...] [with ...] { body }` : the values on the stack - the `taking` ones

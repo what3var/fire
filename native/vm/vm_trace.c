@@ -148,12 +148,12 @@ static FireTrace* vmTraceCapture(Vm* vm) {
     const VmTraceNat* at;
     bool cut = false;
     int32_t top = vm->nframes - 1 - (vm->traceSkip && vm->nframes > 1 ? 1 : 0);
-    for (i = top; i >= 0; i = vmTraceBelow(vm, i)) {
+    for (i = top; i >= vm->low; i = vmTraceBelow(vm, i)) {
         total++;
         if ((at = vmTraceNatAt(vm, i)) != NULL) { if (!at->fn) { cut = true; break; } total++; }
     }
     t = fire_traceNew(total, vm->threadTrailer);
-    for (i = top; i >= 0; i = vmTraceBelow(vm, i), k++) {
+    for (i = top; i >= vm->low; i = vmTraceBelow(vm, i), k++) {
         FireTraceFrame* slot = fire_traceSlot(t, k);
         const VmFrame* f = &vm->frames[i];
         int32_t src, line;
@@ -221,8 +221,8 @@ void fire_vmCrashTrace(void (*put)(const char* text)) {
     const Vm* vm = g_vmCur;
     int32_t i, k = 0, total = 0;
     if (!vm || !vm->frames || vm->nframes <= 0 || vm->nframes > VM_FRAMES) return;
-    for (i = vm->nframes - 1; i >= 0; i = vmTraceBelow(vm, i)) total++;
-    for (i = vm->nframes - 1; i >= 0; i = vmTraceBelow(vm, i), k++) {
+    for (i = vm->nframes - 1; i >= vm->low; i = vmTraceBelow(vm, i)) total++;
+    for (i = vm->nframes - 1; i >= vm->low; i = vmTraceBelow(vm, i), k++) {
         const VmFrame* f = &vm->frames[i];
         const FireFnInfo* fn;
         int32_t src = 0, line = 0;

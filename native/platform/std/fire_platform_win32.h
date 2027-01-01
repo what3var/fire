@@ -138,7 +138,7 @@ static inline void fire_thread_join(fire_thread* t) { WaitForSingleObject(t->h, 
 static inline void fire_thread_detach(fire_thread* t) { CloseHandle(t->h); free(t); }
 /* the cores of the machine (the workers of the scheduler of tasks) */
 static inline int fire_plat_cores(void) { SYSTEM_INFO si; GetSystemInfo(&si); return si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1; }
-#if defined(FIRE_THREADS) && (!defined(__TINYC__) || defined(FIRE_TLS_EMULATED))   /* (TinyCC: only with the slots above) */
+#if defined(FIRE_THREADS) && (!defined(__TINYC__) || defined(FIRE_TLS_EMULATED) || defined(FIRE_VM))   /* (TinyCC: only with the slots above - or in the VM, where one thread uses them) */
 #include "fire_coro.h"   /* the coroutines of the tasks (fire_rt.h: FIRE_TASKS) */
 #define FIRE_PLAT_CORO 1
 #endif

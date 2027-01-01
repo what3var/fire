@@ -129,7 +129,7 @@ static bool vmDbgChain(Vm* vm, VmDbg* d) {
     uint32_t count = 0;
     if (n == d->chainN && key == d->chainKey) return !d->chainHidden;
     d->chainN = n; d->chainKey = key;
-    for (i = n - 1; i >= 0; ) {
+    for (i = n - 1; i >= vm->low; ) {
         VmFrame* f = &vm->frames[i];
         if (f->kind == FR_CATCH) {
             if (d->hidden[f->rec->frame]) { d->chainHidden = 1; return false; }
@@ -184,7 +184,7 @@ static void vmDbgReadyFrame(VmDbgFrame* x);
 static DbgFrame* vmDbgMaterialize(Vm* vm, VmDbg* d) {
     int32_t i;
     uint32_t count = 0, j;
-    for (i = vm->nframes - 1; i >= 0; count++) i = vm->frames[i].kind == FR_CATCH ? vm->frames[i].rec->frame - 1 : i - 1;
+    for (i = vm->nframes - 1; i >= vm->low; count++) i = vm->frames[i].kind == FR_CATCH ? vm->frames[i].rec->frame - 1 : i - 1;
     if (count == 0) return NULL;
     if (count > d->capFrames) {
         uint32_t cap = d->capFrames ? d->capFrames : 16;
@@ -196,7 +196,7 @@ static DbgFrame* vmDbgMaterialize(Vm* vm, VmDbg* d) {
     }
     d->nframes = count;
     d->made++;
-    for (i = vm->nframes - 1, j = 0; i >= 0; j++) {
+    for (i = vm->nframes - 1, j = 0; i >= vm->low; j++) {
         VmFrame* f = &vm->frames[i];
         VmDbgFrame* x = &d->frames[j];
         DbgFrame* df = &x->f;
@@ -436,7 +436,7 @@ static FIRE_COLD void vmDbgStep(Vm* vm) {
         }
     }
     /* the frames that are new (from the top down to the first one already seen): run nested unless a call of the frame under them made them */
-    for (k = vm->nframes - 1; k >= 0; k--) {
+    for (k = vm->nframes - 1; k >= vm->low; k--) {
         VmFrame* f = &vm->frames[k];
         if (d->keyProto[k] == (const void*)f->proto && d->keyBase[k] == (const void*)f->base && d->keyKind[k] == f->kind) break;
         d->keyProto[k] = f->proto; d->keyBase[k] = f->base; d->keyKind[k] = f->kind;

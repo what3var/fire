@@ -108,9 +108,9 @@ Decided by the user; built:
 
 ## Open
 
-* **Step 7 - the VM on the scheduler.** The VM has one system thread per fire thread and holds the GIL while it runs fire code (`native/vm/vm_threads.c`), and it runs the calls
-  of `await [ ... ]` one after the other. The interpreter keeps its frames on the heap, so a wait on the level of the loop could suspend the task without a switch of the
-  stack; a wait inside a callback, a getter or a native would count as blocked.
+* **Step 7 - the VM on the scheduler.** The VM has one system thread per fire thread and holds the GIL while it runs fire code (`native/vm/vm_threads.c`). What a program
+  sees is the same as natively: the calls of `await [ ... ]` run side by side (each on a system thread of its own, `fire_vmAwaitCall`), and a window's handler that waits
+  lets the window go on (`native/vm/vm_group.c`: a coroutine on the main program's thread). Open is only the price: a `fire` costs a system thread, and one core computes.
 * **`await [ ... ]` gives `any`** elements; the common type of the results, as for an array literal, is not derived yet.
 * **`process` does not look at the token of its task.**
 * **Coroutines in assembler** for arm64 and riscv (ucontext today); FreeRTOS and wasm have no pool of tasks.

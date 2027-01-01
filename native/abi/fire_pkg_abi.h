@@ -130,6 +130,15 @@ typedef struct fire_host {
     /* A linked input is read: in lockstep (FIRE_SIM_STEP) this waits until the circuits have reached this moment, a quarter of a second at most, and what they did with the input is
      * there to take. 1: they have; 0: there is no lockstep, or they did not come in time. Any thread. */
     int32_t (*sim_reach)(void);
+    /* The callback of an event (a window's) that nobody waits for: like call_lambda, on the VM's thread only, but when the lambda waits (Sleep, await) the call returns
+     * and the lambda goes on later - at a wait of the program or at group_run, the switch point of a loop that runs again and again (Tick). -1: the VM does not
+     * do it here (another thread, inside a callback of this kind): call_lambda then. */
+    int32_t (*group_call)(int64_t handle, const fire_val* args, int32_t argc);
+    void (*group_run)(void);
+    /* A wait of a native on the VM's thread (the pacing of a window's frames): up to `ms` milliseconds or until `pred(ctx)` is not 0 (NULL: only the time), and the
+     * other threads of the program run meanwhile. The library must not hold its lock. 0: not here (another thread, or nobody
+     * else to run): the native waits its own way. With `ms` 0 it only asks whether this is the main program. */
+    int32_t (*wait)(int32_t (*pred)(void*), void* ctx, int64_t ms);
 } fire_host;
 
 /* A record of the simulation link, little-endian: 0 kind (FIRE_SIM_*), 1 device, 2 line, 3 how the line is set up (0 not, 1 input, 2 output, 3 output with an open drain,

@@ -661,6 +661,21 @@ In ui (1754 Funktionen ohne die Helfer der Enums) im Schnitt 1,6; 64 % haben gen
 eines Enums (`xChainAt`): statt einer Abfrage je Mitglied ein Nachsehen (`constAt`, `constAtNumber`, `constAtText`), bei fortlaufenden Werten ohne Suche. Der Bytecode und damit die VM bleiben, wie sie sind.
 Der Maschinencode von ui schrumpft durch die Tabellen und das direkte Schreiben im Konstruktor zusammen von 11,17 auf 10,98 MB (-1,8 %), so viel wie der gemeinsame Ausgang gebracht hätte.
 
+**Rekursion und statische Zahlen (01.01.2027).** `gcc -O2`, Millisekunden:
+
+| | vorher | nachher | C |
+|---|---:|---:|---:|
+| `fib(40)` | 468 | 189 bis 215 | 161 |
+| `fib(40)` in einem Programm mit Threads | 1081 | 733 | |
+| statische Zähler (`R.moves++`, `R.kept += n`) | 200 | 54 | |
+
+* **Der letzte Aufruf einer Rekursion** braucht keinen Test auf eine Ausnahme mehr, wenn in derselben Zeile schon einer davor steht und dahinter nur noch gerechnet wird (`RecursionEnd` in `trace.c`): gcc macht
+  aus ihm eine Schleife. Nur für Funktionen ohne Trace-Rahmen, nie mit `resume` oder im Debug-Build. Eine Folge: eine Rekursion, die *nur* über diesen letzten Aufruf nie endet, während der davor zurückkehrt,
+  läuft nativ endlos statt `StackOverflowException` zu werfen; die VM wirft weiter.
+* **Mit Threads** zählt der Test auf andere Threads am Eingang (`FIRE_POLL_GUARD`) nicht mehr als etwas, das werfen kann: einfache Funktionen haben auch dort keinen Trace-Rahmen mehr.
+* **Statische Felder** mit `defined int`, `float` oder `bool` werden als C-Zahl gelesen, und beim Schreiben entfällt die Prüfung, wenn der Wert den Typ schon hat (`StaticNumberType`). Mit Threads gilt nur der
+  Typ, gelesen wird wie bisher. Nicht im Debug-Build, nicht bei Feldern, deren Adresse genommen wird, und nicht über Modulgrenzen. Fälle 7012 und 7013.
+
 ### Nicht gemessen
 
 * Zeit statt Instruktionen; clang, MSVC, ARM und die kleinen Ziele; `-i 16` und `-i 32` über alle Fälle; Builds mit `static`, `shared` und Plugins.

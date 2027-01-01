@@ -1,0 +1,15 @@
+title: event handlers that wait (Sleep, await, await [...], a completion) stop only themselves, the loop that called them goes on; VM, static, shared
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected
+forge bytecode All.firesln -p App -o $OUT/app.fbc --report json
+env FIRE_PKG_PATH=$OUT/sln/Ring/out/natives-linux-x64:$FIRE_PKG_PATH
+vm $OUT/app.fbc
+expect $CASE/app.expected

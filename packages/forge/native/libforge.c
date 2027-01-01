@@ -45537,6 +45537,7 @@ enum { FG_ROLE_SINGLE = 0, FG_ROLE_LIBRARY = 1, FG_ROLE_PROGRAM = 2 };   /* Modu
  * a round of the modules found missing (malloc'd - a round lives in a region of its own), merged into the sets after it. */
 typedef struct FgDemand {
     FcDict* protos; FcDict* classes; int strip;
+    uint32_t flags;             /* the switches of the whole program (CurrentFlags), all its modules in it */
     const void** more; bool* moreIsClass; int nMore, capMore;
 } FgDemand;
 typedef struct FgGen FgGen;
@@ -54015,6 +54016,7 @@ static void TraceStripLines(FcBuf* code);
 static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code);
 static bool TraceRare(FgGen* g, FgFunc* f, const char* head, FcBuf* code, FcBuf* tail, bool* framed);
 static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless);
+static void RecursionEnd(FgGen* g, FgFunc* f, FcBuf* code);
 static const char* TraceReturns(FgGen* g, const char* code, const char* leave, const char* retType);
 static void PointerArgsTo(const char* code, FcBuf* out);
 static const char* TraceStartAt(FgGen* g, FcChunk* chunk, FgInstr* ins);
@@ -54426,6 +54428,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcList* regionsSorted;
     FcList* members;
     FcBuf pre = {0};
+    bool frameless = false;
     size_t guardAt, guardsLen;   /* (the guards in `pre` a function without a frame of its own does without: gen/trace.c TraceRare) */
     FcBuf decl = {0};
     FcBuf post = {0};
@@ -54779,7 +54782,6 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     traced = traceFiles != NULL;
     if (traced && !framed) {
         FcBuf all = {0};
-        bool frameless;
         fcBufStr(&all, "");
         fcBufPut(&all, pre.p, pre.len); fcBufPut(&all, decl.p, decl.len); fcBufPut(&all, post.p, post.len);
         fcBufPut(&all, f->root->code.p, f->root->code.len); fcBufPut(&all, f->root->tail.p, f->root->tail.len);
@@ -54898,6 +54900,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         for (i = 0; i < members->count; i++) { const char* mn = ((FgMember*)members->items[i])->name; fcBufFmt(&sb, "#define %s (FR->%s)\n", mn, mn); }
         if (parts) for (i = 0; i < parts->count; i++) fcBufFmt(&sb, "static FIRE_NOINLINE int %s_part%d(%s* FR);\n", f->name, i, frame);
     }
+    if (frameless && f->cabi && !dbg && !ResumeOn && g->usesExceptions && streq0(defName, f->name)) RecursionEnd(g, f, &f->root->code);
     fcBufFmt(&sb, "%s\n", defSignature);
     fcBufStr(&sb, "{\n");
     if (framed) {
@@ -60584,10 +60587,10 @@ static void TraceStripLines(FcBuf* code) {
 
 /* The function cannot throw: what its code calls is a C keyword, a constructor of a scalar Value, itself, or functions without frames. */
 static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
-    /* (the guard at the entry - FIRE_STACK_LOW, fire_guardTrip - throws before the frame would be pushed: the function that trips is not in the trace,
+    /* (the guards at the entry - FIRE_STACK_LOW, fire_guardTrip, with threads the safe point FIRE_POLL_GUARD - throw before the frame would be pushed: the function that trips is not in the trace,
      * as in the VM (vm->traceSkip); it does not make a frame) */
     static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY",
-        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW", "FIRE_UWR", "FIRE_STACK_GUARD" };
+        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW", "FIRE_UWR", "FIRE_STACK_GUARD", "FIRE_POLL_GUARD" };
     size_t i = 0, n = strlen(code), k;
     if (!g->traceCallees || g->traceCalleesCount != g->funcs->count) {
         /* (the functions are only ever appended: the ones added since the last time join the table - the same table as made anew, without making it
@@ -60634,6 +60637,51 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
         if (!g->traceFrameless || !fcDictTry(g->traceFrameless, callee, &frameless) || !FC_VALI(frameless)) return false;
     }
     return true;
+}
+
+/* ---- a recursion that has nothing to clean up (docs/spec/TYPED_CODEGEN.md) ----
+ * `return Fib(n - 1) + Fib(n - 2)` in a function without a frame: behind its last call of itself it only computes with C numbers and returns. Whoever called it tests what
+ * unwinds before looking at the result, so the test behind that call says nothing - and without it the C compiler makes the last call a loop (a third of the time, as the
+ * same in C). Only behind another call of itself on the same way: a recursion that never ends still ends with the StackOverflowException, in that other call. */
+static bool RecursionPlain(const char* p, size_t n) {   /* (`s0_n = ...;`, `return ...;` without a call) */
+    size_t i = 0, k;
+    bool result = n >= 7 && memcmp(p, "return ", 7) == 0;
+    if (!result) {
+        if (n == 0 || (p[0] != 's' && p[0] != 'P') || !(p[1] >= '0' && p[1] <= '9')) return false;
+        while (i < n && fgTrIdChar(p[i])) i++;
+        if (i + 3 > n || memcmp(p + i, " = ", 3) != 0) return false;
+    }
+    for (k = i; k < n; k++) {
+        if (p[k] == '{' || p[k] == '"' || p[k] == '\'' || p[k] == '[' || p[k] == '&' || p[k] == '/' || p[k] == '%' || (p[k] == ';' && k + 1 < n) || (p[k] == '-' && k + 1 < n && p[k + 1] == '>')) return false;
+        if (p[k] == '(' && k > 0 && fgTrIdChar(p[k - 1])) return false;
+    }
+    return p[n - 1] == ';';
+}
+static void RecursionEnd(FgGen* g, FgFunc* f, FcBuf* code) {
+    const char* call = fcFmt(g->c, " = %s(", CName(g, f));
+    size_t at = 0, test = 0, testLen = 0;   /* (the last test behind a call of itself, when another call came before) */
+    bool called = false, before = false;
+    while (code->p && at < code->len) {
+        char* p = code->p + at;
+        size_t n = strcspn(p, "\n"), k = 0;
+        at += n + (at + n < code->len ? 1 : 0);
+        while (k < n && p[k] == ' ') k++;
+        p += k; n -= k;
+        if (n == 0 || p[0] == '#') continue;
+        if (p[0] == 's' && p[n - 1] == ';' && memchr(p, '{', n) == NULL && (k = strcspn(p, " ")) < n && strncmp(p + k, call, strlen(call)) == 0) { before = called || before; called = true; testLen = 0; continue; }
+        if (n > 9 && memcmp(p, "FIRE_UW(U", 9) == 0 && p[n - 1] == ';') {
+            if (called && before) { test = (size_t)(p - code->p); testLen = n; }
+            before = before || called;
+            called = false;
+            continue;
+        }
+        if (RecursionPlain(p, n)) {
+            if (memcmp(p, "return ", n < 7 ? n : 7) != 0) continue;
+            if (testLen > 0) memset(code->p + test, ' ', testLen);
+        }
+        called = before = false;   /* (a jump, a label, any other statement) */
+        testLen = 0;
+    }
 }
 
 /* ---- functions that push their frame only where something can throw (docs/spec/TYPED_CODEGEN.md, package F) ----
@@ -62724,6 +62772,19 @@ static FgCField CFieldOf(FgGen* gg, const FcRtClass* rc, const char* name, FgFun
     r.type = type; r.rc = rc; r.index = index; r.ok = true;
     return r;
 }
+/* The type of a static field that always holds a number of its declaration (never `undefined`): what is read from it is a C number, what fits it is stored without a guard.
+ * TypeUnknown: any other, and one that something may write through an address (with modules: another module may, unless it is private). */
+static int StaticNumberType(FgGen* gg, const FcRtClass* owner, const char* name) {
+    const FcFieldInfo* info;
+    int declared = owner ? fgFieldRequiredKind(owner, name) : 0, type, kind;
+    if (declared == 0 || !fgDkIsNonNull(declared) || fgDebugBuild(gg) || !(gg->program->intWidth == 32 || gg->program->intWidth == 64)) return TypeUnknown;
+    if (fgFieldAddressTaken(gg, name)) return TypeUnknown;
+    if (gg->role != 0 && !IsOwnClass(gg, owner)) return TypeUnknown;
+    if (gg->role == 1 && !((info = fgFindField(owner, name)) != NULL && info->access == ACC_Private)) return TypeUnknown;
+    type = DeclaredValueType(gg, declared, fgFieldRequiredUnit(owner, name));
+    kind = KindOfType(type);
+    return IsNarrowIntType(type) || kind == KindFloat || kind == KindBool ? type : TypeUnknown;
+}
 static const char* CFieldRead(FgGen* gg, FgCField field, const char* obj) {
     const char* raw = RawRef(gg, field.rc, field.index, obj);
     const char* place;
@@ -64135,7 +64196,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const FcRtClass* declaring;
             const FcConst* constant;
             const char* sfVar;
-            int access;
+            int access, number;
             if (!fgFindStaticFieldOwner(getRc, Str(ins->a[1]))) {
                 FgFound found = FG_FIND(getRc, fcFmt(FG_TMP, "get_%s", Str(ins->a[1])), 0);
                 if (found.proto && found.proto->isStatic) {
@@ -64150,8 +64211,16 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), declaring->name, DescribeAccess(access)));
             if ((constant = ConstantStatic(g, Str(ins->a[0]), Str(ins->a[1]))) != NULL) { xPushConstant(x, constant); d++; return Next(); }
             sfVar = StaticFieldVar(g, Str(ins->a[0]), Str(ins->a[1]));
+            number = StaticNumberType(g, fgFindStaticFieldOwner(getRc, Str(ins->a[1])), Str(ins->a[1]));
+            if (number != TypeUnknown && !g->usesThreads && SlotScalars() && d < 64) {
+                SetR(d, false);
+                st->alias[d] = NULL;
+                SetScalar(d, number, fcFmt(g->c, KindOfType(number) == KindFloat ? "%s.f" : KindOfType(number) == KindBool ? "FIRE_TRUTH(%s.i)" : "(FireInt)%s.i", sfVar));
+                d++; return Next();
+            }
             if (g->usesThreads) xLoadShared(x, S(d), sfVar); else E("%s = %s;", S(d), sfVar);
             SetR(d, VarRef(g, sfVar));
+            if (number != TypeUnknown) { SetT(d, number); g->kindsKept = true; }
             d++; return Next();
         }
         case OP_SetStaticField:
@@ -64163,7 +64232,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* staticClass;
             const char* staticArray;
             bool ofProgram = false;
-            int access, staticKind, staticWidth;
+            int access, staticKind, staticWidth, staticNumber;
             Need(1);
             setRc = FindClass(g, Str(ins->a[0]));
             if (!fgFindStaticFieldOwner(setRc, Str(ins->a[1]))) {
@@ -64190,7 +64259,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 E("%s = %s;", sv, AdaptUnitCall(g, sv, fgFieldRequiredUnit(owner, Str(ins->a[1]))));
                 Check();
             }
-            if (owner && (staticKind = fgFieldRequiredKind(owner, Str(ins->a[1]))) != 0) {
+            staticNumber = StaticNumberType(g, owner, Str(ins->a[1]));
+            if (owner && (staticKind = fgFieldRequiredKind(owner, Str(ins->a[1]))) != 0 && !(staticNumber != TypeUnknown && Ty(d - 1) == staticNumber)) {
                 ES(GuardStmt(g, S(d - 1), staticKind, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), xCheckExit(x)));
                 if (fgDkIsString(staticKind)) SetR(d - 1, true);
             }
@@ -72494,6 +72564,7 @@ static FgDemand* fgDemandOfProgram(FcCtx* c, FcLinked* program, FcList* natives,
         w->strip = strip; w->store = store;
         CollectPackages(w, store);
         Run(w);
+        d->flags = CurrentFlags(w);
         for (i = 0; i < w->funcs->count; i++) { FgFunc* f = (FgFunc*)w->funcs->items[i]; if (f->proto) fgDemandMore(d, f->proto, false); }
         /* (a class with the classes it derives from: a library serves the base of a class of the program too - its constructor, the table of the members it
          * declares, which the program's table of the derived class names) */
@@ -72538,6 +72609,9 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     /* (linkage static at stripping 2-3: the libraries are built for this program - what the whole program reaches at its level, docs/spec/NATIVE_BACKEND.md
      * "Größe des Programms"; shared libraries keep their whole interface, other programs and plugins use them) */
     fgLibraryDemand = !shared && fgEffectiveStripping(program, stripping) >= 2 ? fgDemandOfProgram(c, program, natives, target, fgEffectiveStripping(program, stripping), store, probe, specs) : NULL;
+    /* (the switches all parts agree on: that run over the whole program knows them - the first round starts with them instead of finding them out, and is the last
+     * one unless a part needs another switch or more of a module) */
+    if (fgLibraryDemand) { hasFlags = true; flags = fgLibraryDemand->flags; }
     for (i = 0; i < specs->count; i++) fcDictPut(abi, specs->items[i], (void*)AbiHash(probe, program, (FgModuleSpec*)specs->items[i]));
     root = fcFmt(c, "%s/%s", cacheRoot, target->name);
     fcBufStr(&log, "");

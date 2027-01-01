@@ -924,6 +924,7 @@ static FgDemand* fgDemandOfProgram(FcCtx* c, FcLinked* program, FcList* natives,
         w->strip = strip; w->store = store;
         CollectPackages(w, store);
         Run(w);
+        d->flags = CurrentFlags(w);
         for (i = 0; i < w->funcs->count; i++) { FgFunc* f = (FgFunc*)w->funcs->items[i]; if (f->proto) fgDemandMore(d, f->proto, false); }
         /* (a class with the classes it derives from: a library serves the base of a class of the program too - its constructor, the table of the members it
          * declares, which the program's table of the derived class names) */
@@ -968,6 +969,9 @@ static FgStaticPlan* GenerateStatic(FcCtx* c, FcLinked* program, FcList* natives
     /* (linkage static at stripping 2-3: the libraries are built for this program - what the whole program reaches at its level, docs/spec/NATIVE_BACKEND.md
      * "Größe des Programms"; shared libraries keep their whole interface, other programs and plugins use them) */
     fgLibraryDemand = !shared && fgEffectiveStripping(program, stripping) >= 2 ? fgDemandOfProgram(c, program, natives, target, fgEffectiveStripping(program, stripping), store, probe, specs) : NULL;
+    /* (the switches all parts agree on: that run over the whole program knows them - the first round starts with them instead of finding them out, and is the last
+     * one unless a part needs another switch or more of a module) */
+    if (fgLibraryDemand) { hasFlags = true; flags = fgLibraryDemand->flags; }
     for (i = 0; i < specs->count; i++) fcDictPut(abi, specs->items[i], (void*)AbiHash(probe, program, (FgModuleSpec*)specs->items[i]));
     root = fcFmt(c, "%s/%s", cacheRoot, target->name);
     fcBufStr(&log, "");

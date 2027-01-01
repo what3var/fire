@@ -1,0 +1,43 @@
+#import "time"
+// `await [ ... ]` runs its calls beside each other, in the VM as in a native build: three that sleep take as long as one. The same local object twice: one after the other.
+class Box { public int v = 0; construct(int v) { this.v = v } }
+class W {
+    public static int Slow(int ms) { Sleep(ms); return ms }
+    public static string Order(string s, int ms) { Sleep(ms); print(s); return s + "!" }
+    public static int Boom(int ms) { Sleep(ms); throw new ArgumentException("boom " + ms) }
+    public static int Add(Box b) { for (int i = 0; i < 20; i++) { int o = b.v; Sleep(1); b.v = o + 1 } return b.v }
+    public static Box Make(int n) { Sleep(5); return new Box(n) }
+    public static undefined Local() {
+        var a = new Box(0)
+        var b = new Box(100)
+        any r[] = await [W.Add(a), W.Add(b)]
+        print("two objects " + r[0] + " " + r[1] + " " + a.v + " " + b.v)
+        any s[] = await [W.Add(a), W.Add(a)]
+        print("one object " + s[0] + " " + s[1])
+    }
+}
+DateTime from = DateTime.UtcNow
+any t[] = await [W.Slow(500), W.Slow(500), W.Slow(500), W.Slow(500)]
+print("side by side " + ((DateTime.UtcNow - from).TotalMilliseconds < 1500))
+any r[] = await [W.Order("c", 300), W.Order("a", 10), W.Order("b", 150)]
+print(r[0] + " " + r[1] + " " + r[2])
+try { await [W.Slow(1), W.Boom(40), W.Boom(5)] } catch (ArgumentException e) { print("first in the brackets: " + e.Message) }
+W.Local()
+any m[] = await [W.Make(1), W.Make(2), W.Make(3)]
+int sum = 0
+foreach (x in m) { sum += x.v!int }
+print("objects " + sum)
+// In a thread, with its own variables, one inside the other.
+Completion done = new Completion()
+fire with done {
+    int own = 5
+    var c = new Box(own)
+    any u[] = await [W.Add(c), taking own { Sleep(10); return own * 2 }, W.Slow(1)]
+    print("thread " + u[0] + " " + u[1] + " " + u[2] + " " + c.v)
+    any n[] = await [taking own { any k[] = await [W.Slow(3), W.Slow(own)]; return k[0]!int + k[1]!int }, W.Slow(2)]
+    print("nested " + n[0] + " " + n[1])
+    done.Set(1)
+}
+done.Wait()
+try { await [W.Slow(5000), W.Slow(6000)] until 50ms } catch (TimeoutException e) { print("time limit") }
+//# name: Await: await [ ... ] runs its calls side by side in the VM too - time, order of the results, the first exception, one object twice, in a thread, nested, with a time limit

@@ -430,6 +430,8 @@ typedef struct Vm {
     struct Vm* top;
     struct VmPinned { Value* slots; uint32_t hi; struct VmPinned* next; } * pinned;   /* the slots of left scopes a pointer may still reach (to the end) */
     uint32_t sharedCount;
+    int32_t low;            /* the lowest frame of what runs: 0, for a handler of a window that waited and goes on its own first one - what lies below it are
+                             * no frames of it (vm_group.c) */
     uint8_t isStrand;       /* not the main program */
     uint8_t awaitNext;      /* AwaitReply: the next method call on an actor gets a way back (`await a.M()`) */
     struct VmDbg* dbg;      /* the debugger's state of this strand (vm_debug.c), NULL: none */

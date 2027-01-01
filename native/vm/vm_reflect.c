@@ -17,7 +17,7 @@ static bool vmPerf(Vm* vm) { return vm->prog->mode == 2; }
 /* The chunk of the code that called the reflection library (NULL: none). */
 static VmChunk* vmReflCaller(Vm* vm) {
     int32_t i;
-    for (i = vm->nframes - 1; i >= 0; i--) {
+    for (i = vm->nframes - 1; i >= vm->low; i--) {
         VmChunk* ch = vm->frames[i].chunk;
         if (!ch || !ch->owner || !(ch->owner->flags & VC_REFLHELPER)) return ch;
     }

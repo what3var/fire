@@ -1,0 +1,38 @@
+// Static fields of a declared number type: read and written as plain numbers natively, with the checks they had (overflow, width, wrong type), also while the classes start in a circle.
+class A { public static defined int a = B.b + 1
+    public static defined int c = 5 }
+class B { public static defined int b = A.c + 1
+    public static defined int[8] small = 120
+    public static defined bool lit = false
+    public static defined float len = 2.5
+    public static defined int big = 9223372036854775807
+    public static defined int:m way = 3m
+    public static defined int Count { get; set; } = 4 }
+print(A.a); print(B.b)
+B.small += 5; print(B.small)
+try { B.small += 5 } catch (OverflowException e) { print("o1 " + e.Message) }
+try { B.big++ } catch (OverflowException e) { print("o2 " + e.Message) }
+print(B.big)
+B.lit = !B.lit; if (B.lit) { print("on") }
+B.len *= 2; B.len++; B.len = 7; print(B.len)
+B.way += 50cm; print(B.way); B.way = B.way * 2; print(B.way)
+B.Count++; B.Count += 3; print(B.Count)
+any z = "text"
+try { B.b = z } catch (Exception e) { print(e.Message) }
+try { B.len = z } catch (Exception e) { print(e.Message) }
+var i = 3
+while (i > 0) { i--; B.b = B.b * i + A.c-- }
+print(B.b); print(A.c)
+int p = B.b
+var l = (int q) => B.b + q
+print(l(4)); print(B.b > 3 && B.lit)
+class A2 { public static int first = B2.Peek() + 0
+    public static any seen = B2.x }
+class B2 { public static int x = 7
+    public static float y = 1.5
+    public static int Peek() { print("peek " + B2.x + " " + B2.y); B2.x++; print("then " + B2.x); B2.x += 2; return B2.x } }
+print(A2.first); print(A2.seen); print(B2.x); print(B2.y)
+B2.y++; B2.x--; print(B2.y); print(B2.x++); print(++B2.x)
+any none = undefined
+try { B2.x = none } catch (Exception e) { print(e.Message) }
+print(B2.x)

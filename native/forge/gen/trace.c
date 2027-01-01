@@ -161,10 +161,10 @@ static void TraceStripLines(FcBuf* code) {
 
 /* The function cannot throw: what its code calls is a C keyword, a constructor of a scalar Value, itself, or functions without frames. */
 static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
-    /* (the guard at the entry - FIRE_STACK_LOW, fire_guardTrip - throws before the frame would be pushed: the function that trips is not in the trace,
+    /* (the guards at the entry - FIRE_STACK_LOW, fire_guardTrip, with threads the safe point FIRE_POLL_GUARD - throw before the frame would be pushed: the function that trips is not in the trace,
      * as in the VM (vm->traceSkip); it does not make a frame) */
     static const char* const pure[] = { "if", "while", "for", "switch", "return", "sizeof", "Int", "Float", "Bool", "Undef", "FIRE_LIKELY", "FIRE_UNLIKELY",
-        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW", "FIRE_UWR", "FIRE_STACK_GUARD" };
+        "FIRE_STACK_LOW", "fire_guardTrip", "FIRE_UW", "FIRE_UWR", "FIRE_STACK_GUARD", "FIRE_POLL_GUARD" };
     size_t i = 0, n = strlen(code), k;
     if (!g->traceCallees || g->traceCalleesCount != g->funcs->count) {
         /* (the functions are only ever appended: the ones added since the last time join the table - the same table as made anew, without making it
@@ -211,6 +211,51 @@ static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code) {
         if (!g->traceFrameless || !fcDictTry(g->traceFrameless, callee, &frameless) || !FC_VALI(frameless)) return false;
     }
     return true;
+}
+
+/* ---- a recursion that has nothing to clean up (docs/spec/TYPED_CODEGEN.md) ----
+ * `return Fib(n - 1) + Fib(n - 2)` in a function without a frame: behind its last call of itself it only computes with C numbers and returns. Whoever called it tests what
+ * unwinds before looking at the result, so the test behind that call says nothing - and without it the C compiler makes the last call a loop (a third of the time, as the
+ * same in C). Only behind another call of itself on the same way: a recursion that never ends still ends with the StackOverflowException, in that other call. */
+static bool RecursionPlain(const char* p, size_t n) {   /* (`s0_n = ...;`, `return ...;` without a call) */
+    size_t i = 0, k;
+    bool result = n >= 7 && memcmp(p, "return ", 7) == 0;
+    if (!result) {
+        if (n == 0 || (p[0] != 's' && p[0] != 'P') || !(p[1] >= '0' && p[1] <= '9')) return false;
+        while (i < n && fgTrIdChar(p[i])) i++;
+        if (i + 3 > n || memcmp(p + i, " = ", 3) != 0) return false;
+    }
+    for (k = i; k < n; k++) {
+        if (p[k] == '{' || p[k] == '"' || p[k] == '\'' || p[k] == '[' || p[k] == '&' || p[k] == '/' || p[k] == '%' || (p[k] == ';' && k + 1 < n) || (p[k] == '-' && k + 1 < n && p[k + 1] == '>')) return false;
+        if (p[k] == '(' && k > 0 && fgTrIdChar(p[k - 1])) return false;
+    }
+    return p[n - 1] == ';';
+}
+static void RecursionEnd(FgGen* g, FgFunc* f, FcBuf* code) {
+    const char* call = fcFmt(g->c, " = %s(", CName(g, f));
+    size_t at = 0, test = 0, testLen = 0;   /* (the last test behind a call of itself, when another call came before) */
+    bool called = false, before = false;
+    while (code->p && at < code->len) {
+        char* p = code->p + at;
+        size_t n = strcspn(p, "\n"), k = 0;
+        at += n + (at + n < code->len ? 1 : 0);
+        while (k < n && p[k] == ' ') k++;
+        p += k; n -= k;
+        if (n == 0 || p[0] == '#') continue;
+        if (p[0] == 's' && p[n - 1] == ';' && memchr(p, '{', n) == NULL && (k = strcspn(p, " ")) < n && strncmp(p + k, call, strlen(call)) == 0) { before = called || before; called = true; testLen = 0; continue; }
+        if (n > 9 && memcmp(p, "FIRE_UW(U", 9) == 0 && p[n - 1] == ';') {
+            if (called && before) { test = (size_t)(p - code->p); testLen = n; }
+            before = before || called;
+            called = false;
+            continue;
+        }
+        if (RecursionPlain(p, n)) {
+            if (memcmp(p, "return ", n < 7 ? n : 7) != 0) continue;
+            if (testLen > 0) memset(code->p + test, ' ', testLen);
+        }
+        called = before = false;   /* (a jump, a label, any other statement) */
+        testLen = 0;
+    }
 }
 
 /* ---- functions that push their frame only where something can throw (docs/spec/TYPED_CODEGEN.md, package F) ----

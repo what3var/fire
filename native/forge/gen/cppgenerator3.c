@@ -277,6 +277,7 @@ static void TraceStripLines(FcBuf* code);
 static bool TraceCannotThrow(FgGen* g, FgFunc* f, const char* code);
 static bool TraceRare(FgGen* g, FgFunc* f, const char* head, FcBuf* code, FcBuf* tail, bool* framed);
 static void TraceNoteFrameless(FgGen* g, FgFunc* f, bool frameless);
+static void RecursionEnd(FgGen* g, FgFunc* f, FcBuf* code);
 static const char* TraceReturns(FgGen* g, const char* code, const char* leave, const char* retType);
 static void PointerArgsTo(const char* code, FcBuf* out);
 static const char* TraceStartAt(FgGen* g, FcChunk* chunk, FgInstr* ins);
@@ -688,6 +689,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     FcList* regionsSorted;
     FcList* members;
     FcBuf pre = {0};
+    bool frameless = false;
     size_t guardAt, guardsLen;   /* (the guards in `pre` a function without a frame of its own does without: gen/trace.c TraceRare) */
     FcBuf decl = {0};
     FcBuf post = {0};
@@ -1041,7 +1043,6 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
     traced = traceFiles != NULL;
     if (traced && !framed) {
         FcBuf all = {0};
-        bool frameless;
         fcBufStr(&all, "");
         fcBufPut(&all, pre.p, pre.len); fcBufPut(&all, decl.p, decl.len); fcBufPut(&all, post.p, post.len);
         fcBufPut(&all, f->root->code.p, f->root->code.len); fcBufPut(&all, f->root->tail.p, f->root->tail.len);
@@ -1160,6 +1161,7 @@ static void GenerateChunkCore(FgGen* g, FgFunc* f) {
         for (i = 0; i < members->count; i++) { const char* mn = ((FgMember*)members->items[i])->name; fcBufFmt(&sb, "#define %s (FR->%s)\n", mn, mn); }
         if (parts) for (i = 0; i < parts->count; i++) fcBufFmt(&sb, "static FIRE_NOINLINE int %s_part%d(%s* FR);\n", f->name, i, frame);
     }
+    if (frameless && f->cabi && !dbg && !ResumeOn && g->usesExceptions && streq0(defName, f->name)) RecursionEnd(g, f, &f->root->code);
     fcBufFmt(&sb, "%s\n", defSignature);
     fcBufStr(&sb, "{\n");
     if (framed) {

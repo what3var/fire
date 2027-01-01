@@ -109,6 +109,7 @@ static bool g_vmSandbox = false;
 #include "vm_debug.c"
 #include "vm_devhost.c"
 #include "vm_trace.c"
+#include "vm_group.c"
 #include "vm_plugin.c"
 
 void fire_vmExit(int code) {
@@ -347,6 +348,7 @@ static int vmRunProgram(const char* path, const char* pkgPath, uint8_t* bytes, s
     vmFreeStepped(vm, 0);
     vm->sp = 0;
     vm->exitJump = NULL;
+    vmGroupEnd();                        /* (the handlers of windows that a fatal error left waiting) */
     vmThreadsStop();                     /* (a fatal error left the end of the main program: its threads leave and are waited for, so that what they sent can be settled) */
     pendingExcReportAll();               /* (the exceptions that nobody took - reported, destroyed with their destructors while the globals are still there; the exit code is 1) */
     if (g_failExit && !vm->failed) vm->failed = 1;

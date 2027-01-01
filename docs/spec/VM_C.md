@@ -56,6 +56,7 @@ Daraus folgt:
 | `vm_plugin.c` | fire-Plugins (`.fireplugin`) |
 | `vm_reflect.c`, `vm_json.c` | Reflection und Probes; die Tabellen für die JSON-Engine |
 | `vm_trace.c` | Stack-Traces ([STACKTRACE.md](STACKTRACE.md)) |
+| `vm_group.c` | die Handler der Fenster als Mitglieder der Gruppe des Hauptprogramms ([Handler, die warten](#handler-die-warten)) |
 | `vm_debug.c` | der Debugger |
 | `vm_dangle.c` | Debug: die Warnung vor Verweisen, die ihr Objekt überleben |
 | `vm_devhost.c` | die Geräte eines Wirtsprogramms über TCP |
@@ -279,6 +280,16 @@ Systems, aber fire-Code führt immer nur einer aus. Abgegeben wird sie am Eintri
 Die GIL ist eine Ticket-Sperre, und eine Freigabe weckt nur den nächsten Wartenden. Mit einer gemeinsamen Bedingung für alle weckte jede Übergabe alle Threads, und Dutzende Threads
 waren vor allem mit Aufwecken beschäftigt.
 
+**`await [...]`**: jeder Aufruf außer dem letzten läuft auf einem eigenen Thread des Systems mit einem eigenen `Vm` (`fire_vmAwaitCall`), der letzte auf dem des Wartenden. Die Objekte
+sind verliehen wie im nativen Build; erreichen zwei Aufrufe dasselbe lokale Objekt, laufen sie nacheinander.
+
+<a id="handler-die-warten"></a>
+
+**Handler, die warten** (`vm_group.c`): der Handler eines Fensters läuft auf dem Thread des Hauptprogramms, weil die Fenster ihm gehören, aber auf einem eigenen C-Stapel (`fire_coro.h`). Bis er zum
+ersten Mal wartet, ist er ein gewöhnlicher Aufruf im selben `Vm`, Stack-Traces und Debugger sehen alles darunter. Wartet er, legt die VM seinen Teil der Rahmen und des Operandenstapels beiseite und
+das Fenster macht weiter; er kommt bei einem späteren Warten des Hauptprogramms oder beim nächsten `Tick` wieder dran (`fire_host.group_run`). `Vm.low` sagt, wo der Teil dessen beginnt, der gerade
+läuft. Wartet er mitten in einem Native, das er selbst aufgerufen hat, gibt er den Thread nicht ab, die anderen Handler laufen aber weiter.
+
 TinyCC kennt keinen thread-lokalen Speicher. Eine damit gebaute VM hält, was je Thread gilt, in der Struktur der Laufzeit für einen Thread (`FIRE_TLS_STRUCT`; der Teil der VM ist `VmTls`). Neue
 Variablen je Thread gehören deshalb dorthin und nach `vm.h`, nicht nur hinter `FIRE_TLS`. Ein Programm aus TinyCC gibt außerdem alle seine Symbole an geladene Bibliotheken weiter; die Bibliotheken
 der Packages sind darum mit `-Bsymbolic` gebunden und bleiben bei ihrer eigenen Laufzeit.
@@ -305,6 +316,8 @@ Manifest eines Packages heißt: diese Funktion hat die VM selbst (`Sleep`, die W
   des Programms auf, solange zum Beispiel ein Fenster offen ist.
 * **Ohne die GIL** läuft ein Native, der nichts Gemeinsames bekommt (keine Lambdas, keine Puffer globaler Variablen) und dessen Bibliothek keine Dienste hat. Ein Thread, der währenddessen eine
   Sektion braucht, nimmt sie sich selbst (`fire_vmGrantAway`); das Hauptprogramm wartet danach, bis sie fertig ist.
+* **Warten in einem Native** des Hauptprogramms (`fire_host.wait`, etwa der Takt der Bilder eines Fensters) und jeder Rückruf geben die Sperre der Bibliothek frei und lassen die anderen Threads
+  laufen.
 * graphics und windows teilen eine Bibliothek (`libfire_gfx`).
 
 ### `Library` und `extern`

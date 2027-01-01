@@ -165,7 +165,7 @@ static inline void fire_thread_detach(fire_thread* t) { pthread_detach(t->t); fr
 /* the cores of the machine (the workers of the scheduler of tasks) */
 #include <unistd.h>
 static inline int fire_plat_cores(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); return n > 0 ? (int)n : 1; }
-#if !defined(FIRE_GREEN_THREADS) && (!defined(__TINYC__) || defined(FIRE_TLS_EMULATED))   /* (TinyCC: only with the slots above) */
+#if !defined(FIRE_GREEN_THREADS) && (!defined(__TINYC__) || defined(FIRE_TLS_EMULATED) || defined(FIRE_VM))   /* (TinyCC: only with the slots above - or in the VM, where one thread uses them) */
 #include "fire_coro.h"   /* the coroutines of the tasks (fire_rt.h: FIRE_TASKS) */
 #define FIRE_PLAT_CORO 1
 #endif

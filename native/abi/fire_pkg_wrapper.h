@@ -99,22 +99,98 @@ static void* fire_pkgAlloc(FirePkgArena* a, size_t bytes) {
 
 /* ---- fire_val <-> Value ---- */
 static void fire_pkgFromRt(FirePkgArena* arena, Value v, fire_val* out);
+#define FIRE_PKG_HOST_HAS(member) (g_libraryHost != NULL && (size_t)g_libraryHost->size >= offsetof(fire_host, member) + sizeof g_libraryHost->member && g_libraryHost->member != NULL)
+/* A native of the main program that goes back into the program - a callback, a wait - does it without the lock of its library: another thread may have the GIL
+ * meanwhile and want the library, and it would wait for the lock with the GIL in the hand (as natively: fire_rt.h, the lock of a package is not held for good).
+ * Only the main program does this, so the calls of the others lie completely inside its own. */
+typedef struct FirePkgOut { int depth; jmp_buf* jump; BridgeError io, device, gfx; } FirePkgOut;
+static void fire_pkgOut(FirePkgOut* o) {
+    o->depth = 0;
+    if (!FIRE_PKG_HOST_HAS(wait) || g_pkgDepth <= 0 || !fire_pkgSame(g_pkgOwner, fire_pkgSelf()) || !g_libraryHost->wait(NULL, NULL, 0)) return;
+    o->depth = g_pkgDepth;
+    o->jump = g_libraryJump;
+    o->io = g_ioError; o->device = g_deviceError; o->gfx = g_gfxError;
+    g_pkgDepth = 0;
+    fire_pkgMutexUnlock();
+}
+static void fire_pkgIn(const FirePkgOut* o) {
+    if (o->depth == 0) return;
+    fire_pkgMutexLock();
+    g_pkgOwner = fire_pkgSelf();
+    g_pkgDepth = o->depth;
+    g_libraryJump = o->jump;
+    g_ioError = o->io; g_deviceError = o->device; g_gfxError = o->gfx;
+}
+
 /* The body of a lambda of the VM (FIRE_LAMBDA): the arguments go to the host, which runs it - at once on the VM's thread, else at its next safe point.
  * (From any thread: the memory of the arguments is an arena of its own, freed when the host has copied them.) When the lambda threw during the native that
  * called it (call_lambda gives 2), the VM keeps the exception and throws it when the native returns: g_unwind is set like a callback's exception of a native
  * build (fire_rt.h fire_cbCall, UW_DEFER), so the native sees it and its further callbacks do nothing; fire_pkgCallEntry clears it. */
 static Value fire_pkgHostLambda(Value lam, const Value* args) {
     FirePkgArena own;
+    FirePkgOut out;
     fire_val vals[16];
+    int32_t rc;
     uint32_t i, n = lamOf(lam)->nparams;
     if (g_libraryHost == NULL || (size_t)g_libraryHost->size < offsetof(fire_host, call_lambda) + sizeof g_libraryHost->call_lambda || g_libraryHost->call_lambda == NULL) return Undef();
     memset(&own, 0, sizeof own);
     if (n > 16) n = 16;
     for (i = 0; i < n; i++) fire_pkgFromRt(&own, args[i], &vals[i]);
-    if (g_libraryHost->call_lambda(lamCaps(lamOf(lam))[0].i, vals, (int32_t)n) == 2) fire_cbDefer(Undef());
+    fire_pkgOut(&out);
+    rc = g_libraryHost->call_lambda(lamCaps(lamOf(lam))[0].i, vals, (int32_t)n);
+    fire_pkgIn(&out);
+    if (rc == 2) fire_cbDefer(Undef());
     for (i = 0; i < own.count; i++) free(own.blocks[i]);
     free(own.blocks);
     return Undef();
+}
+/* (fire_rt.h FIRE_RT_GROUP_CALL: a window's event handler that waits stops only itself - the VM does it, when it is one that can) */
+static bool fire_groupCall(Value lam, int argc, const Value* args) {
+    FirePkgArena own;
+    FirePkgOut out;
+    fire_val vals[16];
+    int32_t rc;
+    uint32_t i, n;
+    if (!FIRE_PKG_HOST_HAS(group_call) || lam.kind != K_Lambda || lamOf(lam)->fn != fire_pkgHostLambda) return false;
+    memset(&own, 0, sizeof own);
+    n = lamOf(lam)->nparams;
+    if (n > 16) n = 16;
+    for (i = 0; i < n; i++) fire_pkgFromRt(&own, (int)i < argc ? args[i] : Undef(), &vals[i]);
+    fire_pkgOut(&out);
+    rc = g_libraryHost->group_call(lamCaps(lamOf(lam))[0].i, vals, (int32_t)n);
+    fire_pkgIn(&out);
+    if (rc == 2) fire_cbDefer(Undef());
+    for (i = 0; i < own.count; i++) free(own.blocks[i]);
+    free(own.blocks);
+    return rc >= 0;
+}
+static void fire_groupRun(void) {
+    FirePkgOut out;
+    if (!FIRE_PKG_HOST_HAS(group_run)) return;
+    fire_pkgOut(&out);
+    g_libraryHost->group_run();
+    fire_pkgIn(&out);
+}
+/* (fire_rt.h FIRE_RT_HELPING_WAIT: a wait in the middle of a call) */
+typedef struct FirePkgWait { bool (*pred)(void*); void* ctx; } FirePkgWait;
+static int32_t fire_pkgWaitPred(void* p) {
+    FirePkgWait* w = (FirePkgWait*)p;
+    int32_t r;
+    fire_pkgLock();
+    r = w->pred(w->ctx) ? 1 : 0;
+    fire_pkgUnlock();
+    return r;
+}
+static bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms) {
+    FirePkgWait w;
+    FirePkgOut out;
+    int32_t rc;
+    fire_pkgOut(&out);
+    if (out.depth == 0) return false;
+    w.pred = pred; w.ctx = ctx;
+    rc = g_libraryHost->wait(pred ? fire_pkgWaitPred : NULL, &w, ms > 0 ? ms : 1);
+    fire_pkgIn(&out);
+    return rc != 0;
 }
 static Value fire_pkgToRt(const fire_val* in, OwnList* list) {
     switch (in->kind) {
@@ -230,7 +306,9 @@ static int fire_pkgCallEntry(const FirePkgFn* entries, int count, int index, con
         int i;
         for (i = 0; i < argc; i++) values[i] = fire_pkgToRt(&args[i], &list);
         values[argc] = Undef();
-        fire_pkgFromRt(arena, entries[index].call(values, &list), result);
+        values[16] = entries[index].call(values, &list);
+        arena = fire_pkgArena();   /* (a callback or a wait in it let others in: the table of the arenas may have moved) */
+        fire_pkgFromRt(arena, values[16], result);
     } else {
         /* an error of the runtime (1) or an exception of the program (2): "Class\ntext" */
         if (error && errorSize > 0) {
@@ -243,6 +321,7 @@ static int fire_pkgCallEntry(const FirePkgFn* entries, int count, int index, con
     if (g_unwind.active) clearUnwind();   /* (a callback's exception: the VM has it - see fire_pkgHostLambda) */
     leave(&list);
     if (!nested) {
+        arena = fire_pkgArena();
         arena->io = g_ioError;
         arena->device = g_deviceError;
         arena->gfx = g_gfxError;

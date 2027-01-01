@@ -22,3 +22,9 @@ print(State.done)
 try { One.Call(() => { Two.Call(() => { throw new Exception("out of both") }) }) } catch (e) { print(e.Message) }
 Two.Call(() => { One.Call(() => { State.calls += 1 }) })
 print(State.calls)
+// A callback that waits does not keep the lock of its library: a thread that wants the library meanwhile goes on (in the VM both stood still).
+int over = 0
+fire { Sleep(5); for (int i = 0; i < 3; i++) { One.Call(() => { Sleep(1) }) }; sync global { over = 1 } }
+One.Call(() => { Sleep(60); print("slept") })
+while (over == 0) { Sleep(1) }
+print("both done")

@@ -41,6 +41,19 @@ static FgCField CFieldOf(FgGen* gg, const FcRtClass* rc, const char* name, FgFun
     r.type = type; r.rc = rc; r.index = index; r.ok = true;
     return r;
 }
+/* The type of a static field that always holds a number of its declaration (never `undefined`): what is read from it is a C number, what fits it is stored without a guard.
+ * TypeUnknown: any other, and one that something may write through an address (with modules: another module may, unless it is private). */
+static int StaticNumberType(FgGen* gg, const FcRtClass* owner, const char* name) {
+    const FcFieldInfo* info;
+    int declared = owner ? fgFieldRequiredKind(owner, name) : 0, type, kind;
+    if (declared == 0 || !fgDkIsNonNull(declared) || fgDebugBuild(gg) || !(gg->program->intWidth == 32 || gg->program->intWidth == 64)) return TypeUnknown;
+    if (fgFieldAddressTaken(gg, name)) return TypeUnknown;
+    if (gg->role != 0 && !IsOwnClass(gg, owner)) return TypeUnknown;
+    if (gg->role == 1 && !((info = fgFindField(owner, name)) != NULL && info->access == ACC_Private)) return TypeUnknown;
+    type = DeclaredValueType(gg, declared, fgFieldRequiredUnit(owner, name));
+    kind = KindOfType(type);
+    return IsNarrowIntType(type) || kind == KindFloat || kind == KindBool ? type : TypeUnknown;
+}
 static const char* CFieldRead(FgGen* gg, FgCField field, const char* obj) {
     const char* raw = RawRef(gg, field.rc, field.index, obj);
     const char* place;

@@ -1,0 +1,51 @@
+#import "time"
+#import "Ring"
+// Handlers that wait stop only themselves: the loop goes on, and they continue at a later turn of it - each with its own locals, in the order in which their
+// waits end; an exception before the first wait goes to the caller, one after it is reported and the program goes on.
+class Mark { string n; construct(string n) { this.n = n } destruct() { State.gone++ } }
+class State { public static int gone = 0; public static int turns = 0; public static int open = 0; public static Completion gate = new Completion() }
+class Work {
+    public static int Slow(int ms) { Sleep(ms); return ms }
+    public static int Deep(int n, int ms) { if (n == 0) { Sleep(ms); return 0 } var m = new Mark("m" + n); return Work.Deep(n - 1, ms) + n }
+    public static undefined Loop() { while (State.open > 0) { Ring.Tick(); State.turns++; Ring.Rest(2) } }
+    public static int Fail() { Sleep(5); throw new ArgumentException("inside") }
+}
+// 1: the loop turns while a handler waits; the later one may end first.
+var handler = func (int n) => {
+    State.open++
+    int from = State.turns
+    string own = "h" + n
+    print(own + " begins")
+    if (n == 1) { any r = await Work.Slow(300); print(own + " " + r) }
+    else { any r[] = await [Work.Slow(60), Work.Deep(5, 80)]; print(own + " " + r[0] + " " + r[1]) }
+    print(own + " ends, the loop turned " + (State.turns - from > 3))
+    State.open--
+}
+Ring.Call(handler, 1)
+Ring.Call(handler, 2)
+print("both wait " + (State.open == 2))
+Work.Loop()
+print("destroyed " + State.gone)
+// 2: exceptions.
+try { Ring.Call(func (int n) => { throw new ArgumentException("at once") }, 0) } catch (ArgumentException e) { print("caller: " + e.Message) }
+Ring.Call(func (int n) => {
+    State.open++
+    try { await Work.Fail() } catch (ArgumentException e) { print("handler: " + e.Message) } finally { State.open-- }
+    throw new ArgumentException("nobody")
+}, 0)
+Work.Loop()
+// 3: one handler waits for another; a handler with a loop of its own (a modal window) lets the others go on.
+Ring.Call(func (int n) => { State.open++; print("waits"); State.gate.Wait(); print("released"); State.open-- }, 0)
+Ring.Call(func (int n) => { State.open++; for (int i = 0; i < 20; i++) { Ring.Tick(); if (i == 10) { State.gate.Set(1) }; Sleep(1) }; print("modal over"); State.open-- }, 0)
+Work.Loop()
+// 4: many at once, and a thread beside the loop.
+int sum = 0
+int thread = 0
+fire { for (int i = 0; i < 20; i++) { Sleep(1) }; sync global { thread = 1 } }
+for (int i = 1; i <= 50; i++) { Ring.Call(func (int n) => { State.open++; for (int k = 0; k < 5; k++) { int d = Work.Deep(n % 4, n % 3 + 1); sum += d }; State.open-- }, i) }
+Work.Loop()
+while (thread == 0) { Ring.Rest(5) }
+print("sum " + sum + ", destroyed " + State.gone)
+// 5: the end of the program waits for a handler.
+Ring.Call(func (int n) => { Sleep(50); print("the last one") }, 0)
+print("end")

@@ -564,7 +564,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const FcRtClass* declaring;
             const FcConst* constant;
             const char* sfVar;
-            int access;
+            int access, number;
             if (!fgFindStaticFieldOwner(getRc, Str(ins->a[1]))) {
                 FgFound found = FG_FIND(getRc, fcFmt(FG_TMP, "get_%s", Str(ins->a[1])), 0);
                 if (found.proto && found.proto->isStatic) {
@@ -579,8 +579,16 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 xAccessCheck(x, declaring, access, fcFmt(g->c, "Static field '%s' of '%s' is %s and cannot be accessed from here.", Str(ins->a[1]), declaring->name, DescribeAccess(access)));
             if ((constant = ConstantStatic(g, Str(ins->a[0]), Str(ins->a[1]))) != NULL) { xPushConstant(x, constant); d++; return Next(); }
             sfVar = StaticFieldVar(g, Str(ins->a[0]), Str(ins->a[1]));
+            number = StaticNumberType(g, fgFindStaticFieldOwner(getRc, Str(ins->a[1])), Str(ins->a[1]));
+            if (number != TypeUnknown && !g->usesThreads && SlotScalars() && d < 64) {
+                SetR(d, false);
+                st->alias[d] = NULL;
+                SetScalar(d, number, fcFmt(g->c, KindOfType(number) == KindFloat ? "%s.f" : KindOfType(number) == KindBool ? "FIRE_TRUTH(%s.i)" : "(FireInt)%s.i", sfVar));
+                d++; return Next();
+            }
             if (g->usesThreads) xLoadShared(x, S(d), sfVar); else E("%s = %s;", S(d), sfVar);
             SetR(d, VarRef(g, sfVar));
+            if (number != TypeUnknown) { SetT(d, number); g->kindsKept = true; }
             d++; return Next();
         }
         case OP_SetStaticField:
@@ -592,7 +600,7 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
             const char* staticClass;
             const char* staticArray;
             bool ofProgram = false;
-            int access, staticKind, staticWidth;
+            int access, staticKind, staticWidth, staticNumber;
             Need(1);
             setRc = FindClass(g, Str(ins->a[0]));
             if (!fgFindStaticFieldOwner(setRc, Str(ins->a[1]))) {
@@ -619,7 +627,8 @@ static FgStep StepCore(FgGen* gg, FgFunc* ff, FcChunk* fchunk, FgInstr* fins, Fg
                 E("%s = %s;", sv, AdaptUnitCall(g, sv, fgFieldRequiredUnit(owner, Str(ins->a[1]))));
                 Check();
             }
-            if (owner && (staticKind = fgFieldRequiredKind(owner, Str(ins->a[1]))) != 0) {
+            staticNumber = StaticNumberType(g, owner, Str(ins->a[1]));
+            if (owner && (staticKind = fgFieldRequiredKind(owner, Str(ins->a[1]))) != 0 && !(staticNumber != TypeUnknown && Ty(d - 1) == staticNumber)) {
                 ES(GuardStmt(g, S(d - 1), staticKind, fcFmt(g->c, "Field '%s'", Str(ins->a[1])), xCheckExit(x)));
                 if (fgDkIsString(staticKind)) SetR(d - 1, true);
             }
