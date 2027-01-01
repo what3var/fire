@@ -305,10 +305,33 @@ static int32_t vmPkgRunLambda(int64_t handle, const fire_val* args, int32_t argc
     return g_unwind.active ? 1 : 0;
 }
 
+/* A native of the main program that runs beside the other strands (vmPkgAway) asks for something that runs fire code or waits: the main program is back for it -
+ * with the GIL - and goes again after it. */
+static bool g_vmPkgMainAway = false;
+static void vmAwayBegin(void);
+static void vmAwayEnd(void);
+static bool vmPkgBack(void) {
+    if (!g_vmPkgMainAway) return false;
+    g_vmPkgMainAway = false;
+    gilAcquire();
+    vmAwayEnd();
+    return true;
+}
+static void vmPkgGo(bool away) {
+    if (!away) return;
+    vmAwayBegin();
+    g_vmPkgMainAway = true;
+    gilRelease();
+}
 static int32_t vmHostCallLambda(int64_t handle, const fire_val* args, int32_t argc) {
     VmPkgPosted* p;
     int32_t i;
-    if (vmPkgOnVmThread()) return vmPkgRunLambda(handle, args, argc, false);
+    if (vmPkgOnVmThread()) {
+        bool away = vmPkgBack();
+        int32_t r = vmPkgRunLambda(handle, args, argc, false);
+        vmPkgGo(away);
+        return r;
+    }
     /* another thread: the arguments are copied (strings, arrays and buffers deep), the VM runs it at its next safe point */
     p = (VmPkgPosted*)fire_calloc(1, sizeof(VmPkgPosted));
     if (!p) return 1;
@@ -331,24 +354,6 @@ static int32_t vmHostCallLambda(int64_t handle, const fire_val* args, int32_t ar
 }
 /* (from any thread: like a native build's hostRequest - the flag of the queue, ATTN_SECT, which a loop's jump back looks at, and a wait wakes up) */
 static void vmHostRequestService(void) { fire_atomic_store(&g_vmPkgService, 1); hostRequest(); }
-/* A native of the main program that runs beside the other strands (vmPkgAway) asks for something that runs fire code or waits: the main program is back for it -
- * with the GIL - and goes again after it. */
-static bool g_vmPkgMainAway = false;
-static void vmAwayBegin(void);
-static void vmAwayEnd(void);
-static bool vmPkgBack(void) {
-    if (!g_vmPkgMainAway) return false;
-    g_vmPkgMainAway = false;
-    gilAcquire();
-    vmAwayEnd();
-    return true;
-}
-static void vmPkgGo(bool away) {
-    if (!away) return;
-    vmAwayBegin();
-    g_vmPkgMainAway = true;
-    gilRelease();
-}
 #ifdef FIRE_VM_GROUP
 static int32_t vmHostGroupCall(int64_t handle, const fire_val* args, int32_t argc) {
     bool away;
@@ -388,6 +393,15 @@ static int32_t vmHostWait(int32_t (*pred)(void*), void* ctx, int64_t ms) {
     }
     return 1;
 }
+/* (a native of the main program stands in a call of the system - the frame of a window waits for the screen: the other strands have the GIL meanwhile. Without it they had it once in a
+ * frame, and a thread that calls natives gives it back at each) */
+static int32_t vmHostAway(int32_t on) {
+    if (!vmPkgOnVmThread() || g_isThread) return 0;
+    if (!on) { (void)vmPkgBack(); return 1; }
+    if (g_vmPkgMainAway || g_vmFrame || !fire_atomic_load(&g_threadsLive)) return 0;
+    vmPkgGo(true);
+    return 1;
+}
 static const fire_host* vmPkgHost(void) {
     if (!g_vmHost.size) {
         g_vmHost.size = (int32_t)sizeof(fire_host);
@@ -402,6 +416,7 @@ static const fire_host* vmPkgHost(void) {
         g_vmHost.request_service = vmHostRequestService;
         g_vmHost.hold = vmHostHold;
         g_vmHost.wait = vmHostWait;
+        g_vmHost.away = vmHostAway;
 #ifdef FIRE_VM_GROUP
         g_vmHost.group_call = vmHostGroupCall;
         g_vmHost.group_run = vmHostGroupRun;
@@ -762,6 +777,7 @@ static Value vmPkgCall(VmPkgLib* lib, int index, const char* name, const FireFnI
         /* (with the GIL in the hand: after a native that took long the strands that wait for the GIL get their turn at once - fire_rt.h fire_natEnd) */
         int64_t t0 = fire_atomic_load(&g_threadsLive) ? fire_plat_nowMs() : 0;
         rc = lib->call(index, fargs, argc, &result, error, (int)sizeof error);
+        if (!g_isThread) (void)vmPkgBack();   /* (an error left the native while it was away: vmHostAway) */
         if (t0 && fire_atomic_load(&g_gilWaiting) && fire_plat_nowMs() - t0 >= 2) gilYield();
     }
     g_vmPkgDepth--;

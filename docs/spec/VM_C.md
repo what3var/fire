@@ -318,6 +318,9 @@ Manifest eines Packages heißt: diese Funktion hat die VM selbst (`Sleep`, die W
   Sektion braucht, nimmt sie sich selbst (`fire_vmGrantAway`); das Hauptprogramm wartet danach, bis sie fertig ist.
 * **Warten in einem Native** des Hauptprogramms (`fire_host.wait`, etwa der Takt der Bilder eines Fensters) und jeder Rückruf geben die Sperre der Bibliothek frei und lassen die anderen Threads
   laufen.
+* **Steht ein Native in einem Aufruf des Systems** (`fire_host.away`, in den Packages `fire_awayCall`/`fire_backCall`: ein Bild mit VSync, `Present` unter Windows), haben die anderen Threads so lange
+  die GIL. Die Sperre der Bibliothek bleibt; nur auf dem Rückweg ist sie kurz frei, weil ein Thread mit der GIL auf sie warten kann. Ohne das kam ein Thread einmal je Bild an die Reihe und gab
+  die GIL bei jedem Native wieder her: 3000 kleine Aufrufe neben einem Fenster mit Animation dauerten 48 Sekunden statt 0,2 (`linkage/native-stands-in-system`).
 * graphics und windows teilen eine Bibliothek (`libfire_gfx`).
 
 ### `Library` und `extern`

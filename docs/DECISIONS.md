@@ -3711,3 +3711,8 @@ konnte beides.
 Stand: umgesetzt. Das Modell nennt Bauteile, Pins und Knoten beim Namen (`Schematic.Change`, Werkzeug `change_circuit`, eine Änderung je Zeile); Platz und Leitungen findet fire selbst. Alle Änderungen eines Aufrufs gelten ganz oder gar nicht und sind ein Schritt im Undo.
 Vor der Frage an den Benutzer probiert spark sie an einer Kopie; was nicht geht, bekommt das Modell mit dem Grund zurück.
 Ausprobiert mit den lokalen Modellen an *timer555-blinker*: LFM3 1.7B entfernte ein Bauteil richtig und besserte einen abgelehnten Vorschlag nach, scheiterte aber an den meisten anderen Aufgaben; Qwen3.5 2B schaffte keine von vier. Das Werkzeug steht, zuverlässig bedienen können es die kleinen Modelle noch nicht.
+
+**Besitzer, 01.01.2027** (wörtlich): **"In commit bed288dc braucht der start des setups immernoch relativ lang. einer der letzten stände vor dem popup war dagegen relativ schnell. So sieht das wartende setup im taskmanager aus:"** (Bild: 0 % CPU, "Angehalten")
+Stand: umgesetzt (VM, Paket windows; [VM_C](spec/VM_C.md), `linkage/native-stands-in-system`). Seit dem kleinen Fenster sucht ein Thread nach der installierten Version. Das Setup läuft in der VM, und dort behielt das Hauptprogramm die gemeinsame Sperre, während ein Bild des Fensters auf
+den Bildschirm wartete. Der Thread kam so je Bild nur für einen Systemaufruf an die Reihe und wartete den Rest der Zeit. Jetzt rechnen andere Threads weiter, solange das Bild wartet; das gilt für jedes VM-Programm mit Fenster. Nachgestellt unter Linux mit dem echten
+Setup und 4000 Dateien: nach 1,7 Sekunden offen, vorher nach 85 Sekunden noch nicht. Auf echtem Windows steht der Test des Besitzers aus.

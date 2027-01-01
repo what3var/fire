@@ -192,6 +192,16 @@ static bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms) {
     fire_pkgIn(&out);
     return rc != 0;
 }
+/* (fire_rt.h FIRE_RT_AWAY: a call of the system that lasts, in the middle of a call. The lock of the library stays: what the native works with is its own. Only on the way back it is
+ * let go of for a moment - a thread that runs in the VM meanwhile may wait for it, and this one waits for the VM) */
+static bool fire_awayCall(void) { return FIRE_PKG_HOST_HAS(away) && g_libraryHost->away(1) != 0; }
+static void fire_backCall(bool away) {
+    FirePkgOut out;
+    if (!away) return;
+    fire_pkgOut(&out);
+    g_libraryHost->away(0);
+    fire_pkgIn(&out);
+}
 static Value fire_pkgToRt(const fire_val* in, OwnList* list) {
     switch (in->kind) {
         case FIRE_UNDEFINED: return Undef();

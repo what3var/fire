@@ -1,0 +1,1 @@
+class Screen { public static undefined Show(int ms, undefined lambda<> f) { __screen_show(ms, f) } }

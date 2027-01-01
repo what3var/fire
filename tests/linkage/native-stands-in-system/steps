@@ -1,0 +1,15 @@
+title: a native of the main program that stands in a call of the system, as the frame of a window that waits for the screen: a thread whose work is many small natives goes on meanwhile; VM, static, shared
+needs: gcc
+env FIRE_NATIVE_CACHE=$OUT/cache
+sh mkdir -p $OUT/static $OUT/shared && cp -r $CASE/sln $OUT/sln
+cd $OUT/sln
+forge build All.firesln -p App --engine native --toolchain gcc --linkage static -o $OUT/static/app
+run $OUT/static/app
+expect $CASE/app.expected
+forge build All.firesln -p App --engine native --toolchain gcc -o $OUT/shared/app
+run $OUT/shared/app
+expect $CASE/app.expected
+forge bytecode All.firesln -p App -o $OUT/app.fbc --report json
+env FIRE_PKG_PATH=$OUT/sln/Screen/out/natives-linux-x64:$FIRE_PKG_PATH
+vm $OUT/app.fbc
+expect $CASE/app.expected

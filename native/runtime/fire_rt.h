@@ -10432,6 +10432,10 @@ FIRE_FN bool fire_frameWait(double seconds);
 /* (a library of the VM: the VM waits - the GIL is free meanwhile, its other threads run; fire_pkg_wrapper.h) */
 FIRE_MAYBE_UNUSED static bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms);
 FIRE_MAYBE_UNUSED static bool fire_frameWait(double seconds) { return fire_waitHelping(NULL, NULL, (int64_t)(seconds * 1000.0 + 0.5)); }
+/* (... and where the system itself waits - a frame until the screen takes it: fire_awayCall before it, fire_backCall with its answer after it) */
+#define FIRE_RT_AWAY 1
+FIRE_MAYBE_UNUSED static bool fire_awayCall(void);
+FIRE_MAYBE_UNUSED static void fire_backCall(bool away);
 #else
 FIRE_FN bool fire_waitHelping(bool (*pred)(void*), void* ctx, int64_t ms) { (void)pred; (void)ctx; (void)ms; return false; }
 FIRE_FN bool fire_frameWait(double seconds) { (void)seconds; return false; }

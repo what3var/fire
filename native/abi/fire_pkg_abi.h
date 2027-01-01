@@ -139,6 +139,10 @@ typedef struct fire_host {
      * other threads of the program run meanwhile. The library must not hold its lock. 0: not here (another thread, or nobody
      * else to run): the native waits its own way. With `ms` 0 it only asks whether this is the main program. */
     int32_t (*wait)(int32_t (*pred)(void*), void* ctx, int64_t ms);
+    /* The native is going to stand in a call of the system (`on` 1: a frame that waits for the screen) and is back from it (0): the other threads of the program run meanwhile. Between
+     * the two it may call the host. Going away the library may hold its lock, coming back it must not: a thread that has the VM may be waiting for it. 0: not here (another
+     * thread, nobody else to run) - then there is no call with 0 either. */
+    int32_t (*away)(int32_t on);
 } fire_host;
 
 /* A record of the simulation link, little-endian: 0 kind (FIRE_SIM_*), 1 device, 2 line, 3 how the line is set up (0 not, 1 input, 2 output, 3 output with an open drain,

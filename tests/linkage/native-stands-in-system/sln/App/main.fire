@@ -1,0 +1,23 @@
+#import "time"
+#import "filesystem"
+#import "Screen"
+// A thread gives the VM back at each native it calls. When the main program kept it while it stood in the system, the thread got on by one native a frame: 1000 calls took 1000 frames.
+var ready = new Channel<int>()
+fire with ready {
+    var n = 0
+    for (int i = 0; i < 1000; i++) { if (!IO.File.Exists("nothing/there" + i)) { n += 1 } }
+    ready.Send(n)
+}
+int frames = 0
+int inside = 0
+while (ready.TryReceive() == undefined) {
+    frames += 1
+    Screen.Show(5, () => { inside += 1 })
+}
+print(frames < 500 ? "the thread went on" : "one native a frame: " + frames)
+print(inside == frames ? "back inside" : "lost " + (frames - inside))
+// A callback that throws while the native is away; the threads and the program go on after it.
+var end = new Channel<int>()
+fire with end { Sleep(20ms); Screen.Show(1, () => { }); end.Send(1) }
+try { Screen.Show(5, () => { throw new Exception("out of it") }) } catch (Exception e) { print(e.Message) }
+while (end.TryReceive() == undefined) { Screen.Show(1, () => { }) }

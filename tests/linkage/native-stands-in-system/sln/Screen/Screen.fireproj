@@ -1,0 +1,2 @@
+{ "format": 1, "name": "Screen", "type": "library", "settings": { "version": "1.0.0" },
+  "native": { "language": "c", "functions": [ { "name": "__screen_show", "arguments": 2, "returns": "undefined", "c": "screen_show" } ] } }

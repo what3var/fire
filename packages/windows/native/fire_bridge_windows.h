@@ -1385,7 +1385,7 @@ static void fire_winb_noteFrame(FireWinState* w) {
 
 /* Shows the framebuffer of a window here (no manager's thread): a display that reads a framebuffer itself (FIRE_DISPLAY_PRESENT_FB - DOS: the indices and the
  * palette straight into the video memory and the registers of the card, no copy as colors) gets it, the others its pixels as colors. */
-static void fire_winb_presentHere(FireWinState* w) {
+static void fire_winb_presentPixels(FireWinState* w) {
     uint32_t* pixels;
     fire_present_fn fn;
     void* ctx;
@@ -1413,6 +1413,18 @@ static void fire_winb_presentHere(FireWinState* w) {
     fire_winb_showArea(w->sh, fn, ctx, pixels, w->fb->width, w->fb->height, w->areaSet ? w->area : NULL);
     w->areaSet = 0;
     free(pixels);
+}
+
+/* (with VSync the system waits in it for the screen: the other fire threads go on meanwhile - in the VM they had one turn in a frame, and a thread whose work is many small
+ * calls of natives stood for minutes beside a window with an animation) */
+static void fire_winb_presentHere(FireWinState* w) {
+#ifdef FIRE_RT_AWAY
+    bool away = fire_awayCall();
+#endif
+    fire_winb_presentPixels(w);
+#ifdef FIRE_RT_AWAY
+    fire_backCall(away);
+#endif
 }
 
 /* The second half of a cycle: shows the framebuffer - here, or (a started manager) hands a copy to the manager's thread. */
